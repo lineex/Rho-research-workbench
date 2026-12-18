@@ -2483,6 +2483,19 @@ export interface RhoSharedFigure {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
+ * via the `definition` "RhoSharedPanelSelection".
+ */
+export interface RhoSharedPanelSelection {
+  filter?: string;
+  /**
+   * @minItems 1
+   * @maxItems 64
+   */
+  items: string[];
+  path: string;
+}
+/**
+ * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedTurn".
  */
 export interface RhoSharedTurn {
@@ -2661,6 +2674,7 @@ export interface RhoSharedTurn {
     figure?: RhoSharedFigure;
     figureSelection?: {};
     page: string;
+    panelSelection?: RhoSharedPanelSelection;
     path?: string;
     project: {
       id: string;
@@ -2725,6 +2739,7 @@ export interface RhoSharedUiContext {
   compositionVersion?: number;
   figure?: RhoSharedFigure;
   page: string;
+  panelSelection?: RhoSharedPanelSelection;
   path?: string;
   replayAt?: number | null;
 }
