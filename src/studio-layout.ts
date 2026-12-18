@@ -3,8 +3,8 @@ import type { GraphNode, WorkGraph } from './work-graph.js';
 import type { LayoutNode, LayoutTree } from './shell-layout.js';
 import { projectNotesPath } from './project-notes.js';
 
-// Studio's layout for one conversation, written from what each file is to the work rather than
-// from when the Agent touched it. The roles are the answer board's: the data it read, the
+// Studio can show a conversation by first appearance or arrange it by role.
+// The roles are the answer board's: the data it read, the
 // scripts that were run, the results and reports they made. Each role has one place, in the
 // order the work flows: inputs above the code, the commands that ran it below, results beside
 // them, figures above the tables and reports. A file has one view, whichever version is shown; the structure changes only when a role
@@ -25,13 +25,13 @@ export const studioLimits = { input: 3, code: 3, result: 6, report: 2 };
 // a narrower stage keeps two places, one above the other, each the stage's whole width.
 export const studioWidths = { columnsPx: 1100 };
 export const studioIds = { made: 'studio-made', work: 'studio-work', root: 'studio', left: 'studio-left', input: 'studio-input', code: 'studio-code', commands: 'studio-commands', right: 'studio-right', figures: 'studio-figures', result: 'studio-result', console: 'studio-console', session: 'studio-session' };
-const unlimited = { supporting: 64, method: 64, run: 64, input: 64, report: 64 } satisfies typeof boardLimits;
+// Index the entire conversation already in memory. Only visible rows need live views.
+const unlimited = { supporting: Infinity, method: Infinity, run: 0, input: Infinity, report: Infinity } satisfies typeof boardLimits;
 const rank: Record<StudioRole, number> = { code: 0, result: 1, report: 2, input: 3 };
 
-function versionsOf(graph: WorkGraph, path: string): StudioVersion[] {
+function versionsOf(nodes: GraphNode[]): StudioVersion[] {
   const seen = new Map<string, StudioVersion>();
-  for (const node of graph.nodes) {
-    if (node.kind !== 'file' || node.path !== path) continue;
+  for (const node of nodes) {
     const all = node.versions?.length ? node.versions : node.resource ? [{ resource: node.resource, capturedAt: node.capturedAt ?? node.at }] : [];
     for (const v of all) {
       const key = v.resource.id + '@' + v.resource.version;
@@ -48,14 +48,21 @@ function versionsOf(graph: WorkGraph, path: string): StudioVersion[] {
 // places while the work goes on.
 export function studioFiles(graph: WorkGraph): StudioFile[] {
   const found = new Map<string, StudioFile>();
-  const firstOf = (path: string) => Math.min(...graph.nodes.filter(n => n.path === path).flatMap(n => [n.at, ...n.events.map(e => e.at)]));
+  const byPath = new Map<string, GraphNode[]>();
+  for (const node of graph.nodes) if (node.kind === 'file' && node.path) {
+    const list = byPath.get(node.path) ?? [];
+    list.push(node);
+    byPath.set(node.path, list);
+  }
   const take = (node: GraphNode, role: StudioRole, lead: boolean) => {
     // The project's notes have their own panel beside every Studio, so they take no place here.
     if (!node.path || node.path === projectNotesPath) return;
     const known = found.get(node.path);
     if (known && rank[known.role] < rank[role]) return;
     if (known && known.role === role) { known.lead ||= lead; return; }
-    found.set(node.path, { path: node.path, title: node.title, role, category: node.category ?? null, lead, first: firstOf(node.path), versions: versionsOf(graph, node.path) });
+    const nodes = byPath.get(node.path) ?? [node];
+    const first = nodes.reduce((t, n) => n.events.reduce((a, e) => Math.min(a, e.at), Math.min(t, n.at)), Infinity);
+    found.set(node.path, { path: node.path, title: node.title, role, category: node.category ?? null, lead, first, versions: versionsOf(nodes) });
   };
   for (const turn of [...graph.turns].sort((a, b) => a.start - b.start)) {
     const board = answerBoard(graph, turn.id, unlimited);
@@ -74,6 +81,59 @@ export function studioAt(files: StudioFile[], at: number | null): StudioFile[] {
   return files.filter(f => f.first <= at).map(f => ({ ...f, versions: f.versions.filter(v => v.at <= at) }));
 }
 
+export interface StudioRow { key: string; first: number; files: StudioFile[]; suffix: string }
+
+// A window enters once. Later versions and reads stay in its original place.
+// Adjacency is for display only. A common observation does not establish authorship.
+export function studioRows(files: StudioFile[], graph: WorkGraph, firstRun: number, firstCell: number): StudioRow[] {
+  const paths = new Map(graph.nodes.filter(n => n.path).map(n => [n.id, n.path!]));
+  const batch = new Map<string, { at: number; turn: string; run: string }>();
+  for (const edge of graph.edges) {
+    const path = paths.get(edge.to) ?? paths.get(edge.from);
+    if (!path) continue;
+    const prev = batch.get(path);
+    const run = edge.label === 'changed while it ran' ? edge.from : '';
+    if (!prev || edge.at < prev.at || (edge.at === prev.at && run)) {
+      batch.set(path, { at: edge.at, turn: edge.turn, run });
+    }
+  }
+  const rows: StudioRow[] = files.map(file => ({
+    key: file.path, first: file.first, files: [file], suffix: /\.([^.\/]+)$/.exec(file.path)?.[1]?.toLowerCase() ?? '',
+  }));
+  const order = new Intl.Collator('en', { numeric: true });
+  const byTime = (a: StudioRow, b: StudioRow) => a.first - b.first || a.files.length - b.files.length || order.compare(a.key, b.key);
+  const result: StudioRow[] = [];
+  // A command notification can arrive inside a burst of disk writes,
+  // and another folder can sort between two files with the same timestamp.
+  // Treat these as simultaneous only for display. Keep distinct runs apart.
+  const concurrentMs = 100;
+  const stacks = new Map<string, { row: StudioRow; run: string }>();
+  for (const row of rows.sort(byTime)) {
+    const file = row.files[0]!, source = batch.get(row.key);
+    const folder = file.path.slice(0, file.path.lastIndexOf('/') + 1);
+    const key = JSON.stringify([source?.turn, folder, file.role, row.suffix]);
+    const last = stacks.get(key), run = source?.run ?? '';
+    if (row.suffix && last && !(run && last.run && run !== last.run)) {
+      const previous = last.row.files.at(-1)!.first;
+      const nearby = row.first - previous <= concurrentMs;
+      const consecutive = last.row === result.at(-1) && run === last.run &&
+        ![firstRun, firstCell].some(t => previous < t && t <= row.first);
+      if (nearby || consecutive) {
+        last.row.files.push(file);
+        last.run ||= run;
+        continue;
+      }
+    }
+    result.push(row);
+    stacks.set(key, { row, run });
+  }
+  for (const [key, first] of [[studioIds.console, firstRun], [studioIds.session, firstCell]] as const) {
+    if (Number.isFinite(first)) result.push({ key, first, files: [], suffix: '' });
+  }
+  result.sort(byTime);
+  return result;
+}
+
 const group = (id: string, children: string[]): LayoutNode => ({ id, kind: 'group', children });
 const split = (id: string, axis: 'horizontal' | 'vertical', parts: Array<{ id: string; weight: number }>): LayoutNode =>
   ({ id, kind: 'group', children: parts.map(p => p.id), presentation: { mode: 'split', axis, weights: parts.map(p => p.weight) } });
@@ -83,10 +143,18 @@ const split = (id: string, axis: 'horizontal' | 'vertical', parts: Array<{ id: s
 // The cells the Agent ran in a live session share the commands' place, as another way it ran code.
 // In rows, for a stage without room for two columns, what the work made is one place (figures
 // first) above how it was made (the script, then the cells, commands and data), each as tabs.
-export function studioTree(views: Array<{ role: StudioRole; node: LayoutNode; figure?: boolean }>, commands: LayoutNode | null, session: LayoutNode | null = null, form: 'columns' | 'rows' = 'columns'): LayoutTree | null {
+export function studioTree(views: Array<{ role: StudioRole; node: LayoutNode; figure?: boolean }>, commands: LayoutNode | null, session: LayoutNode | null = null, form: 'columns' | 'rows' | 'tabs' = 'columns'): LayoutTree | null {
   const nodes: LayoutNode[] = [];
   const region = (id: string, members: LayoutNode[]) => { if (!members.length) return null; nodes.push(group(id, members.map(m => m.id)), ...members); return id; };
   const of = (role: StudioRole) => views.filter(v => v.role === role).slice(0, studioLimits[role]);
+  if (form === 'tabs') {
+    // Keep the live working surface in one group. Incoming views become tabs
+    // without subdividing the person's editor or commands pane.
+    const members = [...of('code').map(v => v.node), session, commands, ...of('result').map(v => v.node),
+      ...of('report').map(v => v.node), ...of('input').map(v => v.node)].filter((n): n is LayoutNode => !!n);
+    const rootId = region(studioIds.work, members);
+    return rootId ? { rootId, nodes } : null;
+  }
   if (form === 'rows') {
     const results = [...of('result'), ...of('report')];
     const made = region(studioIds.made, [...results.filter(v => v.figure), ...results.filter(v => !v.figure)].map(v => v.node));
@@ -114,7 +182,7 @@ export function studioTree(views: Array<{ role: StudioRole; node: LayoutNode; fi
 // The person's saved arrangement with the work's later files added by role, and every view of
 // a file showing the version derived for it now. `known` says which views the person had seen
 // placed when they arranged it; those they closed stay closed.
-export function studioMerge(saved: LayoutTree, derived: LayoutTree, known: (viewId: string) => boolean): LayoutTree {
+export function studioMerge(saved: LayoutTree, derived: LayoutTree, known: (viewId: string) => boolean, keepPanes = false): LayoutTree {
   const nodes = structuredClone(saved.nodes) as LayoutNode[];
   let rootId = saved.rootId;
   const byId = (id: string) => nodes.find(n => n.id === id);
@@ -125,6 +193,13 @@ export function studioMerge(saved: LayoutTree, derived: LayoutTree, known: (view
     if (byId(id) || known(id)) continue;
     const home = derived.nodes.find(n => n.kind === 'group' && n.children?.includes(id))!;
     let target = byId(home.id);
+    if (keepPanes && (!target || target.kind !== 'group' || target.presentation?.mode === 'split')) {
+      // A new role should not split a manually arranged workspace. Prefer
+      // other views from that role or component, then any existing tab group.
+      const tabs = nodes.filter(n => n.kind === 'group' && n.presentation?.mode !== 'split');
+      target = tabs.find(n => n.children?.some(c => home.children?.includes(c)))
+        ?? tabs.find(n => n.children?.some(c => byId(c)?.component === view.component)) ?? tabs[0];
+    }
     if (!target || target.kind !== 'group' || target.presentation?.mode === 'split') {
       // The role's place was closed: it opens again beside what the person kept.
       target = group(home.id, []); nodes.push(target);

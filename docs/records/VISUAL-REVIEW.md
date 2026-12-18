@@ -5,6 +5,156 @@ copies with an isolated service and runtime. We followed the report, lesson
 and tree before changing the workspace. We compared browser captures and
 repeated actions in the application. No human participants were observed.
 
+## Windows by time and stacked files
+
+On 2026-12-18 a controlled ACP peer read an orders table, reported a command,
+wrote twelve CSV exports and a JSON record, then added a Markdown report.
+We used an isolated service, real files and Chromium. Before this change,
+one export appeared in Tabs and six in Split. We chose another export
+through the output picker.
+
+We repeated the run with By time. The first read, Commands, the export
+stack, the JSON record and the report each had one window. Reading
+`export-10.csv` brought it to the front. We selected `export-8.csv`.
+It stayed visible when the report arrived. The report and the table were
+both reachable through the picker. Switching to Tabs, Split and back
+preserved the selection. A saved layout with only Commands reopened with
+its original root and version.
+
+In three of four early TSV checks, the command notification landed inside
+a burst of writes. It split twelve files into groups of nine and three or
+seven and five. A larger check split eighty CSVs at a timestamp shared
+with another directory. Studio now groups consecutive files of the same
+role and extension in one directory and turn. For display it also tolerates
+up to 100 ms between such files when notifications or other folders interleave.
+Different known runs stay separate. Grouping changes no event or attribution.
+The command shows a single link only when all stack members changed during it.
+
+The repeated large check had eighty CSVs in one stack, thirty documents in
+different directories and a JSON record. We counted three document open or
+capture requests through the first screen. We could select the eightieth
+table, jump to the later report and return. The window list uses the files
+in the conversation record. Missing or unobserved work can still be absent.
+
+In a separate run, a command draft kept focus and its unsent text when
+the report arrived. Deleting an unopened table produced an inline error.
+The next table opened. At narrow widths the expanded list could push the
+selected filename below the screen. After adjusting the scroll position,
+we saw the selection at 690 and 422 px. We checked light and dark themes
+and reduced motion. This exercise tests the interface with controlled
+events. It does not measure human usability or model behavior.
+
+Stepping through Replay showed the input, Commands and then the export
+stack before the report appeared. Returning to Now kept the last sheet
+shown during replay. It did not restore the original manual selection.
+
+### Terminal records during the Studio checks
+
+In the [first Windows run](https://github.com/YuLab-SMU/Rho/actions/runs/50309795365/attempts/1)
+the terminal test expected retained output before it saw the stored flag.
+The [retry](https://github.com/YuLab-SMU/Rho/actions/runs/50309795365/attempts/2)
+caught a command still running when the test expected it to have exited.
+A quiet terminal screen only describes recent output. The test now sends
+each command once and waits up to eight seconds for the next command record
+to settle. It checks the terminal, command and exit state before checking
+attribution, saved output and pagination. An unknown result fails the test.
+Both terminal tests passed in three consecutive local runs. The application
+and terminal implementation were unchanged in this follow-up.
+
+## Motion when Studio opens a view
+
+On 2026-12-18 we recorded Studio in Chromium while a controlled ACP peer
+read an orders table, reported a command, wrote exports and added a report.
+At 1320 by 800 pixels the output picker moved Commands down 40 pixels in one
+frame. Splitting the view cut the table height from 589 to 275 pixels in
+one frame. Only tab positions and the selection indicator were moving.
+
+We repeated those actions while following the conversation. The first view
+now rises into place. Switching tabs brings the new pane in from the side
+of its tab. The output picker opens above the work. A new pane grows beside
+the one that remains, and returning to tabs expands the retained pane from
+its previous bounds. The shared shell moves the view containers and keeps
+one owner per view. A divider interaction takes over immediately.
+
+In the first recording with motion, selecting a different export briefly
+showed Commands while the new table opened. We kept the previous output
+in its slot until the replacement had a binding. Repeating the selection
+went straight from one table to the other. We also removed a separate
+position animation that briefly drew two tab names on top of each other.
+The report arrived in a background tab without moving the selected table.
+
+One pass with an unsent draft exposed a focus problem. Returning to Commands
+took the arrow keys away from the tab strip. Focus now travels with a view
+only during the same move. Four consecutive arrow presses switched tabs
+and left the draft intact. Removing the requested export before it could
+open left the previous table visible with an availability message. Another
+export opened successfully. We checked the narrow layout, a wide split,
+keyboard and pointer resizing, and the reduced motion preference.
+These checks cover the browser interaction. They do not measure reader
+comfort or the behavior of a particular model.
+
+### Opening a second editor during typing
+
+A separate client changed an ordinary workspace layout while Chromium
+typed in a Python editor. The new test file opened beside the first file.
+In the first recording it wrapped into short fragments as its pane grew.
+We now size the incoming content before revealing it. In the second run
+the outer pane grew from 0 to 507 pixels wide. The editor inside stayed
+507 pixels wide, with its first line 20 pixels high in the opening frames
+and at rest. Adding Files as a background tab left keyboard focus in the
+original editor. The typed function was complete and Undo removed it.
+Both runs used disposable files and the public composition operation.
+
+## Following a conversation in Graph and Studio
+
+On 2026-12-18 a live conversation showed two progress messages and 22 steps
+before the first output. The map was empty. The record correctly described
+that work as read-only, but the map hid it. At the end, the map gave 38 files
+their own cards. Replaying individual operations gave little indication of
+what the person had asked or what the Agent had said along the way.
+
+We read the completed record without running the task again. In the projection
+at 2 minutes 51 seconds the open line now includes the question. The full
+record has 94 steps and 130 graph events. It gives 12 message and failure
+stops, including the question, nine progress messages, one refusal and the
+reply. Four stacks of 11, 6, 8 and 3 tables leave 14 output cards. Expanding
+them exposes all 38 paths. File changes previously assigned to a command
+that started later now respect the recorded start time.
+
+We then used an isolated order reconciliation project with a controlled ACP
+peer in Chromium. The peer wrote actual files and sent messages in chunks.
+The second chunk appeared before any output. A message named one export.
+The other changes appeared separately and the stack expanded to show 12
+tables. Stepping back cleared the selected file inspector. An early replay
+kept the scale used for the expanded stack, making the message hard to read.
+Following a message now brings its step into view at a readable scale.
+
+Studio opened the running work in tabs. Selecting a table outside the initial
+set exposed a render loop when the shell republished layout commands. Limiting
+that subscription to changes in layout mode fixed it. The selected table
+stayed visible when the report arrived. A person could then split the views.
+The compact Notebook also let a long editor overlap its previous result at
+600 pixels. Restricting flexible height to the new cell removed the overlap
+at 600 and 380 pixels.
+
+The browser test covers the stream, stack, replay and selected table. It uses
+a protocol peer with known messages. The replay counts come from the earlier
+record. Neither check measures time saved or whether an interpretation is
+correct. A message can name a file without using it as evidence. An observed
+change can still have an unknown writer.
+
+### Returning with the Agent panel open
+
+Reopening the completed conversation in the original dark theme at 1241 by
+890 pixels left 653 pixels for Graph. The update text fit, but the initial
+map scale was 30%. A single open line now starts with its work and outputs
+together when they fit. The same map opened at 88%. The Go to menu reached
+the inputs, work, outputs and conclusions. At Conclusions the two figures
+and the notes appeared side by side at 100%. Fit still showed the full map
+at 30%. At 390 pixels with the Agent panel closed, the work column opened
+at 91% and the other columns were available in the menu. The change leaves
+the multi-line overview and the person's explicit pan and zoom in place.
+
 ## Reconcile a report before the meeting
 
 The incoming reader had to distinguish a set of 429 papers from its 97-paper
@@ -105,3 +255,99 @@ The web build and all six window and Skills tests passed. Three additional
 focused runs passed. Repeating the trace showed one release and no later
 announcement. The earlier timeout opening the shared file remains a separate
 observation.
+
+## Two-round blind persona review and follow-up fixes
+
+On 2026-12-18 we ran two independent blind browser review rounds across isolated
+copies of the three real projects (`clusterprofiler-lin-xiaoman`,
+`Rho-Playground`, `ggtree-tutorial`), all 13 built-in plugins and both optional
+runtime plugins (`Semantic figures`, `sclet`) at `1440×900`, `768×1024` and
+`390×844` in Light and Dark schemes. Two simulated reviewers (Karri Saarinen and
+Jeff Johnson personas) operated Chromium directly without access to the prior
+redesign notes or source code and visually inspected captured screenshots.
+
+Round 1 surfaced blocking and misleading defects across tables, charts, Review,
+editor undo, command palette, theme propagation, process health and optional
+plugin views. Follow-up changes in `Rho` and `Rho-plugins` fixed:
+
+- **Tables and Charts**: lexical CSV `contains`, numeric `lt`/`gt` filtering and
+  numeric sorting; right-aligned numeric columns and inline invalid-value hints;
+  `Compare with…` version deduplication, prominent added/removed column banners
+  and right-aligned numeric diff cells; dynamic `ResizeObserver` column refit
+  when Studio splits resize panes; portaled viewport-clamped `Filter`, `Columns`,
+  `Go to row`, `Plot…` and `Compare with…` popovers; keyless CSV `Plot…` opening
+  a linked side-by-side scatter with drag-brushing, high-contrast selection
+  halos, `user-select: none` on SVG axes and live `Charts → Show it here`
+  previews.
+- **Documents, Review, Skills and Overview**: clearing `dirty` and the tab dot
+  when undo returns to disk bytes; inline per-file version switching, synced
+  left-list hashes, distinct `Questioned` vs `Latest` rows, inline validation
+  alerts, left-aligned first text columns in `Open original` and unified `Send to`
+  conversation titles; surfacing `Unreviewed outside edit` warnings on project
+  skills inside `Installed Agent Skills`; excluding hidden tool config files from
+  Overview outputs and checking `.rho.json` sidecars before probing `figure.read`
+  (removing blind `404` responses on static Overview PNGs).
+- **Shell, Navigation, Graph and Theme**: first-open `⌘K` focus, iframe `⌘K`
+  forwarding, `Manage Agents` / `Projects` / extension entries and `Escape`
+  dismissal on `Create project`; portaling `AnchoredPopover` into active Top
+  Layer `<dialog>` elements so mobile `390×844` `Settings & tools` renders above
+  the drawer; always-loaded `.process-nav-badge` styling and healthy `R kernel`
+  classification for direct child runners under a live `rho-service`; mutually
+  exclusive `Agent Lens` and `Agent view` panels contained inside `.graph-canvas`
+  so neither overlaps the `Line of work` inspector or `Agent` drawer; extension-
+  preserving `Files` truncation; dark-mode tinted `.plugin-symbol` tiles and
+  transparent-background agent icons; and clickable `.rds` handoff pre-filling
+  `Semantic figures`.
+- **Optional Plugins (`Semantic figures`, `sclet`)**: host dark-scheme syncing,
+  CTM-aware circular tree framing and increased circular tip-label offset
+  eliminating label/circle collisions, clickable tip labels, honest cleared-
+  selection status, bounded in-memory `rememberState`/`savedState` persistence
+  across `1440 → 768` resizes, structured `sclet` dependency rows distinguishing
+  `Required · Missing` from `Unavailable (needs sclet)` and deduplicated
+  `R version` labels.
+
+Round 2 blind re-tests (with fresh isolated instances and no knowledge of Round
+1 edits) confirmed the Round 1 fixes and uncovered the mobile drawer Top Layer
+stacking, narrow-pane popover clipping, dynamic table column resize, Graph
+overlay stacking, Overview `figure.read` 404s, scatter drag-brushing and
+circular tip-label offset issues fixed in the second pass. Rho selects Core
+`19b7ed7` and Plugins `6588f0b`. Both owner builds,
+`Rho-plugins` full test suite, `Rho` contract/docs/browser/extension/process
+tests and Chromium visual replays passed on the final build. As before,
+simulated persona reviews check concrete interaction and visual paths; real
+human usability, live external LLM reply quality and `sclet` execution with
+installed single-cell packages remain unverified here.
+
+## Findings and plugin checks on 2026-12-18
+
+We reproduced the four [Linux failures](https://github.com/YuLab-SMU/Rho/actions/runs/50216718943)
+on macOS. Three checks still expected earlier text. In Chrome, the selected
+finding named `monthly_ozone.csv` as changed. Opening the saved table showed
+26 observations for May while the note still reported 24. Console's details
+identified Terminal as a Studio view. The MCP check now compares the Documents
+summary with the first sentence supplied by the installed plugin.
+
+The stylesheet check could not see icon colors supplied inline. We declared
+defaults on each icon and kept the plugin overrides. In light and dark mode,
+the computed foreground and background colors matched the previous build for
+all 13 built-in icons and for an icon with no overrides. All 15 tests in the
+four affected files passed locally.
+
+The first full local run timed out waiting for a second popup after docking
+Files. The unchanged multi-window suite passed three times on its own. With
+test concurrency reduced from five to three, the full run passed 527 tests
+and skipped three Windows cases. The cause of the timeout remains unknown.
+
+## Switching notes in a companion window
+
+On 2026-12-18 the [next Linux run](https://github.com/YuLab-SMU/Rho/actions/runs/50233357392)
+passed those four checks but timed out earlier in the multi-window test,
+waiting for the editor in `记录.md`. We delayed one layout read by 450 ms in
+a local replay. The click on Edit reached `初稿.md` while it was still selected.
+When `记录.md` opened, it was in reading mode.
+
+The test now waits for the requested heading before editing. After docking,
+it waits for the companion indicator to clear and the note to appear before
+opening a new window. With the same delay, Edit reached `记录.md` and the
+shared draft, undo and window checks passed. The delay was confined to the
+replay.

@@ -460,7 +460,7 @@ export class RhoService {
           const captured = await files.capture(file, { maxBytes: maximum, describe: (data, relative) => {
             // A later version keeps the table's declared columns only while its header still
             // names them; a version with other columns is declared from its own header.
-            const lexical = /\.csv$/i.test(relative) && owners.tables ? this.plugins.need('tables').lexicalCsvDeclaration(data, relative) : null;
+            const lexical = /\.(csv|tsv|tab)$/i.test(relative) && owners.tables ? this.plugins.need('tables').lexicalCsvDeclaration(data, relative) : null;
             const names = (format: any) => JSON.stringify((format?.columns ?? []).map((c: any) => c.name));
             if (known && owners.tables && (!lexical || names(known.format) === names(lexical.format))) return { path: relative, kind: 'table', format: known.format as any };
             if (lexical) return lexical;
@@ -1671,7 +1671,7 @@ export class RhoService {
       }
       return page;
     }
-    if (method === 'data.plot') return owners.need('charts').plot(b.resource, b.x, b.y, b.maxPoints);
+    if (method === 'data.plot') return owners.need('charts').plot(b.resource, b.x, b.y, b.maxPoints, b.keyColumn);
     if (method === 'data.compare') return owners.need('tables').compare(b.left, b.right, b.options);
     if (['composition.apply', 'composition.undo', 'composition.delete', 'view.protection.set'].includes(method)) {
       if (method === 'composition.delete' && (await routing.read())?.compositionId === b.compositionId) {

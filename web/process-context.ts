@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { WorkGraph } from '../src/work-graph.js';
+import type { Flow } from './studio-flow.js';
 import type { Holds } from '../src/file-describer.js';
 import type { StudioFile } from '../src/studio-layout.js';
 import { fileKey } from './canvas.js';
@@ -9,6 +10,7 @@ import { fileKey } from './canvas.js';
 // conversation's Studio see no process and behave as they always do.
 export interface Process {
   conversationId: string;
+  flow?: Flow;
   // Only native session receipts select cells; a shared Agent grant is not a conversation.
   kernelCells?: readonly string[];
   // The work at the moment shown, and the whole record for what comes after it.
@@ -18,6 +20,8 @@ export interface Process {
   setAt(at: number | null): void;
   // Brings the view of a project file forward, when Studio shows one.
   showPath(path: string): void;
+  // Keep a tab the person chose eligible when a later output takes the lead.
+  holdView?(id: string): void;
   // What a file holds: the notes' words, else a model's sentence, else facts read from it.
   holds(path: string): Holds | undefined;
 }
