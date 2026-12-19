@@ -2,6 +2,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FlowPane, FormSwitch, ObjectView, PlotsPane, ServersPane, SessionPane, SessionsPane, VariablesPane, kernelEntries, type Linked, type NotebookForm } from '@rho-workspace/plugin-kernel/ui';
 import type { UiContribution, UiViewProps } from '../../src/ui-contract.js';
+import { StudioToolsContext } from '../studio-tools-context.js';
 import { WorkspaceViewsContext } from '../shell/workspace-views.js';
 
 // The live sessions' views, from the Kernel plugin, on a page of views: the page hands each the
@@ -45,13 +46,16 @@ function Plots({ view, client, snapshot, shell }: UiViewProps) {
 }
 function Sessions({ client, snapshot }: UiViewProps) {
   const page = useContext(WorkspaceViewsContext);
-  return <SessionsPane onFork={page?.openNotebook} client={client} snapshot={snapshot} notebooks={page?.notebookNames} onCell={page?.showCell && ((cellId, notebook) => page.showCell!(cellId, notebook ?? null))} />;
+  return <SessionsPane canSample={snapshot.catalog.operations.some(o => o.method === 'kernel.session.resources' && o.authorized && o.state === 'available')} onFork={page?.openNotebook} client={client} snapshot={snapshot} notebooks={page?.notebookNames} onCell={page?.showCell && ((cellId, notebook) => page.showCell!(cellId, notebook ?? null))} />;
 }
 function Flow({ view, client, snapshot, shell }: UiViewProps) {
   const page = useContext(WorkspaceViewsContext);
   return <FlowPane client={client} snapshot={snapshot} shell={shell} notebooks={page?.notebookNames} notebook={notebookProp(view.props.notebook)} onObject={page?.openValue} onPath={shell?.openPath} onRemote={page?.openRemote} />;
 }
-const Servers = ({ client, snapshot, shell }: UiViewProps) => <ServersPane client={client} snapshot={snapshot} shell={shell} onPath={shell?.openPath} />;
+function Servers({ client, snapshot, shell }: UiViewProps) {
+  const tools = useContext(StudioToolsContext);
+  return <ServersPane client={client} snapshot={snapshot} shell={shell} onPath={shell?.openPath} onBrowse={tools?.openRemote} />;
+}
 // One value of a live session; what reaches into it waits in the Notebook's line.
 function Value({ viewId, view, client, snapshot, headerTarget, shell }: UiViewProps) {
   const page = useContext(WorkspaceViewsContext);

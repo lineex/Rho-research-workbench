@@ -16,7 +16,9 @@ function LinkedFigure(props: FigureProps) {
   const key = figureRefKey(props.projectId, props.file ?? { cellId: props.cellId, plot: props.plot });
   const linkedTableOpen = useFigureTableOpen(key);
   const [inlinePin, setInlinePin] = useState<FigurePinNote | null>(null);
-  const handlePin = props.file?.page ? undefined : props.onPinNote ?? ((target: FigurePinNote) => setInlinePin(target));
+  // Only the media host can place page-aware PDF notes. An explicitly
+  // supplied action slot also owns its annotation permission.
+  const handlePin = props.onPinNote ?? (props.file?.page || props.renderPinAction ? undefined : setInlinePin);
   const fig = createElement(
     Suspense,
     { fallback: props.fallback ?? null },
@@ -66,6 +68,7 @@ export function shellServices(
   askFigure?: (ask: FigureAsk) => void,
   openFigureTable?: (dataset: FigureTableDataset) => void,
   compareStaleClaim?: ShellServices['compareStaleClaim'],
+  draftAgent?: ShellServices['draftAgent'],
 ): ShellServices {
   // Retain only the 64 most recently read locations. Older documents reopen at the top.
   const positions = new Map<string, number>();
@@ -85,7 +88,7 @@ export function shellServices(
       const c = (current().snapshot?.conversations as Array<{ principal?: string | null; client?: string | null }> | undefined)?.find(x => x.principal === by);
       return { name: c?.client === 'codex' ? 'Codex' : c?.client === 'claude-code' ? 'Claude Code' : 'Agent', mine: false };
     }, ...slot, onAsk: askFigure, onOpenTable: openFigureTable }),
-    openPath, openReview, compareStaleClaim,
+    openPath, openReview, compareStaleClaim, draftAgent,
     projectFiles: () => current().files,
     projectNotes: () => current().notes ?? '',
     imageUrl(path) {

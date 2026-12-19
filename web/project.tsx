@@ -33,7 +33,7 @@ export interface PlaceRow { key: string; label: string; icon: IconName; current:
 // instead of claiming totals.
 export interface SessionRow { id: string; title: string; agent: string; originAgent?: string | null; running: boolean; waiting: boolean; when: string; createdAt?: string; parentId?: string | null; depth?: number }
 export { shortWhen, sessionRows } from './conversation-navigation.js';
-export function ProjectNavigation({ project, snapshot, current, talking = null, agentState = '', onAgents, sources, filesCount = null, filesFilter = 'all', partial, sessions, places, values, onLayout, onNewLayout, onCloseLayout, onRenameLayout, onRenameSession, onCloseSession, onNewTask, onSection, onSources, onFile, onValue, onVariables, onAddSource, adding }: {
+export function ProjectNavigation({ project, snapshot, current, talking = null, agentState = '', onAgents, sources, servers, onServer, filesCount = null, filesFilter = 'all', partial, sessions, places, values, onLayout, onNewLayout, onCloseLayout, onRenameLayout, onRenameSession, onCloseSession, onNewTask, onSection, onSources, onFile, onValue, onVariables, onAddSource, adding }: {
   project: ProjectSummary; snapshot: WorkspaceSnapshot | null; current: string; sessions: SessionRow[];
   // The task whose conversation the Agent panel shows beside the page, by its row's id.
   talking?: string | null;
@@ -41,6 +41,8 @@ export function ProjectNavigation({ project, snapshot, current, talking = null, 
   agentState?: string; onAgents: () => void;
   // The project's places as rows, where they are not tabs above the work.
   places?: PlaceRow[];
+  servers?: ReadonlyArray<{ placeId: string; label: string; folder: string }>;
+  onServer?: (placeId: string) => void;
   sources: Record<SourceRow, SourceItem[]> | null; filesCount?: number | null; filesFilter?: 'all' | SourceRow; partial: boolean; adding: boolean;
   // The live sessions' values, or null where this tab cannot read the sessions.
   values: LiveValues | null;
@@ -159,6 +161,10 @@ export function ProjectNavigation({ project, snapshot, current, talking = null, 
             })}
           </div>}
         </div>
+        {servers?.map(server => <button className="nav-row" key={server.placeId} title={'Open in Files · ' + server.folder}
+          aria-label={'Files on ' + server.label} onClick={() => onServer?.(server.placeId)}>
+          <Icon name="server" size={17} /><span className="nav-row-name">{server.label}</span>
+        </button>)}
         {values && <ValuesRow key="variables" values={values} names={snapshot ? notebookNames(snapshot.compositions) : {}} open={unfolded.includes('variables')} onFold={() => fold('variables')} onValue={onValue} onOpen={onVariables} onNotebook={() => onSection('notebook')} />}
       </div>
     </div>

@@ -46,6 +46,50 @@ export function spotFromPoint(x: number, y: number, placement: 'right' | 'below'
   return { left: x, top: y, right: x + 4, bottom: y + 4, placement };
 }
 
+// A pointer shortcut is transient. Keep the selection in its owner and only
+// transfer focus once the person actually asks to write a note.
+export function useQuickNote<T extends { spot: StickyAnchorSpot }>(active: boolean, revision: unknown) {
+  const [target, setTarget] = useState<T | null>(null);
+  // A selection can be dismissed before the editor has laid out its new
+  // caret. Cancel that measurement too, or it will reopen the shortcut.
+  const pending = useRef(0);
+  const dismiss = useCallback(() => {
+    cancelAnimationFrame(pending.current);
+    pending.current = 0;
+    setTarget(null);
+  }, []);
+  const afterLayout = useCallback((offer: () => void) => {
+    cancelAnimationFrame(pending.current);
+    pending.current = requestAnimationFrame(() => { pending.current = 0; offer(); });
+  }, []);
+  useLayoutEffect(() => {
+    dismiss();
+    if (!active) return;
+    const hide = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest('.rho-quick-note') &&
+        !(e instanceof KeyboardEvent && e.key === 'Escape')) return;
+      dismiss();
+    };
+    const events = ['pointerdown', 'keydown', 'beforeinput', 'compositionstart', 'scroll', 'resize', 'blur'];
+    for (const event of events) window.addEventListener(event, hide, true);
+    return () => {
+      cancelAnimationFrame(pending.current);
+      for (const event of events) window.removeEventListener(event, hide, true);
+    };
+  }, [active, revision, dismiss]);
+  function action(open: (item: T) => void, detail?: string) {
+    if (!active || !target) return null;
+    const at = target.spot;
+    return createPortal(<button type="button" className="rho-quick-note" data-sticky-pin="true"
+      style={{ left: Math.max(8, Math.min(innerWidth - 158, at.left + 8)), top: at.bottom + 48 > innerHeight ? Math.max(8, at.top - 44) : at.bottom + 9 }}
+      onPointerDown={e => { e.preventDefault(); e.stopPropagation(); }}
+      onClick={e => { e.stopPropagation(); setTarget(null); open(target); }}>
+      <Icon name="sticky-plus" size={14}/>Add note{detail && <small>{detail}</small>}
+    </button>, document.body);
+  }
+  return { target, setTarget, action, afterLayout, dismiss };
+}
+
 function computePopoverCoords(
   spot: StickyAnchorSpot | null | undefined,
   cardWidth: number,

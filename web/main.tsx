@@ -28,8 +28,8 @@ import { Icon, type IconName } from './icons.js';
 import { pathIcon } from './agent-work.js';
 import { boundResource } from './executions.js';
 import { addFigureTable, addNewNotebook, addNewTerminal, addNotebook, addProjectNotebook, addObject, addSessionView, addTool, canExplore, createWorkspace, loadTable, notebookNames, notebookOn, scriptLanguage, scriptPrepared, sessionTitles, sessionViewOn, toolOn, type Language, type SessionView, type Tool } from './explore.js';
-import { StudioToolsContext, type StudioTools } from './studio-tools-context.js';
-import type { FilePlacement, ResourceTarget } from './canvas.js';
+import { StudioToolsContext, useServerSources, type StudioTools } from './studio-tools-context.js';
+import type { FilePlacement, ResourceTarget, ServerFileTarget } from './canvas.js';
 import type { Command, CommandGroup } from './commands.js';
 import { pluginPresentation } from '../src/plugin-presentation.js';
 import { ProjectList, ProjectSwitcher, listedProjects, useProjectStates } from './project-list.js';
@@ -199,7 +199,8 @@ function App() {
   const [panelDraft, setPanelDraft] = useState<PanelDraft | null>(null);
   // Marks the person selected in a figure go with the next message.
   const [figureAsk, setFigureAsk] = useState<FigureAsk | null>(null);
-  useEffect(() => { setFigureAsk(null); setPanelDraft(null); setTableText(null); }, [project?.id]);
+  const [agentQuestion, setAgentQuestion] = useState<{ projectId: string; message: string } | null>(null);
+  useEffect(() => { setFigureAsk(null); setPanelDraft(null); setTableText(null); setAgentQuestion(null); }, [project?.id]);
   const [selectedConversation, setSelectedConversation] = useState<string | null>(null);
   // The conversation the Agent panel shows, which the sidebar marks among the tasks; and which of
   // the Agent page's two lists shows, each of which has a row of its own in the sidebar.
@@ -219,7 +220,7 @@ function App() {
   const [reviewId, setReviewId] = useState(''), [reviewAnchor,setReviewAnchor] = useState<any>(null);
   const [context, setContext] = useState(false), [navigation, setNavigation] = useState(true);
   const [feedbackContext, setFeedbackContext] = useState(false);
-  const [category, setCategory] = useState<SourceRow>('data'), [filesFilter, setFilesFilter] = useState<'all' | SourceRow>('all'), [addingSource, setAddingSource] = useState(false);
+  const [category, setCategory] = useState<SourceRow>('data'), [filesFilter, setLocalFilter] = useState<'all' | SourceRow>('all'), [addingSource, setAddingSource] = useState(false);
   // The file shown in place from Sources, by its kind and its key in that kind's list.
   const [shownFile, setShownFile] = useState<{ row: SourceRow; key: string } | null>(null);
   const places = useRef(new Map<string, Place>());
@@ -341,6 +342,7 @@ function App() {
     else if (target.panel === 'agent') setSide('agent');
     else if (target.panel === 'notes' && !link) setSide('notes');
     if (target.replayAt !== null) {
+      setReplayTimeline(true);
       if (target.conversation && !target.workspace) pendingReplayAt.current = { process: target.conversation, at: target.replayAt };
       setReplay(r => ({ ...r, at: target.replayAt, playing: false }));
     } else if (!initial && target.page === 'studio') {
@@ -491,6 +493,24 @@ function App() {
     const list = (snapshot?.compositions ?? []).filter(c => !processConversation(c.compositionId)), kept = project ? sessionStorage.getItem(workspaceKey(project.id)) : null;
     return list.find(c => c.compositionId === kept)?.compositionId ?? list[0]?.compositionId ?? defaultWorkspace;
   }
+  // Opening the workspace resumes the work on screen. Opening a loose file
+  // still uses sharedWorkspace(), so it cannot alter a conversation's layout.
+  function openWorkspace(inspection?: { conversationId: string; path?: string }) {
+    const conversations = shownConversations();
+    const selected = selectedConversation ?? (agentOpen ? panelConversation : null);
+    const last = compositionId || (project && sessionStorage.getItem(studioKey(project.id)));
+    const kept = last && processConversation(last);
+    const conversation = [inspection?.conversationId, selected, kept].find(id => id && conversations.some(c => c.conversationId === id));
+    const manual = snapshot?.compositions.filter(c => !processConversation(c.compositionId) && c.views.length);
+    const page = manual?.find(c => c.compositionId === last) ?? manual?.[0];
+    const target = conversation ?? (!page && conversations[0]?.conversationId);
+    if (target && project) {
+      address(project.id, target, true);
+      const view = inspection?.conversationId === target && inspection.path ? studioViewId(inspection.path) : undefined;
+      if (agentOpen && target !== selected) setSelectedConversation(target);
+      layout(processComposition(target), view);
+    } else layout(page?.compositionId ?? sharedWorkspace());
+  }
   function showOverview() { fileNavigation.current++; if (project) sessionStorage.removeItem('rho.review.open:' + connection?.principalId + ':' + project.id); setFollowing(false); setSection('overview'); if (project) sessionStorage.removeItem('rho.layout.v1:' + connection?.principalId + ':' + project.id); setOverview(true); setScreen('project'); }
   // The Agent page on one of its lists: every conversation, or the Agents themselves.
   function showAgentPage(tab: AgentTab) { setAgentTab(tab); storeAgentTab(tab); showSection('agent'); }
@@ -511,6 +531,12 @@ function App() {
       : addNewNotebook(client!, snapshot.project.id, page, undefined, { notebook, title: notebookNames(snapshot.compositions)[notebook] });
     put.then(id => layout(page, id), error => setNotice('The Notebook could not be opened. ' + (error instanceof Error ? error.message : '')));
   }
+  function setFilesFilter(next: 'all' | SourceRow) { remote.select(); setLocalFilter(next); }
+  function showRemoteFiles(placeId: string, file?: string) {
+    setLocalFilter('all');
+    remote.select(placeId, file);
+    toolOnPage(sharedWorkspace(), 'files');
+  }
   function showFiles() { setFilesFilter('all'); if (arrangeable) toolOnPage(sharedWorkspace(), 'files'); else showSection('files'); }
   function showVariables() { if (arrangeable && sessions) sessionViewOnPage(sharedWorkspace(), 'variables'); else showSection('notebook'); }
   function showSources(next: SourceRow) { if (arrangeable) { setFilesFilter(next); toolOnPage(sharedWorkspace(), 'files'); } else { setCategory(next); showSection('sources'); } }
@@ -527,11 +553,11 @@ function App() {
     openIn(sharedWorkspace(), path);
   }
   // Opens a file in a workspace and shows it there, or says why it could not.
-  function openIn(workspace: string, target: string | ResourceTarget, into?: string) {
+  async function openIn(workspace: string, target: string | ResourceTarget | ServerFileTarget, into?: string) {
     if (!snapshot) return;
     const path = typeof target === 'string' ? target : target.path;
     const request = ++fileNavigation.current;
-    openInWorkspace(client, snapshot, workspace, target, into).then(placed => {
+    return openInWorkspace(client, snapshot, workspace, target, into).then(placed => {
       if (!placed) {
         const semFig = /\.rds$/i.test(path) ? installedExtensions.find(e => e.id === 'yulab.semantic-figures' && e.enabled) : undefined;
         if (semFig && arrangeable) {
@@ -549,6 +575,7 @@ function App() {
     },
       error => {
         if (request !== fileNavigation.current || current.current?.id !== snapshot.project.id) return;
+        if (typeof target !== 'string' && 'server' in target) throw error;
         if (typeof target === 'string' && tablePath(path) && error instanceof BrowserApiError && ['invalid', 'limit'].includes(error.error.kind)) {
           setTableText({ projectId: snapshot.project.id, path, problem: error.message });
         } else setNotice(path + ' · ' + (error instanceof Error ? error.message : 'It could not be opened.'), snapshot.project.id);
@@ -832,6 +859,7 @@ function App() {
   const values = useLiveValues(client, project && screen !== 'home' ? project.id : undefined, snapshot?.cursor, readsValues);
   const externalConversations = useExternalConversations(client, !link && project && snapshot?.project.id === project.id ? project.id : null);
   const activeSnapshot = project && snapshot?.project.id === project.id ? snapshot : null;
+  const remote = useServerSources(client, activeSnapshot, arrangeable && screen === 'project', connection.principalId === 'browser:local');
   const agentSessions = useAgentSessionsNow(client, activeSnapshot, externalConversations.sessions);
   const agentNow = agentSessions.primary;
   const connectSummary = useConnectSummary(activeSnapshot, externalConversations.sessions);
@@ -1125,6 +1153,12 @@ function App() {
   const reviewNavigation=useRef<(id?:string,anchor?:any)=>void>(()=>{});
   reviewNavigation.current=(id,anchor)=>{showSection('review');setReviewId(id??'');setReviewAnchor(anchor??null);};
   const askFigure = useRef<(ask: FigureAsk) => void>(() => {});
+  const draftAgent = useRef<(projectId: string, message: string) => void>(() => {});
+  draftAgent.current = (projectId, message) => {
+    if (link || snapshot?.project.id !== projectId) return;
+    if (chrome === 'companion' && windowCoordinatorRef.current?.routeActionToPrimary({ type: 'draft-agent', projectId, message })) return;
+    setAgentQuestion({ projectId, message }); setAgentOpen(true); setContext(false);
+  };
   askFigure.current = ask => {
     if (chrome === 'companion' && windowCoordinatorRef.current?.routeActionToPrimary({ type: 'ask-agent', ask })) {
       return;
@@ -1191,7 +1225,8 @@ function App() {
     if (typeof window !== 'undefined' && window.innerWidth < 1320) showNotes(false);
     linked.current(csvFile.path);
   };
-  const shell = useMemo(() => shellServices(client, () => shellNow.current, path => linked.current(path), (id, anchor) => reviewNavigation.current(id, anchor), ask => askFigure.current(ask), dataset => openFigureTable.current(dataset), claim => compareStaleClaimRef.current(claim)), [client]);
+  const shell = useMemo(() => shellServices(client, () => shellNow.current, path => linked.current(path), (id, anchor) => reviewNavigation.current(id, anchor), ask => askFigure.current(ask), dataset => openFigureTable.current(dataset), claim => compareStaleClaimRef.current(claim),
+    link ? undefined : (id, message) => draftAgent.current(id, message)), [client, link]);
   const fileOnScreen = section === 'file' && shownFile ? sources?.[shownFile.row].find(item => item.key === shownFile.key) : undefined;
   const here = screen === 'plugins' ? 'plugins' : screen !== 'project' ? '' : studioOpen ? 'studio:' + (composition?.compositionId ?? compositionId) : section === 'sources' ? 'sources:' + category : section === 'file' && shownFile ? 'file:' + shownFile.row + ':' + shownFile.key : section === 'documents' ? 'files' : section === 'agent' ? 'agents' : section;
   const openConversation = (id: string) => { setSelectedConversation(id); setAgentOpen(true); setContext(false); };
@@ -1331,6 +1366,7 @@ function App() {
       {!inProject && <ProjectList projects={projectList} total={projects.length} current={project?.id ?? null} home={!inProject} states={projectStates} onHome={pick(goHome)} onAdd={screen === 'home' ? () => setHomeCreate(n => n + 1) : pick(goHome)} onProject={next => pick(() => switchProject(next))()} onRemove={link ? undefined : removeProject} />}
       {project && inProject && (screen === 'plugins' ? <div className="plugin-nav-sections"><button className="nav-row" onClick={pick(showOverview)}><Icon name="back" size={14} /><span>Back to project</span></button><Suspense fallback={null}><PluginNavigation catalog={snapshot?.catalog} pluginId={pluginId} thirdParty={installedExtensions} onSelect={id => pick(() => choosePlugin(id))()} /></Suspense></div>
       : <ProjectNavigation project={project} snapshot={snapshot} current={here} sources={sources} filesCount={files.readAt ? files.files.filter(f => !f.path.toLowerCase().startsWith('exports/captures/')).length : null} filesFilter={filesFilter} partial={files.truncated} adding={addingSource}
+          servers={remote.places} onServer={placeId => pick(() => showRemoteFiles(placeId))()}
           places={narrow ? placeTabs.map(p => ({ ...p, run: pick(p.run) })) : undefined}
           sessions={shownConversations().map(c => {
             const live = agentSessions.all.find(a => a.conversationId === c.conversationId && a.running);
@@ -1409,7 +1445,12 @@ function App() {
     const res = boundResource(view, snapshot.resources);
     return (res?.provenance as { originalPath?: string } | undefined)?.originalPath ?? res?.path ?? null;
   }, [studioOpen, composition, snapshot, openView]);
-  const studioTools: StudioTools = { files, sources, filesFilter, setFilesFilter, manuscript, setManuscript: manuscript.setPath, refreshManuscript: manuscript.refresh, openText: request => project && setTableText({ ...request, projectId: project.id }), open: target => openIn(sharedWorkspace(), target), conversation: openConversation, consoleTurn, activePath: activeStudioPath };
+  const studioTools: StudioTools = {
+    files, remote, openRemote: remote.enabled ? showRemoteFiles : undefined,
+    openServerFile: remote.enabled && connection.principalId === 'browser:local' ? target => openIn(sharedWorkspace(), target) : undefined,
+    manageServers: arrangeable && sessions ? () => sessionViewOnPage(sharedWorkspace(), 'servers') : undefined,
+    sources, filesFilter, setFilesFilter, manuscript, setManuscript: manuscript.setPath, refreshManuscript: manuscript.refresh,
+    openText: request => project && setTableText({ ...request, projectId: project.id }), open: target => openIn(sharedWorkspace(), target), conversation: openConversation, consoleTurn, activePath: activeStudioPath };
   // The tasks are on screen beside the panel: the sidebar is, and it shows this project.
   const tasksListed = !narrow && navigation && !!inProject && screen !== 'plugins';
   // A conversation's own header holds its title, the recent conversations and Close.
@@ -1421,6 +1462,7 @@ function App() {
     {(link || !snapshot) && <div className="drawer-heading"><h2>Agent</h2><button className="icon-button" aria-label="Close Agent" onClick={closeAgent}><Icon name="close" size={18} /></button></div>}
     {snapshot && (link ? <Suspense fallback={<Loading text="Opening Agent panel…" />}><AgentRequest key={snapshot.project.id} snapshot={snapshot} principalId={connection.principalId ?? 'local'} /></Suspense>
       : <Suspense fallback={<Loading text="Opening Agent panel…" />}><AgentConversation key={snapshot.project.id} snapshot={snapshot} client={client} uiContext={uiContext}
+        question={agentQuestion?.projectId === snapshot.project.id ? agentQuestion : null} onInsertedQuestion={() => setAgentQuestion(null)}
         panelDraft={shownProcess && replay.at === null && panelDraft?.projectId === snapshot.project.id && panelDraft.conversationId === shownProcess ? panelDraft : null}
         removePanel={sent => setPanelDraft(current => current === sent ? null : current)}
         notesTitles={notes.titles} attachment={figureAsk} onDetach={() => setFigureAsk(null)} selectedId={selectedConversation} onSelected={() => setSelectedConversation(null)} onOpen={id => address(snapshot.project.id, id)} onSent={() => { if (!studioOpen) follow(undefined, false); }} onStarted={id => {
@@ -1462,6 +1504,7 @@ function App() {
     setCompanionViews(null);
   }
   function handleRoutedAction(action: RoutedAction) {
+    if (action.type === 'draft-agent') draftAgent.current(action.projectId, action.message);
     if (action.type === 'ask-agent') {
       setFigureAsk(action.ask);
       setAgentOpen(true);
@@ -1686,8 +1729,11 @@ function App() {
                   </h2>
                   <div ref={setStepsSlot} className="steps-slot" />
                   <div className="studio-bar-actions">
-                    <button className={'small-button studio-quick' + (replayTimeline || replay.at !== null || replay.playing ? ' active' : '')} aria-pressed={replayTimeline || replay.at !== null || replay.playing} title="Show or hide step-by-step replay timeline" onClick={() => setReplayTimeline(v => { if (v && replay.at !== null) setReplay(r => ({ ...r, at: null, playing: false })); return !v; })}><Icon name="restore" size={14} /><span>Replay</span></button>
-                    {arrangeable && <button className="small-button studio-quick" onClick={() => layout(sharedWorkspace())} title="Switch to your editable Workspace"><Icon name="layout" size={14} /><span>Workspace</span></button>}
+                    <button className={'small-button studio-quick' + (replayTimeline || replay.at !== null || replay.playing ? ' active' : '')} aria-pressed={replayTimeline || replay.at !== null || replay.playing} title="Show or hide step-by-step replay timeline" onClick={() => {
+                      const hide = replayTimeline || replay.at !== null || replay.playing;
+                      if (hide) setReplay(r => ({ ...r, at: null, playing: false }));
+                      setReplayTimeline(!hide);
+                    }}><Icon name="restore" size={14} /><span>Replay</span></button>
                   </div>
                 </div>}
                 {companionChrome && project && <header className="companion-bar" data-rho-companion-bar="true" aria-label="Companion window">
@@ -1738,7 +1784,7 @@ function App() {
                   onOpenSkills={() => go('skills')}
                   onOpenConnect={toggleConnect}
                 /></Suspense>}
-                {shownProcess ? <Suspense fallback={<Loading text="Opening the conversation's Studio…" />}><ProcessStudio key={snapshot.project.id + shownProcess} client={client!} snapshot={snapshot} files={files} conversationId={shownProcess} notesText={notes.text}
+                {shownProcess ? <Suspense fallback={<Loading text="Opening the conversation's Studio…" />}><ProcessStudio key={snapshot.project.id + shownProcess} client={client!} snapshot={snapshot} files={files} conversationId={shownProcess} initialView={typeof openView === 'string' ? openView : undefined} notesText={notes.text}
                     showTimeline={replayTimeline || replay.at !== null || replay.playing}
                     at={replay.at} playing={replay.playing} speed={replay.speed} onAt={seekStudio} onPlaying={playing => setReplay(r => ({ ...r, playing }))} onSpeed={speed => setReplay(r => ({ ...r, speed }))}
                     stepsTarget={stepsSlot} agentNow={agentSessions.all.find(a => a.conversationId === shownProcess) ?? agentNow} studioAgents={studioAgents.items} following={followingHere}
@@ -1770,7 +1816,7 @@ function App() {
               : section === 'graph' ? <Suspense fallback={<Loading text="Opening the graph…" />}><WorkGraph key={snapshot.project.id} onReview={id => reviewNavigation.current(id)} initialResource={graphResource} client={client!} snapshot={snapshot} files={files} agentNow={agentSessions.all.find(a => a.conversationId === selectedConversation) ?? agentNow} following={following} principalId={connection.principalId} notesText={notes.text}
                   onFollow={() => follow()} onStopFollowing={() => setFollowing(false)} onStudio={layout} workspace={sharedWorkspace} onAbout={about} onAgent={id => { if (id) setSelectedConversation(id); setAgentOpen(true); setContext(false); }} /></Suspense>
               : section === 'research' ? <Suspense fallback={<Loading text="Opening the research workbench…" />}><ResearchWorkbench key={project.id} client={client!} snapshot={snapshot} notesText={notes.text} onGraph={showGraph} onReview={() => showSection('review')} onOpenFile={showPath} onOpenNotes={!link ? () => showNotes(true) : undefined} onNewConversation={() => talk()} /></Suspense>
-              : <Suspense fallback={<Loading text="Opening project…" />}><ProjectOverview onSources={showSources} key={project.id} section={section} onReview={id => reviewNavigation.current(id)} notesText={notes.text} notesTitles={notes.titles} workspace={sharedWorkspace} onExplore={exploreFile} category={category} files={files} sources={sources} onFile={showFile} linked={!!link} onPath={showPath} onNewConversation={() => talk()} agentTab={agentTab} onAgentTab={setAgentTab} onSection={go} onConsole={showConsole} onNotebook={showNotebook} onOpenNotes={!link ? () => showNotes(true) : undefined} onCompareStaleClaim={claim => compareStaleClaimRef.current(claim)} onAgent={id => { if (id) setSelectedConversation(id); setAgentOpen(true); setContext(false); }} client={client!} onProjectChanged={next => { setProject(next); setProjects(list => list.map(p => p.id === next.id ? next : p)); }} project={project} snapshot={snapshot} onLayout={layout} onOpened={(id, view) => { layout(id, view); reread(); }} /></Suspense>}
+              : <Suspense fallback={<Loading text="Opening project…" />}><ProjectOverview onSources={showSources} key={project.id} section={section} onReview={id => reviewNavigation.current(id)} notesText={notes.text} notesTitles={notes.titles} onOpenWorkspace={openWorkspace} workspace={sharedWorkspace} onExplore={exploreFile} category={category} files={files} sources={sources} onFile={showFile} linked={!!link} onPath={showPath} onNewConversation={() => talk()} agentTab={agentTab} onAgentTab={setAgentTab} onSection={go} onConsole={showConsole} onNotebook={showNotebook} onOpenNotes={!link ? () => showNotes(true) : undefined} onCompareStaleClaim={claim => compareStaleClaimRef.current(claim)} onAgent={id => { if (id) setSelectedConversation(id); setAgentOpen(true); setContext(false); }} client={client!} onProjectChanged={next => { setProject(next); setProjects(list => list.map(p => p.id === next.id ? next : p)); }} project={project} snapshot={snapshot} onLayout={layout} onOpened={(id, view) => { layout(id, view); reread(); }} /></Suspense>}
             </motion.div>
           </main>
           {/* At the breakpoint the sheet takes over immediately. An exiting desktop

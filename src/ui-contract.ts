@@ -85,6 +85,8 @@ export interface UiViewProps {
 // What the shell offers any view that shows project content. Each service is optional and
 // a view works without it: a link to a project file stays a link, code stays plain.
 export interface ShellServices {
+  // Open an editable message for this project. Only the person can send it.
+  draftAgent?(projectId: string, message: string): void;
   openReview?(annotationId?: string, anchor?: { kind: 'document'; documentId: string; version: number; from: number; to: number }): void;
   // Shows a project file the way the person's own choice of it would, here or in Studio.
   openPath?(path: string): void;
@@ -139,6 +141,8 @@ export interface ShellServices {
   // figure is a Notebook cell's plot, or a project file a cell saved it as, named by the SHA-256 of
   // the bytes shown; a file no cell saved with those bytes keeps its picture without a note.
   figure?(slot: {
+    onMarkSurface?: (surface: { svg: SVGSVGElement; elements: ReadonlyArray<{ el: Element; marks: string[] }> } | null) => void;
+    renderPinAction?: (pin: () => void) => ReactNode;
     client: { call(method: string, input: any, signal?: AbortSignal): Promise<any> }; projectId: string; cellId?: string; plot?: number; file?: { path?: string; sha256: string; page?: number }; width?: number; height?: number; label: string;
     name?: string; fit?: boolean; cursor?: number; fallback: ReactNode; author?: (by: string) => { name: string; mine: boolean };
     onPinNote?: (target: { figure: { cellId?: string; plot?: number; path?: string; sha256?: string }; layer?: number; marks: string[]; entities?: { keyColumn: string; values: string[] }; label: string }) => void;

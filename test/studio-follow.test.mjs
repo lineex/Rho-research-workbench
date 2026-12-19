@@ -46,6 +46,7 @@ createInterface({ input: process.stdin }).on('line', async line => {
     'choose.onclick=()=>rho.select(["南","西"],"orders");clear.onclick=()=>rho.select([]);large.onclick=()=>rho.select(Array(65).fill("item"));' +
     '</script>');
   update({ sessionUpdate: 'tool_call_update', toolCallId: 'panel', status: 'completed' });
+  say('complete', 'Totals checked.\n\n## Results\n\n[Open report](report.md)\n\n:codex-file-citation{path="results/export-10.tsv" purpose="output"}');
   reply({ stopReason: 'end_turn' });
 });
 `;
@@ -101,6 +102,10 @@ test('Graph follows text before files exist and Studio keeps a selected table as
     await pick.waitFor({ timeout: 15000 });
     const flow = page.getByRole('region', { name: 'Windows by first appearance' });
     await expect(flow.locator('.flow-message').filter({ hasText: 'Checking regional totals.' })).toBeVisible();
+    const liveCommands = flow.getByRole('region', { name: 'Commands', exact: true }).first();
+    await liveCommands.locator('.flow-title').click();
+    await expect(liveCommands.locator('.flow-brief')).toContainText('export.js');
+    await liveCommands.locator('.flow-title').click();
     const stack = flow.getByRole('button', { name: '12 TSV files', exact: true });
     await expect(stack).toBeVisible();
     await expect(flow.locator('.flow-window')).toHaveCount(2);
@@ -163,7 +168,7 @@ test('Graph follows text before files exist and Studio keeps a selected table as
     const background = await takeChanges();
     assert.ok(background.arrivals.includes('shell-tab'));
     assert.ok(!background.arrivals.includes('shell-panel'));
-    await page.getByRole('button', { name: 'Split views', exact: true }).click();
+    await page.getByRole('button', { name: 'Studio layout', exact: true }).click();
     await expect(page.locator('.shell-pane').first()).toBeAttached();
     assert.ok((await takeChanges()).arrivals.includes('shell-pane'));
     const [opening, settled] = await page.evaluate(() => window.paneSize);
@@ -216,6 +221,78 @@ test('Graph follows text before files exist and Studio keeps a selected table as
     await expect(composer).toContainText('up to 64');
     await composer.getByRole('button', { name: 'Remove panel selection' }).click();
     await expect(composer).toHaveCount(0);
+    // Return to the same recorded work. Replay should not reopen a live
+    // panel, and glancing at the earlier command must not move the clock.
+    await page.goto(url + '&page=studio&panel=none&replayAt=' + Date.now());
+    await page.reload();
+    const byTime = page.getByRole('region', { name: 'Work by time' });
+    await expect(byTime).toContainText('Checking regional totals.', { timeout: 15000 });
+    await expect(byTime.locator('iframe')).toHaveCount(0);
+    const answer = byTime.locator('.studio-answer');
+    await expect(answer.getByRole('heading', { name: 'Results' })).toBeVisible();
+    await expect(answer).not.toContainText('codex-file-citation');
+    await expect(answer.getByRole('button', { name: 'export-10.tsv' })).toBeVisible();
+    const stamp = page.getByRole('slider', { name: 'Moment shown' });
+    const answerTime = await stamp.getAttribute('aria-valuenow');
+    await answer.getByRole('button', { name: 'Open report' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Regional totals');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    assert.equal(await stamp.getAttribute('aria-valuenow'), answerTime);
+    const stepStack = byTime.getByLabel('12 TSV files', { exact: true }).first();
+    await stepStack.selectOption({ value: 'results/export-6.tsv' }, { timeout: 5000 });
+    await expect(byTime.locator('.visit-inspect')).toContainText('results/export-6.tsv');
+    assert.equal(await stamp.getAttribute('aria-valuenow'), answerTime);
+    await page.getByRole('button', { name: 'Close preview', exact: true }).click();
+    const latest = byTime.getByRole('region', { name: 'Commands', exact: true }).last();
+    await expect(latest.locator('.visit-brief')).toContainText(['panel.js']);
+    await expect(latest.locator('.visit-counts')).toContainText('finished');
+    await page.setViewportSize({ width: 680, height: 760 });
+    await expect.poll(() => byTime.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+    await page.setViewportSize({ width: 1400, height: 860 });
+    await latest.getByRole('button', { name: /Commands/ }).click();
+    const cursor = page.getByRole('slider', { name: 'Moment shown' });
+    const before = await cursor.getAttribute('aria-valuenow');
+    await latest.getByRole('button', { name: 'Previous use' }).click();
+    await expect(latest.getByRole('complementary')).toContainText('report.js');
+    await page.keyboard.press('Escape');
+    await expect(latest.getByRole('complementary')).toHaveCount(0);
+    await expect(latest).toContainText('panel.js');
+    assert.equal(await cursor.getAttribute('aria-valuenow'), before);
+    await page.getByRole('button', { name: 'Replay', exact: true }).click();
+    await expect(flow).toBeVisible();
+
+    // Resume the conversation, including an explicit choice from its result stack.
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await page.locator('.board-results').getByLabel('12 TSV files', { exact: true }).selectOption({ label: 'export-9.tsv' }, { timeout: 10000 });
+    await page.getByRole('button', { name: 'Open Workspace', exact: true }).click();
+    await expect(flow.locator('[data-current] .flow-title')).toContainText('export-9.tsv', { timeout: 10000 });
+    await expect(flow.locator('[data-current] .ag-row').first()).toContainText('9');
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('conversation'), conversation.conversationId);
+    await page.getByRole('button', { name: 'Studio layout', exact: true }).click();
+    const tabs = page.locator('.shell-tab');
+    await tabs.getByLabel('12 TSV files', { exact: true }).selectOption({ label: 'export-11.tsv' }, { timeout: 6000 });
+    await expect(tabs.getByRole('tab', { name: 'export-11.tsv' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'By time', exact: true }).click();
+    await expect(flow.locator('[data-current] .flow-title')).toContainText('export-11.tsv');
+
+    // Saving a split records its mounted panes. Inspect a file outside
+    // that limit, then switch back without undoing the split.
+    const studio = page.getByRole('button', { name: 'Studio layout', exact: true });
+    await studio.click();
+    await tabs.getByRole('tab', { name: 'export-11.tsv' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Split right', exact: true }).click({ timeout: 5000 });
+    await expect(page.getByRole('button', { name: 'Use tabs', exact: true })).toHaveCount(0);
+    const panes = await page.locator('.shell-pane').count();
+    assert.ok(panes > 1);
+    await pick.selectOption({ label: 'results/export-8.tsv' });
+    await expect(tabs.getByRole('tab', { name: 'export-8.tsv' })).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'By time', exact: true }).click();
+    await expect(flow.locator('[data-current] .flow-title')).toContainText('export-8.tsv');
+    await studio.click();
+    await expect(page.locator('.shell-pane')).toHaveCount(panes);
+    await expect(tabs.getByRole('tab', { name: 'export-11.tsv' })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab', { name: 'export-8.tsv' })).toHaveAttribute('aria-selected', 'true');
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

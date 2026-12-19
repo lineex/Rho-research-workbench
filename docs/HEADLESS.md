@@ -1241,7 +1241,7 @@ processes and keeps their values and in-flight cells; an unattached session whos
 process ended is recorded as `rho-closed`, a running cell as `unknown` and a waiting
 one as `not-run`, and nothing reruns. Stopping an idle session with `kernel.stop` or saving explicitly
 with `kernel.checkpoint` keeps serializable values at the same place. Local
-payloads live in `.rho/plugins/kernel/checkpoints/`. SSH and serverctl payloads
+payloads live in `.rho/plugins/kernel/checkpoints/`. SSH and Hoploom payloads
 stay in the remote account's `~/.cache/rho/checkpoints/`. The next start uses the
 matching notebook, language and place. A failed restore leaves queued code
 `not-run`. The person can start clean with `restore: false` or discard that
@@ -1281,21 +1281,70 @@ to run exploratory code there and to keep the code results rest on in scripts.
 | Notebook run identities | `maxReceipts` 4,096 detailed receipts, at least `maxCells`, plus `maxRetiredRequests` 65,536 compact identities | Return the original cell ID on retry. Reject new runs when both budgets fill. |
 | Remote supervision | `keepSessions` with the POSIX shim, `idleDetachMs` 24 hours | Reconcile the original session at startup. Unverified remote leases block workspace restore. Cold reads do not connect. |
 | Places | `maxPlaces` 16 | Refuse another (`limit`, named). |
-| Start on a server | `remoteStartTimeoutMs` 90 s | End its ssh or serverctl; waiting cells are not run, with what they and the login printed. |
-| A place's check, listing, signal | `remoteCheckTimeoutMs` 60 s, `remoteListTimeoutMs` 30 s, `remoteSignalTimeoutMs` 15 s | End that ssh or serverctl; say it took too long. |
-| A session through serverctl | `serverctlSessionS` 7 days, serverctl's own limit for one command | serverctl ends it; the session ends with that said. |
-| Reading serverctl's registry, a server's skill | `serverctlReadMs` 15 s; `serverSkillBytes` 256 KiB | Say what serverctl said or that it took too long; refuse a larger skill (`limit`, named) with its path. |
+| Start on a server | `remoteStartTimeoutMs` 90 s | End its ssh or Hoploom; waiting cells are not run, with what they and the login printed. |
+| A place's check, listing, signal | `remoteCheckTimeoutMs` 60 s, `remoteListTimeoutMs` 30 s, `remoteSignalTimeoutMs` 15 s | End that ssh or Hoploom; say it took too long. |
+| A session through Hoploom | `serverctlSessionS` 7 days, Hoploom's own limit for one command | Hoploom ends it, the session ends with that said. |
+| Reading Hoploom's registry, a server's skill | `serverctlReadMs` 15 s; `serverSkillBytes` 256 KiB | Report the Hoploom error or that it took too long; refuse a larger skill (`limit`, named) with its path. |
 | A listing | `remoteEntries` 500 from `remoteListBytes` 1 MiB | List the first, count the rest (`omitted`), mark a cut listing (`cut`). |
 | A copy from a server | `remoteCopyBytes` 64 MiB, `remoteCopyTimeoutMs` 10 min; `maxCopies` 500 records | Refuse a larger file (`limit`, named) before it is sent; a file that changed while copied is refused. |
 
 Memory and time used by a cell's own code are not bounded. `--python` (or
 `RHO_PYTHON`) names Python; R is `--rscript` and needs the `jsonlite` package. `--ssh`
 (or `RHO_SSH`) names the ssh program sessions on a server use; it is `ssh`, with the
-person's own config, unless named. `--serverctl` (or `RHO_SERVERCTL`) names serverctl, which
-reaches the servers the person manages with it; it is `serverctl` on the path unless named,
-and its own `SSM_*` settings in the service's environment choose its registry. The Notebook's
+person's own config, unless named. Use `--hoploom` or `RHO_HOPLOOM` to name the managed
+program. The older `--serverctl` and `RHO_SERVERCTL` settings still work. Flags take
+precedence over environment settings. Without an override, Rho looks for `hoploom`
+on PATH first, then `serverctl`. The service's `SSM_*` settings select the registry.
+New managed places use `via: hoploom` with Hoploom. Existing `via: serverctl` places
+keep their identity. `kernel.servers` includes `tool.version` when available.
+The Notebook's
 operations `kernel.places`, `kernel.place.set`, `kernel.place.check`, `kernel.place.list` and
 `kernel.place.copy` name and check places, choose where each language runs, and list and copy
-a place's files; `kernel.servers` and `kernel.server.skill` read the servers serverctl manages
-and the skills bound to each. Historical remote-server trial records in Git history describe how a session
+a place's files; `kernel.servers` and `kernel.server.skill` read the servers Hoploom manages
+and the skills bound to each.
+
+The local browser or operator can set `place.slurm` in `kernel.place.set`
+with `partition`, `cpus`, `memoryMiB` and `minutes`. Omitting this field keeps
+the current choice. A server with `srun` and `scontrol` refuses direct launches.
+Each scheduled session needs Python 3 and shared home and project directories.
+The relay requests one task on a single node and excludes the login host.
+The compute step verifies the job before setup and restore. Allocation waits
+up to 30 seconds within the remote startup timeout. Failed starts leave
+queued cells unrun. The session reports `jobId`, `loginHost` and the worker's
+`host` and `pid`.
+
+The local browser or operator can call `kernel.session.resources` with
+`projectId` and a live remote `sessionId` from `kernel.read`. Scheduled
+sessions expose job and step accounting where available. The sample omits
+process metrics across hosts. A direct process sample requires Python 3
+and access to the runner's Linux process information on the same host. It never starts or reconnects a session. The `slurm` field
+distinguishes a verified job (`job`), an unverified job identifier
+(`unverified`), no detected allocation (`not-detected`) and unavailable
+scheduler evidence (`unknown`). Omitted fields have no measurement.
+
+The local browser or operator can use `kernel.place.connection` with
+`projectId`, `placeId`, the current place's `at` from `kernel.places` and
+`connected` set to true to open or renew a read-only Hoploom connection.
+Set it to false to close it. This requires access to `kernel.place.list`.
+Still use `kernel.place.list` and `document.open` to read. The connection
+expires after five idle minutes by default. No analysis session starts.
+
+The local browser and operator can open a server text file with `document.open`.
+Send a relative `path` and a `server` object with the exact `placeId`, `via`,
+`destination` and `folder` from `kernel.places`. The response carries the bound
+source, a `server://` display path and the normal document ID. Use that ID for
+`document.edit` and `document.save`. Saving requires `changeId`, `expectedRevision`,
+`expectedVersion` and the original `expectedDiskDigest`. A document-only grant
+cannot open or write server files. Reading a retained draft stays local.
+
+Existing regular UTF-8 files use the Documents buffer limit (4 MiB by default
+in Rho) and `remoteListTimeoutMs` per transfer. Missing files, binary input,
+links below the server root and changes to the configured location are refused.
+A Python 3 helper checks content on the server before replacing the file in
+its parent directory. The last check and replacement cannot exclude simultaneous
+external writes. An unconfirmed save retains its original request for retry.
+The editor keeps history and drafts in project state. Only `kernel.place.copy`
+creates a local project file.
+
+Historical remote-server trial records in Git history describe how a session
 runs there and ends, and how a server's skills are used.

@@ -214,6 +214,12 @@ inspect what happened. The application gives those actions direct places:
   conversation) and its purpose, for an Agent's cell or a named one only; the code
   highlighted; under it how long it took or how it ended, and when; then what it printed,
   streamed while it runs, with messages, warnings and errors in their place and its plots.
+  In the local browser, **Ask Agent about this error** opens an editable question
+  below the conversation in the Agent panel. It adds the failed cell's identity,
+  code and diagnostic to the draft. Long excerpts show an omission marker. Check
+  the text before sending. The button also works for past errors in Console and
+  Notebook. **Ask Agent about this cell** covers unknown outcomes and cells that
+  did not run. Neither action runs the cell.
   A cell names its language only in a notebook that holds cells of both. Long code and
   output show their first lines. Where a session started or ended the list says so, and
   that values from before an end are gone. A cell is edited where it stands: pressing its code,
@@ -316,7 +322,20 @@ inspect what happened. The application gives those actions direct places:
   local session saves its serializable values to a notebook-scoped checkpoint); when a checkpoint
   is waiting with no live process, it shows Saved checkpoint with Restore, Start clean and Discard,
   and otherwise says how the session ended and where the next starts, with Start. Sessions that
-  ended earlier are listed under them. **Variables** is an environment pane of the session the
+  ended earlier are listed under them.
+  In **Servers → Edit**, choose **Slurm compute node** and enter the partition,
+  CPU count, memory in MiB and time in minutes. Each R or Python session
+  requests its own job. The time limit includes idle time. **Save and check**
+  tests the login host. **Start** requests a worker. If a direct session is
+  still open, new cells are blocked. **Stop** can save eligible values from
+  an idle session. **Restart on Slurm** starts clean after confirmation.
+  For a remote session, **Run host** names the machine reported by the runner.
+  **Sessions** samples once on display and again on **Refresh**. Direct process
+  metrics include memory, CPU time, threads and CPU with one core at 100%.
+  Slurm lists the job, partition, assigned nodes, requested and allocated
+  resources, time and step usage when available. Node CPU and memory allocation
+  cover all jobs. A failed refresh leaves the previous sample and its time visible.
+  **Variables** is an environment pane of the session the
   newest cell ran in (or the one chosen): its state (opening Sessions), Save checkpoint when idle,
   Find, and a table of Data (two-dimensional values: a data frame's observations and variables, a
   matrix's dimensions), Values (the value at a glance as the session prints it, with its length)
@@ -356,23 +375,28 @@ inspect what happened. The application gives those actions direct places:
   have a meaning written in the code. The code marks the lines that make the chosen value, those it
   comes from and those it leads to, in the colors of the key above the flow; choosing a value puts
   the cursor on the line that makes it, and a click on a line that makes a value chooses it.
-- **Servers** (`rho.servers`) shows where the live sessions run: this machine and each place, a
-  folder on one of the person's servers, reached through serverctl when serverctl manages it and
-  with ssh otherwise. A place shows its server and folder, how it is reached, what its last check saw
-  (system, R and Python there, the machine's name, who checked and how long it took), its live
-  sessions with the machine and process, and a session that lost its connection, with its process
-  there not seen to end. "New sessions R / Python" marks where each language's next session
-  starts. Add a server lists the servers serverctl manages (system, number of skills) and takes
-  one of them or an ssh name, the folder, a name and setup lines, then checks it. A place on a
-  server serverctl manages shows the skills bound to it ("How it is used"); pressing one reads it
-  in place, without its header, with its file's path, in the form as on the card. A check that
-  finds no R where the server has skills says they may say how to set it up.
-  Files lists a folder there; opening a file copies it into `remote/<place>/` and opens the copy,
-  and a copy whose file has changed on the server says so. The Notebook's line has a chip beside
-  the language naming where its next cell runs; session marks, rows, the console bar, Variables
-  and Data flow name the place, and a file named in a server session's Data flow opens in Servers
-  at its folder there. Explore in R or Python from a copy loads its original on the server; a
-  file only on this machine is not sent there.
+- **Servers** (`rho.servers`) lets you choose where the next R and Python sessions
+  start. Running sessions keep their current locations. Add a server searches Hoploom
+  hosts by name or tag and also offers SSH. Select a host, review its skills, set the
+  remote folder and any setup commands, then save to check the connection. Servers
+  shows the installed Hoploom version when available, check results and live sessions.
+- **Open in Files** takes you to that folder in the workspace's Files view. You can
+  also use the source sidebar or follow a server path from Data flow. The location
+  menu switches between the project and its remote folders. Selecting a remote folder
+  reads its entries on demand. Use the breadcrumb to go up or filter the current folder.
+  In the local browser, **Keep connected** remembers one Hoploom server for
+  this project and connects when the project is visible. **Ready** means the
+  last check succeeded. New folders and text files use the same read-only
+  connection. Uncheck it to disconnect. An unused connection expires after
+  five minutes without reads or renewals. This leaves running sessions alone.
+  In the local browser, click a UTF-8 file name to edit on the server. The editor
+  shows the host and relative path. Use **Save to server** or Cmd/Ctrl+S to write
+  to that file. The folder refreshes after a save. A changed server file blocks
+  the write and leaves the draft open. Reopen the file to merge changes on other
+  lines. After an uncertain reply, **Retry save** checks the same request.
+  The download button explicitly creates a separate project copy under
+  `remote/<place>/`, useful for a table view or a binary file. Edits to that copy
+  stay local. The server icon beside the copy returns to the original.
 - **HTML pages** (a knitted report, a saved widget, a page an Agent wrote) open as the page they
   make, with Page and Edit (Source) in the header over the same buffer as the editor. The page
   runs in a sandboxed frame of its own: its scripts run, it cannot reach Rho, and nothing loads
@@ -478,15 +502,71 @@ inspect what happened. The application gives those actions direct places:
   conditions, and the Agent's edits arrive through the file. The notes are read only
   when the project has sessions or the panel shows them; below 768 px they are a sheet
   over the page. The notes take no place in a conversation's Studio layout.
-  With no saved arrangement, **By time** shows windows in order of first appearance.
+  On Overview, **Open Workspace** resumes a conversation selected in the
+  panel or on the answer board. A file picked in a result stack opens with
+  that conversation. Use **New workspace** for a blank layout.
+
+  **By time** shows conversation windows in order of first appearance.
   The person's request and the Agent's own updates appear between windows.
   Expand a selection to see what went with a message. A new conversation
   started in an empty Studio follows the work automatically.
   Each file keeps its place through edits. Commands and Notebook each appear once.
   Click a window title to fold it or drag its lower corner to change its height.
+  Folded Commands and Notebook show up to two activities and counts by
+  outcome. A running step or a problem can stay visible through later successes.
+  The ring on the left turns while work is in progress or a file is opening.
   A batch of similar files shares a window. Click the count to see the filenames
   or use the arrows to switch files. Inspect an output jumps to that file, even in
-  a folded stack. **Tabs** uses one pane. **Split** groups the work by role,
+  a folded stack. Studio groups files with the same extension in the same
+  folder and pane. The count on a tab opens its list. Separate panes can
+  show different members side by side. In Replay, files are grouped within
+  each step.
+
+  Ordinary workspaces also offer **By time** and **Studio**. They start
+  with the saved window order and append windows opened in this session.
+  The numbers are positions. Opening timestamps are unavailable. Switching
+  layouts keeps the editor and its undo history and leaves saved splits
+  intact. See [the browser check](records/VISUAL-REVIEW.md#opening-the-same-windows).
+
+  A completed turn ending in text shows the full **Answer**. A leading
+  illustration can sit beside the next section when space allows. File links
+  use the last copy captured by the message time. When there is no such
+  copy, **Current file** identifies an existing project file. Only clicking
+  it requests its bytes. Files over the ordinary 8 MiB snapshot limit show
+  a copyable project path instead. Missing files stay unavailable.
+
+  In **Replay** with **By time**, each recorded message starts a new section.
+  Notebook cells, commands and files appear under the update they followed.
+  Open a cell to see its code. Output appears after the recorded finish.
+  Playback marks the next step before the first window appears. Pausing
+  leaves a still ring for work in progress at that moment. See the
+  [folded activity](records/VISUAL-REVIEW.md#folded-activity-in-studio) example.
+  **Previous use** shows the last use from an earlier section in place.
+  Escape returns to the current step. Scrolling in the stream pauses playback.
+  A file preview shows the last capture available by that step or says when
+  none was kept. Closing Replay restores the ordinary windows.
+  See the [recorded check](records/VISUAL-REVIEW.md#returning-to-the-notebook-in-replay).
+
+  In a live document view, click a code line or select a passage in code or
+  Markdown and choose **Add note** beside it. The line label shows the target.
+  Formatted Markdown uses a unique match within the selected blocks when
+  possible and the source lines of those blocks otherwise. Read and Edit
+  share the same document and notes.
+
+  On interactive charts, select marks and choose **Add note** or **Note on
+  selection**. **Stick note on area** lets you mark any part of the drawing.
+  In a static image or PDF, click or drag directly. Select a pin to reopen
+  the note. The header lists notes even when the original marks are missing.
+
+  The PDF reader displays one page at a time within the media byte budget.
+  It lowers the render scale beyond six million pixels per page
+  (`PdfPage.maxPixels`) or 8192 pixels along either edge. It reports a
+  read or render failure with a retry. Each page occupies an equal vertical
+  band of the resource's normalized region. A note on a different PDF version
+  stays in the list without assuming the page still matches.
+  See [the browser check](records/VISUAL-REVIEW.md#reading-an-answer-and-marking-its-files).
+
+  **Tabs** uses one pane before the first saved arrangement. **Studio** groups the work by role,
   with the inputs, script, Notebook and Commands beside figures, tables and reports.
   Each role has a limit in these layouts (`studioLimits`). A stage under 1100 px
   wide (`studioWidths`) or 700 px high uses rows for the split.
@@ -495,14 +575,15 @@ inspect what happened. The application gives those actions direct places:
   The parts of the work sit in a chip in the Studio bar, named by the Agent's own words
   between steps or by what the steps did, with rounds of editing and running; time runs
   down the stage's right edge beside the Agent panel, long pauses folded, with the cells and
-  commands its Agent and the person ran since it began, and a moment at one of them brings
-  the Notebook or Commands view forward. Choosing a
+  commands its Agent and the person ran since it began. In Tabs and Studio,
+  a moment at one of them brings its view forward. Choosing a
   moment there, a part, or another version replays it: the views, the commands, the
   part and the conversation in the Agent panel all show the record as it stood then, to
   the second, and a text file shows its version kept then, read only, or says that none was kept.
-  Arranging views from Tabs or Split saves the layout as `conversation-<id>`.
+  Arranging views from Tabs or Studio saves the layout as `conversation-<id>`.
   Later files join their role's place and
-  files the person closed stay closed. A moment replayed still shows every view the work
+  files the person closed stay closed. Selecting a specific output outside
+  the saved panes opens it temporarily. A moment replayed still shows every view the work
   had then, also those closed. With every view closed, Lay out the work again lays them out
   by role once more, and each group's + lists the work's closed views to open one there.
   Studio opens on the work going on now, else the

@@ -1,9 +1,12 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { visitSummary, type ReplayUse } from '../src/studio-replay.js';
 import type { StudioMessage } from '../src/studio-chapters.js';
 import { studioIds, type StudioFile, type StudioRow } from '../src/studio-layout.js';
 import { studioViewId } from './process-context.js';
-import { inlineNodes } from './markdown.js';
-import { inlineMarkdown } from '../src/agent-markdown.js';
+import { MarkdownBlocks } from './markdown.js';
+import { markdownBlocks } from '../src/agent-markdown.js';
+import { StudioAnswer } from './studio-answer.js';
+import { Sheets } from './file-stack.js';
 import { Icon } from './icons.js';
 import { tablePath } from './sources.js';
 import { isStudioPanel, SelectedItems } from './studio-panel.js';
@@ -11,11 +14,19 @@ import { clock } from './timeline-kinds.js';
 import { Slot, type TabRender } from './shell/regions.js';
 import './studio-flow.css';
 
-interface WindowRow extends StudioRow {
-  id: string; file?: StudioFile; near: boolean; folded: boolean;
+// Ordinary panes keep their real view ids, including two views of one file.
+type Sheet = StudioFile & { viewId?: string };
+export type FlowRow = Omit<StudioRow, 'files'> & { files: Sheet[]; position?: number };
+const sheetId = (file: Sheet) => file.viewId ?? studioViewId(file.path);
+interface WindowRow extends FlowRow {
+  id: string; file?: Sheet; near: boolean; folded: boolean;
 }
 export interface Flow {
   messages: StudioMessage[];
+  activity: { cell: ReplayUse[]; command: ReplayUse[] };
+  busy?: string;
+  working: boolean;
+  opening: (file: StudioFile) => boolean;
   following: boolean;
   rows: WindowRow[];
   jump?: { id: string };
@@ -29,14 +40,14 @@ export interface Flow {
 
 // Keep one front sheet per stack. Leaving the row or receiving a newer
 // batch never resets the sheet the person was reading.
-export function useFlowRows(rows: StudioRow[], jump?: { id: string }) {
+export function useFlowRows(rows: FlowRow[], jump?: { id: string }) {
   const [near, observe] = useState<Set<string> | null>(null);
   const [folded, setFolded] = useState(() => new Set<string>());
   const [front, setFront] = useState(() => new Map<string, string>());
   const windows = useMemo((): WindowRow[] => rows.map((row, i) => {
-    const active = jump && row.files.find(f => studioViewId(f.path) === jump.id);
-    const file = active ?? row.files.find(f => f.path === front.get(row.key)) ?? row.files[0];
-    const id = file ? studioViewId(file.path) : row.key;
+    const active = jump && row.files.find(f => sheetId(f) === jump.id);
+    const file = active ?? row.files.find(f => sheetId(f) === front.get(row.key)) ?? row.files[0];
+    const id = file ? sheetId(file) : row.key;
     return { ...row, id, file, near: near?.has(row.key) ?? i < 2, folded: folded.has(row.key) };
   }), [rows, jump, front, near, folded]);
   const requested = jump && windows.find(row => row.id === jump.id);
@@ -48,10 +59,10 @@ export function useFlowRows(rows: StudioRow[], jump?: { id: string }) {
   useLayoutEffect(() => {
     if (!requested) return;
     if (requested.folded) fold(requested.key);
-    if (requested.file && requested.files.length > 1 && front.get(requested.key) !== requested.file.path) {
-      setFront(new Map(front).set(requested.key, requested.file.path));
+    if (requested.file && requested.files.length > 1 && front.get(requested.key) !== requested.id) {
+      setFront(new Map(front).set(requested.key, requested.id));
     }
-  }, [jump, requested?.key, requested?.file?.path]);
+  }, [jump, requested?.key, requested?.id]);
   return { rows: windows, observe, fold, jump };
 }
 
@@ -97,28 +108,49 @@ export function StudioFlow({ flow, render, headerRef }: { flow: Flow; render: Ta
   useLayoutEffect(() => {
     const list = root.current, last = list?.lastElementChild;
     if (flow.following && lastKey && list && last?.matches('.flow-message')) reveal(list, last);
-  }, [flow.following, lastKey]);
+  }, [flow.following, lastKey, latest?.answer]);
   const entries = [...flow.rows, ...flow.messages].sort((a, b) =>
     ('at' in a ? a.at : a.first) - ('at' in b ? b.at : b.first) || Number('at' in b) - Number('at' in a));
   return <div ref={root} className="studio-flow" role="region" aria-label="Windows by first appearance"
     onWheel={flow.pause} onTouchMove={flow.pause} onPointerDown={flow.pause} onKeyDownCapture={flow.pause}>
     {entries.map(row => 'at' in row
-      ? <FlowMessage key={'message:' + row.key} message={row} />
+      ? <FlowMessage key={'message:' + row.key} message={row} working={flow.working && lastKey === row.key && !flow.busy} />
       : <WindowCard key={row.key} {...{ row, flow, render, headerRef }} />)}
   </div>;
 }
 
-export function FlowMessage({ message }: { message: StudioMessage }) {
+export function FlowMessage({ message, working }: { message: StudioMessage; working?: boolean }) {
   const [open, setOpen] = useState(false);
-  const words = Array.from(message.text.slice(0, 482));
-  const long = words.length > 240;
-  return <article className="flow-message" data-prompt={message.prompt || undefined}>
+  const blocks = useMemo(() => message.answer ? [] : markdownBlocks(message.text), [message.text, message.answer]);
+  const long = message.text.length > 240 || blocks.length > 4;
+  return <article className="flow-message" data-answer={message.answer} data-activity={working ? 'running' : undefined} data-prompt={message.prompt || undefined}>
     <time dateTime={new Date(message.at).toISOString()}>{clock(message.at, true)}</time>
-    <p><strong>{message.author}</strong>{inlineNodes(inlineMarkdown(open || !long ? message.text : words.slice(0, 240).join('') + '…'))}
+    {message.answer ? <StudioAnswer message={message}/> : <div className="flow-words">
+      <strong>{message.author}</strong>
+      <div className={long && !open ? 'flow-excerpt' : undefined}><MarkdownBlocks blocks={blocks}/></div>
       {long && <button type="button" className="text-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Less' : 'More'}</button>}
-    </p>
+    </div>}
     {message.selection && <SelectedItems selection={message.selection} />}
   </article>;
+}
+
+type Summary = ReturnType<typeof visitSummary>;
+export function VisitCounts({ totals, open }: { totals: Summary['totals']; open: boolean }) {
+  return <span className="visit-counts">
+    {Object.entries(totals).map(([state, n]) => n > 0 && (state !== 'finished' || !open) &&
+      <span key={state} data-outcome={state}>{n} {state}</span>)}
+  </span>;
+}
+
+export function VisitLines({ lines }: { lines: Summary['lines'] }) {
+  return <>{lines.map(({ use, title, count, outcome }) =>
+    <span key={use.key} className="visit-brief" data-outcome={outcome}>
+      <Icon name={use.kind === 'cell' ? 'code' : use.code ? 'prompt' : 'tool'} size={14} />
+      <span title={use.title}>{title}</span>
+      {count > 1 && <small>×{count}</small>}
+      {outcome !== 'finished' && outcome !== 'running' && <small>{use.status || outcome}</small>}
+      <time dateTime={new Date(use.at).toISOString()}>{clock(use.at, true)}</time>
+    </span>)}</>;
 }
 
 function WindowCard({ row, flow, render, headerRef }: { row: WindowRow; flow: Flow; render: TabRender; headerRef: HeaderRef }) {
@@ -139,15 +171,20 @@ function WindowCard({ row, flow, render, headerRef }: { row: WindowRow; flow: Fl
   const count = row.files.length, stack = count > 1;
   const index = row.file ? row.files.indexOf(row.file) : 0;
   const panel = !!row.file && isStudioPanel(row.file.path);
+  const uses = row.file ? undefined : row.id === studioIds.console ? flow.activity.command : flow.activity.cell;
+  const brief = row.folded && uses?.length ? visitSummary(uses) : undefined;
+  const opening = row.near && !row.folded && !ready && row.file && flow.opening(row.file);
+  const busy = opening || flow.busy === row.id || (flow.working && uses?.some(u => u.status === 'running'));
   const title = row.file?.title ?? (row.id === studioIds.console ? 'Commands' : 'Notebook');
-  const pick = (file: StudioFile) => {
+  const pick = (file: Sheet) => {
     if (list) button.current?.focus({ preventScroll: true });
     setList(false);
-    flow.pick(studioViewId(file.path));
+    flow.pick(sheetId(file));
   };
   return <section ref={card} className="flow-window" data-row={row.key} data-stack={stack || undefined}
-    data-current={flow.jump?.id === row.id || undefined} aria-label={title}>
-    <time dateTime={new Date(row.first).toISOString()} title={new Date(row.first).toLocaleString()}>{clock(row.first, true)}</time>
+    data-current={flow.jump?.id === row.id || undefined} data-activity={busy ? 'running' : undefined} aria-label={title}>
+    {row.position ? <span className="flow-position">{String(row.position).padStart(2, '0')}</span>
+      : <time dateTime={new Date(row.first).toISOString()} title={new Date(row.first).toLocaleString()}>{clock(row.first, true)}</time>}
     <div className="flow-card">
       <div className="flow-heading">
         <button className="flow-title" aria-expanded={!row.folded} aria-controls={base}
@@ -155,13 +192,12 @@ function WindowCard({ row, flow, render, headerRef }: { row: WindowRow; flow: Fl
           <Icon name="chevron" size={13} />
           <span id={base + '-name'}>{ready ? render.title(row.id) : title}</span>
         </button>
+        {brief && <VisitCounts totals={brief.totals} open={false} />}
         {panel && <span className="flow-interactive"><Icon name="layout" size={13}/>Interactive</span>}
         {panel && ready && <div className="shell-header-slot" ref={headerRef('time:' + row.id)} />}
         {stack && <div className="flow-stack">
           <button ref={button} aria-expanded={list} aria-controls={list ? base + '-files' : undefined} onClick={() => setList(!list)}>
-            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-              <path d="m2 6 8-4 8 4-8 4zM2 10l8 4 8-4M2 14l8 4 8-4"/>
-            </svg>
+            <Sheets/>
             {count} {row.suffix.toUpperCase()} files
           </button>
           <button aria-label="Previous file in stack" disabled={!index} onClick={() => pick(row.files[index - 1]!)}><Icon name="back" size={14}/></button>
@@ -169,10 +205,11 @@ function WindowCard({ row, flow, render, headerRef }: { row: WindowRow; flow: Fl
           <button aria-label="Next file in stack" disabled={index + 1 === count} onClick={() => pick(row.files[index + 1]!)}><Icon name="chevron" size={14}/></button>
         </div>}
       </div>
+      {brief && <div className="flow-brief"><VisitLines lines={brief.lines} /></div>}
       {stack && list && <div id={base + '-files'} className="flow-files" onKeyDown={e => {
         if (e.key === 'Escape') { setList(false); button.current?.focus(); }
       }}>
-        {row.files.map(file => <button key={file.path} title={file.path} aria-pressed={file === row.file}
+        {row.files.map(file => <button key={sheetId(file)} title={file.path} aria-pressed={file === row.file}
           onClick={() => pick(file)}>{file.title}</button>)}
       </div>}
       <div className="flow-body" id={base} hidden={row.folded} data-kind={panel ? 'panel' : row.file && tablePath(row.file.path) ? 'table' : row.suffix === 'json' ? 'json' : row.file?.role ?? row.id}>

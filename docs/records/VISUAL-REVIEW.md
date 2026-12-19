@@ -5,6 +5,307 @@ copies with an isolated service and runtime. We followed the report, lesson
 and tree before changing the workspace. We compared browser captures and
 repeated actions in the application. No human participants were observed.
 
+## Running on a compute node
+
+The first resource check showed a direct R session on the login controller.
+On 2026-12-19 we used a disposable shared directory and separate one-CPU jobs
+with two-minute limits. The server check and Files stayed on the login side.
+An R job on a compute node printed six rows and drew a 1008 × 720 PNG. Slurm
+buffered a subsequent print without a newline. Terminating the runner's output
+marker with a newline let the next cell print the row count without changing
+the displayed text. At 480 and 360 px the dark Sessions card showed the worker,
+login host, job, partition, limits, allocation, step use and node load. The
+controller reported memory in the request and omitted it from the grant.
+Refresh kept the two original cells.
+
+Two successful runs initially ended with signal 9 in accounting when the relay
+stopped. Closing input before escalating let the final Python job finish with
+exit code zero. We interrupted a sleeping cell, reattached to the same job and
+PID, then read a value retained by that interpreter. A 390 px browser check
+covered an invalid partition, corrected settings and a blocked direct session.
+Simulated refusals, a login host and a mismatched allocation ran no setup or
+cell. No GPU or long queue was exercised.
+
+## Where a remote session runs
+
+On 2026-12-19 the Sessions card showed a remote alias and a PID. The runner
+had already reported its hostname. A separate check found it on a Slurm
+controller with no job detected. The node was idle in Slurm while the live
+R process held memory. These facts describe different resources.
+
+We checked supervised and direct R sessions over Hoploom in disposable folders.
+Both reported a host, CPU time, one thread and about 66 MiB resident memory.
+Refresh left the cell count at zero. We inspected dark cards at 535 and 360 px.
+After three metrics wrapped onto two rows, shorter labels let them fit together.
+A 390 px light card used a real Python runner with a simulated scheduler reply
+to check a two-node allocation, differing request and grant, GPU count, time
+limit and step statistics. A failed identity check retained the last timestamp
+and values. Refresh after recovery removed the old allocation. No Slurm job
+was submitted. The job figures are test data.
+
+## Asking about a failed cell
+
+On 2026-12-19 a remote R 4.5.2 session printed six rows, then exited as the
+runner tried to draw its PNG preview. The server had no display. The default
+Xlib device failed and Cairo drew the same plot. In a fresh session, running
+only the last line passed the R function `profile` to `plot` because the
+data frame had never been defined there.
+
+We replayed the unchanged example in a disposable server folder over Hoploom.
+The old runner exited. With the new runner the Studio browser showed six rows
+and a 1008 × 720 plot. In a separate check an invalid device produced a cell
+error, then the same session still had all six rows and drew again.
+
+The Console had no action at either failure. We checked **Ask Agent about
+this error** in a 390 px Console, a 1320 px Notebook and the remote example
+in a 1300 px dark workspace. The editable question identified the selected
+cell and included its code and diagnostic. A Python process that exited after
+printing an error tested recovery of a diagnostic from ordinary output.
+A second click kept one copy and preserved a Chinese draft. No message was sent
+and no cell was rerun by the action. We did not evaluate an Agent response.
+
+## Keeping a file connection open
+
+On 2026-12-19, opening an unseen directory still waited for a Hoploom
+command even with a shared SSH connection. We timed a single command
+serving several reads. In a disposable project on the same real server,
+the plugin read five small directories in 10–20 ms each after connecting.
+Reading the 298-byte script took 11 ms. No analysis session started.
+
+In Chromium, **Keep connected** took about 1.8 seconds to reach **Ready**.
+Reloading the page renewed the connection before we selected the server.
+Across two reloads, opening Files at the root took 349 and 374 ms, including
+the view change. Clicks into four uncached subfolders took 47–119 ms.
+An earlier run included a 221 ms visit. The script editor took 212–829 ms
+to appear. These are individual observations with small folders. We checked
+the connection control in a narrow pane and at a 390 px viewport.
+
+The disposable transport recorded one command across renewal, folder
+changes and document opening. A separate command handled the save.
+Tests exercised a dropped connection, a changed root, a stalled read,
+idle expiry, invalid replies and a rejected Agent grant. A failed probe
+after expiry exposed a stale connection record. With the fix a subsequent
+ordinary listing succeeded.
+
+## Returning to a server folder
+
+On 2026-12-19, four alternating reads of two small folders through
+`kernel.place.list` took 3.63 to 3.75 seconds each. On the same Hoploom
+host a timed login shell running `true` took 2.23 seconds. The directory
+scan took 5 ms. Skipping the extra login profile for listings brought four
+reads through the plugin to 1.56–2.07 seconds. Session startup was unchanged.
+
+In a disposable Chromium workspace using that host, clicks to first visible
+rows took 2.58 seconds for the root and 2.31 seconds for its child. Returning
+to the root showed its previous rows in 25 ms and revisiting the child took
+39 ms. The refresh icon indicated pending reads. Fresh results arrived after
+1.82 and 1.87 seconds respectively. These timings describe that run.
+
+In a separate replay we held the remote replies while navigating between
+two previously read folders. Three visits shared two requests. Releasing
+the replies showed a new file. A simulated disconnection cleared the old
+rows and offered a retry. Reconnecting and retrying recovered the listing.
+The same replay covered editing, conflicting saves and explicit downloads.
+
+## Editing server files in place
+
+On 2026-12-19, opening a server file made a local copy. Saving that copy left
+the original unchanged. In the revised Files view the name opens the server
+text and the download icon makes a separate copy.
+
+In Chromium, we opened a CSV with a Chinese name through a disposable server
+fixture. Typing left the original unchanged. The save button and keyboard
+shortcut both replaced it, and Files picked up the changed byte count.
+Reopening used one editor. An outside edit blocked the next save and left
+both the draft and the outside edit intact. No project copy existed until
+we used the download action. The separate copy still opened as a table.
+
+With a real Hoploom host we created an example R script, opened it through
+the application, added a Unicode comment and saved. Repeating the request
+returned the original receipt. A separate server read matched all 298 bytes.
+The disposable project had no user files and started no analysis session.
+This checks direct text editing on that host. It does not establish preservation
+of custom file metadata or exclude a race with independent writers.
+
+## Server folders in Files
+
+On 2026-12-19, Servers had its own folder list and a project copy had no way
+back to its source in Files. The old command name also hid which Hoploom version
+was in use. We moved the workspace's server folder list into Files and kept
+host selection, checks and session defaults in Servers.
+
+In Chromium, we opened Servers in a disposable project with a local stand-in
+for Hoploom. Searching by tag and cancelling made no remote request. Open in
+Files reached the remote root. A link outside the root was refused and the
+breadcrumb returned to the root. Filtering by a Chinese filename, opening
+the CSV and updating a changed copy all worked. A local edit blocked the next
+update. A separate script with an unsaved editor buffer also kept its contents.
+The project copy linked back to the focused original. The sidebar reused the
+same Files window. No R or Python session started.
+
+At 390 px, the first layout cut off the file extension. The revised row keeps
+the suffix visible. We also checked the 1320 px layout. This replay covers
+explicit local copies. It provides no evidence of two-way editing or of how
+quickly a person can find these controls.
+
+With Hoploom 0.12.1 on PATH and a second disposable project, we selected an
+existing host and read the four expected folders. The session count stayed
+at zero. The copy tests above used only the local fixture.
+
+## Reading long commands in Console
+
+On 2026-12-19 we opened a copy of City bike-share demand in three columns.
+At 334 px wide, the middle Console had 16 commands and 15 separate horizontal
+scroll areas. The reported screenshot showed a thick track under each long
+command. In Chrome with overlay scrollbars, the ends disappeared off the right
+edge. The prompts occupied a separate column with one mark per source line.
+
+The Notebook plugin now puts the prompt on its source line. A wrapped line
+continues with an indent. At the same width all 16 commands fit, and selecting
+each command returned its original text. We checked light and dark views.
+Notebook and table scrollbars use a thin thumb on a transparent track.
+
+The [browser check](../../test/notebook.test.mjs) ran a Python cell in a
+disposable project. It checked the selected code and prompt sequence at
+390 and 1500 px, the continuation prompt after a wrapped line and horizontal
+scrolling of wide printed output. The bike-share R session stayed closed.
+
+## Opening the same windows
+
+On 2026-12-19 we opened a copy of a completed conversation on a separate
+local service. The conversation had 28 outputs and no manual workspace.
+Choosing it in the sidebar showed the work. **Open Workspace** on Overview
+opened an empty space. That button always looked for a manual layout.
+
+The button now resumes the selected work. We chose `top20.tsv` from 21 TSVs
+on the answer board and opened the workspace. The file appeared in the
+step where it first opened. In Studio, the first implementation listed only
+the three tables already loaded. The tab now lists all 21 in the same folder
+and role. We chose `samples.tsv` and returned to its five-file batch by time.
+Replay lists the files per step. A step without a retained copy of
+`top20.tsv` reported that gap. A PDF now opens from its name on the board
+without the broken image thumbnail.
+
+After a split was saved, selecting an output outside the original pane
+limit gave an unavailable message. Selecting it now opens a temporary
+view. We saw both tables on returning to the split. In a separate manual
+workspace we stacked three tables beside a PDF, moved one table into its
+own pane, switched layouts twice and checked the two visible tables.
+At 390 px wide the picker and both layout controls remained in reach.
+
+[The conversation check](../../test/studio-follow.test.mjs) also selects
+a file in Replay without moving the clock. [The ordinary workspace
+check](../../test/studio-notes.test.mjs) switches images, types in an
+editor, switches layouts and undoes the edit. The saved nodes and layout
+version stayed unchanged. These are browser observations on copies.
+They do not measure how quickly someone finds the controls.
+
+## Reading an answer and marking its files
+
+On 2026-12-18 we opened the last reply at 21:22:55 in the same completed
+conversation. The time view cut the message at 240 characters. Expanding
+it left heading markers, a figure caption without the figure and a raw
+file citation. The record contained the figure, PDF, Markdown and tables.
+It had no saved copy of the 38.8 MB archive.
+
+After the change the first screen showed the author's conclusion and
+figure. We enlarged the image, opened the methods and the per-sample
+table, and closed the preview at the same replay position. The browser's
+embedded PDF frame was blank. The new page viewer showed the saved
+handout. The archive exceeds the ordinary snapshot limit, so the reply
+shows its current project path with a copy action. A separate controlled
+conversation exercised opening a current report with no earlier copy.
+
+We copied the chart, saved mark record, handout, script and Markdown to an
+isolated project. Initially, choosing the top note control still selected
+data points. Saving from the chart toolbar put the card roughly 850 pixels
+to the right of the selection. Folding it left no marker. The area layer
+had only been mounted over the static image.
+
+The two chart actions now name their targets. Selecting two lines and two
+points showed **Add note** beside the pointer. We saved there and separately
+marked a title using **Stick note on area**. After reload, three pins
+remained, including the older mark note without stored bounds. Its original
+marks supplied its position. Opening a pin showed the note beside the plot.
+A caret on line 13 offered that line, and a two-line selection offered
+lines 12–13. A note on a rendered paragraph reopened on line 5 in Edit.
+A PDF pin stayed on the same region after fitting the page to the width.
+
+The automated browser check also used a second PDF page, repeated paragraphs,
+an unbound image and an interactive PNG with an explicit row map. It
+verified that page 2's note disappeared on page 1 and could be reopened
+on page 2. These are interaction checks on local data. We did not rerun
+the analysis or add test notes to the original project.
+
+[Linux CI](https://github.com/YuLab-SMU/Rho/actions/runs/50442473028)
+exposed two gaps. Escape could dismiss the shortcut before the next frame
+measured the selection, then the measurement brought it back. The old PDF
+test waited for a browser frame. Its other checks identified missing links
+to open and download the original PDF. We reproduced both failures locally.
+
+Dismissal now cancels the pending measurement. The browser check sends
+Escape in the same frame as a keyboard selection. It also waits for a
+rendered PDF page and compares the downloaded bytes with the source.
+During a separate check, clicking **Next** in area mode started a note on
+page 1. Restricting the gesture to the drawing let us switch to page 2
+without opening a note and mark the intended region there.
+
+We then selected part of the saved handout immediately after choosing
+**Fit width**. In four attempts the box began about 78 pixels below the
+pointer. Its first corner used the overlay from the preceding frame.
+Selection now measures the displayed page at each pointer event. Four
+repeats placed the corner within one pixel. We saved a note, reloaded
+the project, checked its marker at both scales and reopened it. All four
+edges stayed within one pixel of the intended area.
+
+## Folded activity in Studio
+
+On 2026-12-18 the folded window in a person's screenshot said only
+“Commands 7 commands”. We opened the same completed conversation at
+20:59:09. Four commands had finished. Three Context7 library lookups
+were still open. Replay stepped over their finish times because the
+timeline used the starts of the calls.
+
+We included the recorded finishes and checked the same interval again.
+The folded card showed a read of the project files and three lookups.
+The running count fell from three at 20:59:09 to two at 20:59:11.
+At 20:59:12 all seven had finished. The ring rotated during playback
+and stopped on pause. Before the first command appeared, the next
+marker showed a time without revealing the command. Later, folding
+Notebook kept the titles of cells 15 and 16 visible.
+
+The first live browser check showed counts without the command text.
+After the fix, folding Commands showed the script name. That check used
+a controlled Agent in a disposable project. The completed conversation
+was read from its records without starting a new analysis.
+
+## Returning to the Notebook in Replay
+
+On 2026-12-18 a person reported that Studio followed later work back to
+the first Notebook window. The layout placed each window once. Following
+the window therefore took the reader away from the update that explained
+the new calculation.
+
+We opened the completed Codex conversation in Studio on the original local
+service. The record contained 19 Notebook cells. We used the saved times,
+messages, cell IDs and outputs. We did not start an Agent or repeat the analysis.
+
+- At 21:14:20 cell 15 showed its code and a running state. Continuing
+  playback revealed the recorded output, including a median of 0.1944
+  in the row for three groups.
+- At 21:16:07 cells 14–16 followed the 21:13:28 update. With cell 15
+  expanded, **Previous use** showed cell 13. Escape and **Back to this step**
+  each restored the expanded view. In a repeat check the scroll position
+  remained at 1676 pixels through opening and closing the preview.
+- Playback placed cell 17 below the next update. Scrolling up paused it.
+  At the end, cell 19 and the answer stayed in the stream.
+- The same plotting script had different captured versions in two steps.
+  A table without a capture at the selected point showed a missing version
+  message. We did not substitute the final file.
+
+The browser checks cover the recorded conversation in **By time**. They
+do not measure user effort, validate the analysis or change live following.
+
 ## Interactive panels in a live conversation
 
 On 2026-12-18 we opened Studio in Chromium and sent real prompts to Codex
