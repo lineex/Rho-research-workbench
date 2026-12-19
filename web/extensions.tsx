@@ -8,13 +8,62 @@ import type { ExtensionMarket } from '../src/extension-markets.js';
 import { ExtensionMarkets } from './extension-markets.js';
 import { buildIframeVisualProbeSnippet, registerVisualFrameProbe, type VisualFrameProbeResult } from './visual-bridge.js';
 
-// Keep only a short view-mode name and bounded in-memory UI state in this browser client.
-// No persisted plugin data, grants or operations. Oldest entries are evicted past limits.
-const modes = new WeakMap<BrowserClient, Map<string, string>>();
-const viewStates = new WeakMap<BrowserClient, Map<string, string>>();
+// Keep only a short view-mode name and bounded in-memory UI state for this browser page.
+// The key is project/plugin/view, rather than BrowserClient identity: layout refreshes and
+// composition writes can replace the client object while the same Studio view remains open.
+// No persisted plugin data, grants or operations. The small volatile buffer store below is a
+// core-owned handoff for editor drafts when a plugin iframe is recreated; it is bounded and
+// scoped by project, plugin and caller-provided key.
+const modes = new Map<string, string>();
+const viewStates = new Map<string, string>();
 const pendingSources = new Map<string, string>();
+type ExtensionBuffer = { data: string; bytes: number; format?: string; baseDigest?: string; contentDigest?: string; updatedAt: number };
+const extensionBuffers = new Map<string, ExtensionBuffer>();
 const MAX_VIEW_STATES = 16;
 const MAX_VIEW_STATE_BYTES = 64 * 1024;
+const MAX_EXTENSION_BUFFERS = 8;
+const MAX_EXTENSION_BUFFER_BYTES = 64 * 1024 * 1024;
+const MAX_EXTENSION_BUFFER_BASE64 = Math.ceil(MAX_EXTENSION_BUFFER_BYTES / 3) * 4 + 4;
+
+function extensionBufferKey(projectId: string, pluginId: string, input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('A buffer key is required.');
+  const key = (input as Record<string, unknown>).key;
+  if (typeof key !== 'string' || key.length < 1 || key.length > 512) throw new Error('A buffer key must be 1–512 characters.');
+  return JSON.stringify([projectId, pluginId, key]);
+}
+
+function extensionBufferCall(projectId: string, pluginId: string, operation: string, input: unknown) {
+  if (!/^rho\.buffer\.(read|write|clear)$/.test(operation)) return undefined;
+  const key = extensionBufferKey(projectId, pluginId, input);
+  if (operation === 'rho.buffer.read') {
+    const found = extensionBuffers.get(key);
+    if (!found) return { found: false };
+    found.updatedAt = Date.now();
+    return { found: true, ...found };
+  }
+  if (operation === 'rho.buffer.clear') {
+    const cleared = extensionBuffers.delete(key);
+    return { cleared };
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('A buffer payload is required.');
+  const payload = input as Record<string, unknown>;
+  const data = payload.data;
+  const bytes = payload.totalBytes;
+  if (typeof data !== 'string' || data.length > MAX_EXTENSION_BUFFER_BASE64) throw new Error('The extension buffer is missing or exceeds the 64 MiB limit.');
+  if (!Number.isSafeInteger(bytes) || Number(bytes) < 0 || Number(bytes) > MAX_EXTENSION_BUFFER_BYTES) throw new Error('The extension buffer byte count is outside the 64 MiB limit.');
+  if (data.length > 0 && Number(bytes) === 0) throw new Error('A non-empty extension buffer must have a positive byte count.');
+  const record: ExtensionBuffer = {
+    data,
+    bytes: Number(bytes),
+    ...(typeof payload.format === 'string' ? { format: payload.format.slice(0, 32) } : {}),
+    ...(typeof payload.baseDigest === 'string' ? { baseDigest: payload.baseDigest.slice(0, 128) } : {}),
+    ...(typeof payload.contentDigest === 'string' ? { contentDigest: payload.contentDigest.slice(0, 128) } : {}),
+    updatedAt: Date.now(),
+  };
+  extensionBuffers.delete(key); extensionBuffers.set(key, record);
+  while (extensionBuffers.size > MAX_EXTENSION_BUFFERS) extensionBuffers.delete(extensionBuffers.keys().next().value!);
+  return { stored: true, bytes: record.bytes };
+}
 
 export function setPendingExtensionSource(pluginId: string, source: string) {
   pendingSources.set(pluginId, source);
@@ -27,7 +76,7 @@ function resolvedHostTheme(): 'dark' | 'light' {
 
 // The frame shares no origin, storage or credentials with the application. Its
 // only application entry is its own plugin's declared operations at this digest.
-export function ExtensionView({ client, projectId, plugin, viewId }: { client: BrowserClient; projectId: string; plugin: InstalledExtension; viewId: string }) {
+export function ExtensionView({ client, projectId, plugin, viewId, initialSource }: { client: BrowserClient; projectId: string; plugin: InstalledExtension; viewId: string; initialSource?: string }) {
   const frame = useRef<HTMLIFrameElement>(null), [html, setHtml] = useState(''), [error, setError] = useState(''), [attempt, retry] = useState(0);
   // The frame follows the page's own height, within bounds, so a short page is not a tall white box.
   const [height, setHeight] = useState(360);
@@ -43,16 +92,17 @@ export function ExtensionView({ client, projectId, plugin, viewId }: { client: B
     const token = crypto.randomUUID(); let active = true, initialized: Window | null = null, pending = 0;
     const visualProbes = new Map<string, (report: VisualFrameProbeResult) => void>();
     const probeSnippet = buildIframeVisualProbeSnippet(JSON.stringify(token));
-    const modeKey = JSON.stringify([projectId, plugin.id, plugin.digest, viewId]);
-    const mode = () => JSON.stringify(modes.get(client)?.get(modeKey) ?? '');
-    const savedState = () => viewStates.get(client)?.get(modeKey) ?? 'null';
+    const modeKey = JSON.stringify([projectId, plugin.id, viewId, initialSource ?? '']);
+    const mode = () => JSON.stringify(modes.get(modeKey) ?? '');
+    const savedState = () => viewStates.get(modeKey) ?? 'null';
     const takeInitialSource = () => {
+      if (initialSource) return JSON.stringify(initialSource);
       const value = pendingSources.get(plugin.id);
       if (value) pendingSources.delete(plugin.id);
       return JSON.stringify(value ?? '');
     };
     const currentTheme = () => JSON.stringify(resolvedHostTheme());
-    const bridge = () => `<script>(()=>{const token=${JSON.stringify(token)},waiting=new Map();let next=0;const applyTheme=t=>{document.documentElement.dataset.rhoTheme=t;if(window.rho)window.rho.theme=t;window.dispatchEvent(new CustomEvent('rho-theme-change',{detail:t}))};const initialTheme=${currentTheme()};document.documentElement.dataset.rhoTheme=initialTheme;window.rho={theme:initialTheme,viewMode:${mode()},savedState:${savedState()},initialSource:${takeInitialSource()},rememberMode:value=>parent.postMessage({type:'rho-view-mode',token,value},'*'),rememberState:value=>{try{const json=JSON.stringify(value);if(json&&json.length<=${MAX_VIEW_STATE_BYTES})parent.postMessage({type:'rho-view-state',token,value:json},'*')}catch{}},call:(operation,input={},changeId=crypto.randomUUID())=>new Promise((resolve,reject)=>{const id=++next,timer=setTimeout(()=>{waiting.delete(id);reject(new Error('No reply received. Keep changeId '+changeId+' and observe the original invocation.'))},60000);waiting.set(id,{resolve,reject,timer});parent.postMessage({type:'rho-plugin-call',token,id,operation,input,changeId},'*')})};addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&!event.altKey&&event.key.toLowerCase()==='k'){event.preventDefault();parent.postMessage({type:'rho-open-commands',token},'*')}});addEventListener('message',event=>{if(event.source!==parent||event.data?.token!==token)return;if(event.data?.type==='rho-theme'&&(event.data.theme==='dark'||event.data.theme==='light')){applyTheme(event.data.theme);return}if(event.data?.type!=='rho-plugin-reply')return;const p=waiting.get(event.data.id);if(!p)return;waiting.delete(event.data.id);clearTimeout(p.timer);event.data.error?p.reject(new Error(event.data.error)):p.resolve(event.data.value)});const size=()=>parent.postMessage({type:'rho-plugin-size',token,height:document.documentElement.scrollHeight},'*');addEventListener('load',size);new ResizeObserver(size).observe(document.documentElement);${probeSnippet}})();<\/script>`;
+    const bridge = () => `<script>(()=>{const token=${JSON.stringify(token)},waiting=new Map();let next=0;const applyTheme=t=>{document.documentElement.dataset.rhoTheme=t;if(window.rho)window.rho.theme=t;window.dispatchEvent(new CustomEvent('rho-theme-change',{detail:t}))};const initialTheme=${currentTheme()};document.documentElement.dataset.rhoTheme=initialTheme;const initialSource=${takeInitialSource()};window.rho={theme:initialTheme,viewMode:${mode()},savedState:${savedState()},initialSource,initialFile:initialSource,rememberMode:value=>parent.postMessage({type:'rho-view-mode',token,value},'*'),rememberState:value=>{try{const json=JSON.stringify(value);if(json&&json.length<=${MAX_VIEW_STATE_BYTES})parent.postMessage({type:'rho-view-state',token,value:json},'*')}catch{}},call:(operation,input={},changeId=crypto.randomUUID())=>new Promise((resolve,reject)=>{const id=++next,timer=setTimeout(()=>{waiting.delete(id);reject(new Error('No reply received. Keep changeId '+changeId+' and observe the original invocation.'))},60000);waiting.set(id,{resolve,reject,timer});parent.postMessage({type:'rho-plugin-call',token,id,operation,input,changeId},'*')})};addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&!event.altKey&&event.key.toLowerCase()==='k'){event.preventDefault();parent.postMessage({type:'rho-open-commands',token},'*')}});addEventListener('message',event=>{if(event.source!==parent||event.data?.token!==token)return;if(event.data?.type==='rho-theme'&&(event.data.theme==='dark'||event.data.theme==='light')){applyTheme(event.data.theme);return}if(event.data?.type!=='rho-plugin-reply')return;const p=waiting.get(event.data.id);if(!p)return;waiting.delete(event.data.id);clearTimeout(p.timer);event.data.error?p.reject(new Error(event.data.error)):p.resolve(event.data.value)});const size=()=>parent.postMessage({type:'rho-plugin-size',token,height:document.documentElement.scrollHeight},'*');addEventListener('load',size);new ResizeObserver(size).observe(document.documentElement);${probeSnippet}})();<\/script>`;
     const themeObserver = new MutationObserver(() => {
       if (!active || !initialized || !frame.current?.contentWindow) return;
       frame.current.contentWindow.postMessage({ type: 'rho-theme', token, theme: resolvedHostTheme() }, '*');
@@ -76,17 +126,13 @@ export function ExtensionView({ client, projectId, plugin, viewId }: { client: B
         return;
       }
       if (data?.type === 'rho-view-mode' && data.token === token && typeof data.value === 'string' && /^[a-z0-9_-]{1,48}$/i.test(data.value)) {
-        const saved = modes.get(client) ?? new Map<string, string>();
-        saved.delete(modeKey); saved.set(modeKey, data.value);
-        if (saved.size > 32) saved.delete(saved.keys().next().value!);
-        modes.set(client, saved);
+        modes.delete(modeKey); modes.set(modeKey, data.value);
+        if (modes.size > 32) modes.delete(modes.keys().next().value!);
         return;
       }
       if (data?.type === 'rho-view-state' && data.token === token && typeof data.value === 'string' && data.value.length <= MAX_VIEW_STATE_BYTES) {
-        const saved = viewStates.get(client) ?? new Map<string, string>();
-        saved.delete(modeKey); saved.set(modeKey, data.value);
-        if (saved.size > MAX_VIEW_STATES) saved.delete(saved.keys().next().value!);
-        viewStates.set(client, saved);
+        viewStates.delete(modeKey); viewStates.set(modeKey, data.value);
+        if (viewStates.size > MAX_VIEW_STATES) viewStates.delete(viewStates.keys().next().value!);
         return;
       }
       if (data?.type === 'rho-visual-report' && data.token === token && typeof data.probeId === 'string') {
@@ -97,6 +143,11 @@ export function ExtensionView({ client, projectId, plugin, viewId }: { client: B
       if (data?.type === 'rho-plugin-size' && data.token === token) { const wanted = Math.ceil(Number(data.height)); if (Number.isFinite(wanted)) setHeight(Math.min(900, Math.max(200, wanted))); return; }
       if (data?.type !== 'rho-plugin-call' || data.token !== token) return;
       const reply = (result: object) => { if (active && event.source === frame.current?.contentWindow) frame.current?.contentWindow?.postMessage({ type: 'rho-plugin-reply', token, id: data.id, ...result }, '*'); };
+      if (typeof data.operation === 'string' && data.operation.startsWith('rho.buffer.')) {
+        try { reply({ value: extensionBufferCall(projectId, plugin.id, data.operation, data.input) }); }
+        catch (e) { reply({ error: e instanceof Error ? e.message : String(e) }); }
+        return;
+      }
       if (pending >= 4) { reply({ error: 'This view already has four pending calls. Wait for one to finish.' }); return; }
       pending++;
       try { const value = await client.call('extension.call', { projectId, pluginId: plugin.id, expectedDigest: plugin.digest, operation: data.operation, input: data.input, changeId: data.changeId }); reply({ value }); }
@@ -111,24 +162,38 @@ export function ExtensionView({ client, projectId, plugin, viewId }: { client: B
 // A Studio composition stores the package identity, then resolves the current descriptor before
 // asking for HTML. An update, disable or removal therefore leaves the layout readable and gives the
 // person a digest-bound recovery message instead of silently opening a different package.
-export function RuntimeExtensionView({ client, projectId, view }: { client: BrowserClient; projectId: string; view: { props: Record<string, unknown> } }) {
-  const [plugin, setPlugin] = useState<InstalledExtension | null>(null), [error, setError] = useState(''), [attempt, retry] = useState(0);
+export function RuntimeExtensionView({ client, projectId, view, onRefreshReference }: { client: BrowserClient; projectId: string; view: { props: Record<string, unknown> }; onRefreshReference?: (digest: string) => void }) {
+  const [plugin, setPlugin] = useState<InstalledExtension | null>(null), [stalePlugin, setStalePlugin] = useState<InstalledExtension | null>(null), [error, setError] = useState(''), [attempt, retry] = useState(0);
   const props = view.props;
   useEffect(() => {
-    let alive = true; setPlugin(null); setError('');
+    let alive = true; setPlugin(null); setStalePlugin(null); setError('');
     if (!runtimeExtensionProps(props)) { setError('This Studio view has an invalid runtime plugin reference.'); return () => { alive = false; }; }
     client.call('extension.describe', { projectId, pluginId: props.pluginId }).then(result => {
       const described = result as unknown as InstalledExtension;
-      if (described.digest !== props.expectedDigest) throw new Error('This plugin was updated after the layout saved it. Read Plugins and reopen the view at the new digest.');
       if (!described.enabled) throw new Error('This plugin is disabled. Enable it from Plugins, then retry this view.');
       if (!described.manifest.views.some(entry => entry.id === props.entryId)) throw new Error('This plugin view entry is no longer installed. Reopen it from Plugins.');
-      if (alive) setPlugin(described);
+      if (alive) {
+        setPlugin(described);
+        setStalePlugin(described.digest === props.expectedDigest ? null : described);
+      }
     }).catch(error => { if (alive) setError(error instanceof Error ? error.message : String(error)); });
     return () => { alive = false; };
   }, [client, projectId, props.pluginId, props.expectedDigest, props.entryId, attempt]);
   if (error) return <section className="extension-view extension-view-unavailable" role="status"><p>{error}</p><button onClick={() => retry(value => value + 1)}>Retry</button></section>;
   if (!plugin || !runtimeExtensionProps(props)) return <p className="extension-view-status" role="status">Opening plugin…</p>;
-  return <section className="runtime-extension-view"><div className="runtime-extension-toolbar"><span title={`Verified package digest ${plugin.digest}`}>{plugin.title} · <code>{plugin.digest.slice(0, 10)}</code></span><button className="small-button" aria-label="Reload plugin view" onClick={() => retry(value => value + 1)}><Icon name="refresh" size={13} />Reload</button></div><ExtensionView key={plugin.digest + ':' + props.entryId} client={client} projectId={projectId} plugin={plugin} viewId={props.entryId} /></section>;
+  const adoptUpdate = () => {
+    if (stalePlugin) {
+      onRefreshReference?.(stalePlugin.digest);
+      setStalePlugin(null);
+      return;
+    }
+    retry(value => value + 1);
+  };
+  return <section className="runtime-extension-view">
+    <div className="runtime-extension-toolbar"><span title={`Verified package digest ${plugin.digest}`}>{plugin.title} · <code>{plugin.digest.slice(0, 10)}</code></span><button className="small-button" aria-label={stalePlugin ? 'Adopt updated plugin view' : 'Reload plugin view'} onClick={adoptUpdate}><Icon name="refresh" size={13} />{stalePlugin ? 'Use update' : 'Reload'}</button></div>
+    {stalePlugin && <div className="runtime-extension-stale" role="status">This view points to an older package revision. The current installed revision is shown; use “Use update” to save it into the layout.</div>}
+    <ExtensionView key={plugin.digest + ':' + props.entryId + ':' + String(props.initialSource ?? '')} client={client} projectId={projectId} plugin={plugin} viewId={props.entryId} initialSource={typeof props.initialSource === 'string' ? props.initialSource : undefined} />
+  </section>;
 }
 
 export function ThirdPartyPlugins({ client, projectId, canManage, query = '', onOpenInStudio, onMatchCount }: { client: BrowserClient; projectId: string; canManage: boolean; query?: string; onOpenInStudio?: (pluginId: string, entryId: string) => void; onMatchCount?: (count: number) => void }) {

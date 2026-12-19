@@ -4,6 +4,9 @@ import { ObservationClient, httpObservation, type observationLimits } from './ob
 // A tab opened on this machine needs no credential: the service authorizes the same-origin
 // request as the local person. `token` is present only for a deliberately narrowed link.
 export interface BrowserConnection { url: string; token?: string; expiresAt?: string; methods?: string[]; principalId?: string; root?: string; rootLabel?: string }
+export interface DocxStatus { path: string; digest: string; bytes: number; modifiedAt: string }
+export interface DocxVersionRef { id: string; version: string; bytes: number; createdAt: string }
+export interface DocxSaveResult { path: string; digest: string; bytes: number; previous: DocxVersionRef; savedAt: string; idempotent?: boolean }
 export interface SourceFolder { id: string; root: string; name: string }
 export interface FolderSelection extends SourceFolder { selectionId: string; empty?: boolean }
 export type ProjectSummary = RhoOutput<'project.list'>[number];
@@ -195,6 +198,52 @@ export class BrowserClient {
   }
   async processes(input: { scanOs?: boolean } = {}, signal?: AbortSignal): Promise<BrowserProcessReport> {
     return this.browserPost('/api/browser/processes/list', input, signal);
+  }
+  private authHeaders(contentType?: string): Record<string, string> {
+    return { ...(this.connection.token ? { authorization: 'Bearer ' + this.connection.token } : {}), ...(contentType ? { 'content-type': contentType } : {}) };
+  }
+  private async readApiError(response: Response): Promise<never> {
+    const result = await response.json().catch(() => ({ error: { kind: 'storage', message: `Rho returned HTTP ${response.status}.` } }));
+    throw new BrowserApiError(result.error);
+  }
+  async docxStatus(projectId: string, path: string, signal?: AbortSignal): Promise<DocxStatus> {
+    const fetcher = this.fetcher;
+    const response = await fetcher(new URL('/api/rho/docx/status', this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/json'), body: JSON.stringify({ projectId, path }), signal: signal ?? AbortSignal.timeout(30000) });
+    if (!response.ok) return this.readApiError(response);
+    const result = await response.json(); if (!result.ok) throw new BrowserApiError(result.error); return result.value;
+  }
+  async docxRead(projectId: string, path: string, signal?: AbortSignal): Promise<{ status: DocxStatus; bytes: Uint8Array }> {
+    const fetcher = this.fetcher;
+    const response = await fetcher(new URL('/api/rho/docx/read', this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/json'), body: JSON.stringify({ projectId, path }), signal: signal ?? AbortSignal.timeout(60000) });
+    if (!response.ok) return this.readApiError(response);
+    const bytes = new Uint8Array(await response.arrayBuffer()), digest = response.headers.get('x-rho-docx-digest') ?? '';
+    let returnedPath = response.headers.get('x-rho-docx-path') ?? path;
+    try { returnedPath = decodeURIComponent(returnedPath); } catch {}
+    const modifiedAt = response.headers.get('x-rho-docx-modified-at') ?? '', returnedBytes = Number(response.headers.get('x-rho-docx-bytes') ?? bytes.byteLength);
+    if (!/^[a-f0-9]{64}$/.test(digest) || returnedBytes !== bytes.byteLength || !modifiedAt) throw new Error('Rho returned an incomplete DOCX file state.');
+    return { status: { path: returnedPath, digest, bytes: returnedBytes, modifiedAt }, bytes };
+  }
+  async docxHistory(projectId: string, path: string, signal?: AbortSignal): Promise<{ path: string; versions: DocxVersionRef[] }> {
+    const fetcher = this.fetcher;
+    const response = await fetcher(new URL('/api/rho/docx/history', this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/json'), body: JSON.stringify({ projectId, path }), signal: signal ?? AbortSignal.timeout(30000) });
+    if (!response.ok) return this.readApiError(response);
+    const result = await response.json(); if (!result.ok) throw new BrowserApiError(result.error); return result.value;
+  }
+  async docxHistoryRead(projectId: string, path: string, version: string, signal?: AbortSignal): Promise<{ version: DocxVersionRef; bytes: Uint8Array }> {
+    const fetcher = this.fetcher;
+    const response = await fetcher(new URL('/api/rho/docx/history/read', this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/json'), body: JSON.stringify({ projectId, path, version }), signal: signal ?? AbortSignal.timeout(60000) });
+    if (!response.ok) return this.readApiError(response);
+    const bytes = new Uint8Array(await response.arrayBuffer()), returnedVersion = response.headers.get('x-rho-docx-version') ?? version;
+    const returnedBytes = Number(response.headers.get('x-rho-docx-bytes') ?? bytes.byteLength);
+    if (!/^[a-f0-9]{64}$/.test(returnedVersion) || returnedBytes !== bytes.byteLength) throw new Error('Rho returned an incomplete DOCX history version.');
+    return { version: { id: returnedVersion, version: returnedVersion, bytes: returnedBytes, createdAt: response.headers.get('x-rho-docx-created-at') ?? '' }, bytes };
+  }
+  async docxSave(input: { projectId: string; path: string; expectedDigest: string; contentDigest: string; changeId: string; bytes: Uint8Array }, signal?: AbortSignal): Promise<DocxSaveResult> {
+    const query = new URLSearchParams({ projectId: input.projectId, path: input.path, expectedDigest: input.expectedDigest, contentDigest: input.contentDigest, changeId: input.changeId });
+    const fetcher = this.fetcher;
+    const response = await fetcher(new URL('/api/rho/docx/save?' + query.toString(), this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), body: input.bytes.slice().buffer, signal: signal ?? AbortSignal.timeout(90000) });
+    if (!response.ok) return this.readApiError(response);
+    const result = await response.json(); if (!result.ok) throw new BrowserApiError(result.error); return result.value;
   }
   async pruneProcesses(input: { apply?: boolean; includeDetached?: boolean; pid?: number; scanOs?: boolean }, signal?: AbortSignal): Promise<BrowserProcessPruneReport> {
     return this.browserPost('/api/browser/processes/prune', input, signal);

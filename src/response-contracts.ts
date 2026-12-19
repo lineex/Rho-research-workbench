@@ -255,7 +255,7 @@ export const legacyCompositionSchema = obj({ compositionId: identity, version: p
 // --- Workspace archive ------------------------------------------------------
 export const workspaceSaveSchema = { ...obj({
   schemaVersion: { enum: [1, 2, 3] }, sourceProjectId: identity, acknowledgedAt: timestamp,
-  documents: { type: 'array', maxItems: 64 },
+  documents: { type: 'array' },
   resources: { type: 'array', maxItems: 1024 },
   compositions: { type: 'array', maxItems: 64 },
   selection: { anyOf: [{ type: 'object' }, { type: 'null' }] },
@@ -274,7 +274,7 @@ export const workspaceRestoreSchema = { ...obj({
   clearedCheckpoints: integer,
   stashedDocuments: integer,
   preExistingRetained: { type: 'object' },
-  documents: { type: 'array', maxItems: 64, items: { ...obj({ documentId: digest, state: restoreState, owner: text }, ['documentId', 'state']), additionalProperties: true } },
+  documents: { type: 'array', items: { ...obj({ documentId: digest, state: restoreState, owner: text }, ['documentId', 'state']), additionalProperties: true } },
   resources: { type: 'array', maxItems: 1024, items: { ...obj({ resource: ref, state: restoreState, owner: text }, ['state']), additionalProperties: true } },
   compositions: { type: 'array', maxItems: 64, items: { ...obj({ compositionId: identity, state: restoreState, views: integer }, ['compositionId', 'state']), additionalProperties: true } },
   selection: { ...obj({ state: restoreState, reference: { type: ['object', 'null'] }, reason: text }, ['state']) },

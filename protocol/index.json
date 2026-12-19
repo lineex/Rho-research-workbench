@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 312584,
-    "sha256": "3fecbdb091baf851e66684ebd8f47beabffd0dbebedc09f59f9ced213d6235ce"
+    "bytes": 321828,
+    "sha256": "99c50af5aa605ec231def44d010baa61dbcaf91b8eb659c37efb3942815dfe8e"
   },
   "operations": {
     "action.cancel": {
@@ -54,8 +54,8 @@
     "action.submit": {
       "summary": "Execute the explicitly selected project R script snapshot and requirements. Persist operationId before delivery; identical retries retain the original Core identity. Output directory is the first R argument, followed by explicit args or frozen resource paths. Artifact paths are output-relative; completion is run-directory-relative, returned as plan.completion, so an inventory can remain beside immutable producer artifacts.",
       "path": "operations/action.submit.json",
-      "bytes": 1280,
-      "sha256": "957e01b2ce4eaedccc5c8543a1ad986d233c747c37db105e72a2f792fae9a99c"
+      "bytes": 2197,
+      "sha256": "ca7e3d5ab3244cb2e52977a44e2d3bf6fa07c8bee1cb31720059e3b39574d9dd"
     },
     "agent.activity.capture": {
       "summary": "agent.activity.capture",
@@ -205,7 +205,7 @@
       "summary": "Person at this machine only: capture the current Rho screen (PNG) or replay a recorded conversation (GIF, MP4, WebM or PNG) strictly read-only into a new project folder under exports/captures/<exportId> with a redacted capture-manifest.json. Starts no R/Python session or Core Host and never overwrites an existing export folder.",
       "path": "operations/capture.export.json",
       "bytes": 4457,
-      "sha256": "f61fad5a9ae43f776c61a6907e29e3a4b0a53a49e5280f3958701111993b5a97"
+      "sha256": "44d6bf9d6beb071437f3238a9c5fb39319e32a4191ed0020617cd3273ca00379"
     },
     "composition.apply": {
       "summary": "composition.apply",
@@ -345,17 +345,29 @@
       "bytes": 692,
       "sha256": "74e3b39dead4a0996d9f9cc2ca4affc23bad243bcbd1c9993e78b76396707332"
     },
+    "conversation.branch.read": {
+      "summary": "Read a conversation parent, child tree, source-message anchors, inherited-context preview and result handoffs. This cold read starts no Agent or Notebook.",
+      "path": "operations/conversation.branch.read.json",
+      "bytes": 3992,
+      "sha256": "6a417edeed417b280775bc84b280e71190f81fd42c1bcab2e64a558cb2ad3025"
+    },
+    "conversation.branch.sync": {
+      "summary": "Record a new bounded, immutable parent-context snapshot for future messages in this child conversation. Existing turns and the Agent session are not rewritten.",
+      "path": "operations/conversation.branch.sync.json",
+      "bytes": 1419,
+      "sha256": "da4473492ef18d9aebdb45b73ed4a371b005732a4a1dc922ef6cdf1a8fa6d655"
+    },
     "conversation.configure": {
       "summary": "Person at this machine only: change one setting the Agent offers (model, effort, mode…) for the next messages of a conversation started in Rho. An open session changes now; otherwise the choice is applied when the session next opens. Refused while a message is being answered.",
       "path": "operations/conversation.configure.json",
       "bytes": 1557,
-      "sha256": "ae9654f06a1397b428a04f8c395a74d503a185e680b5db12107ca8c094233515"
+      "sha256": "d324ba0af4b45aadc64ca8730b0713c24974d40bf2d8d9d217b414a62b385048"
     },
     "conversation.decide": {
       "summary": "Person at this machine only: say to use an answer, or that it needs changes and why. The decision holds for the file versions that message kept when it was given and says nothing of later versions. Optional basis on accepted decisions separates verified (checks passed) from understood (mechanism/reasoning endorsed); optional falsifier records what would change the person's mind. Accepting does not prove unrecorded understanding. A new decision supersedes the one before; none is removed. Refused while the Agent is still answering.",
       "path": "operations/conversation.decide.json",
       "bytes": 1681,
-      "sha256": "7c321704462f2945786f6e970f845742804aca3147e3793253c382b2134399be"
+      "sha256": "43cd5c94bec202401d4ec300959b4dcd01dac42cccf7872c1d83d8bd8c2caf29"
     },
     "conversation.delete": {
       "summary": "Person at this machine only: delete Rho's record of a conversation in the trash. The Agent's own session files are not touched. Repeating the request that started it is then refused.",
@@ -363,35 +375,47 @@
       "bytes": 630,
       "sha256": "0e1cfc44717dac6f56e4f7128f2d4d695d3edd9e9ac0513f6538021ebec20f96"
     },
+    "conversation.handoff.review": {
+      "summary": "Record an explicit parent decision on a child result handoff. Acceptance requires the source message and referenced file hashes to remain current. Does not start an Agent turn.",
+      "path": "operations/conversation.handoff.review.json",
+      "bytes": 1255,
+      "sha256": "d1a409dbfdddbbd81d98c852fec9c48979b9fbe94a3290a521fc0dc6ec3e3d93"
+    },
+    "conversation.handoff.submit": {
+      "summary": "Return a settled child message and bounded summary to the direct parent conversation, with optional project-relative file paths bound to SHA-256 versions. Does not start a parent Agent turn.",
+      "path": "operations/conversation.handoff.submit.json",
+      "bytes": 1406,
+      "sha256": "b63af9730c97ac9f46e032221682fa09f2a3ce1b0d6b0b172f81ed8e5634c4f4"
+    },
     "conversation.list": {
       "summary": "Person at this machine only: list the conversations started in Rho in this project, or those in its trash, with each one's Agent, last model, choices and reported usage. Reading starts nothing.",
       "path": "operations/conversation.list.json",
-      "bytes": 809,
-      "sha256": "aa98b56d6be51a45372faa4c9fbeb897cabc5eb544b72d475c9baf9f5821abb3"
+      "bytes": 804,
+      "sha256": "82b724cb9d2e866644e009fa937c1c54aeee0e5a610c32157080b6dbef39ebee"
     },
     "conversation.permission": {
       "summary": "Person at this machine only: record an offered choice for a pending Agent permission request. The original request identity is retained; repeated identical choices do not respond twice.",
       "path": "operations/conversation.permission.json",
       "bytes": 1084,
-      "sha256": "221c69da8851f8175bdab485d2ea75bf8c4258868406f440e26c9084033d185d"
+      "sha256": "24b7613b5407e9ee7a4824751fa82c785043c497b4c15deaf659aef24f039bc4"
     },
     "conversation.read": {
       "summary": "Read a conversation started in Rho: the person's messages, the Agent's visible text and tool steps, and how each message ended. Reading starts and resumes nothing.",
       "path": "operations/conversation.read.json",
       "bytes": 1458,
-      "sha256": "0201e7ad086843d04d5cafc93fe0cd9da87c5f6fedba4fcaf65652ae14d75cd7"
+      "sha256": "6eaae9a4ab1577f50b7da938781c0438c402d66bad597301fe0db66269780c80"
     },
     "conversation.restore": {
       "summary": "Person at this machine only: return a conversation from the trash to the project's conversations, within the project's conversation limit.",
       "path": "operations/conversation.restore.json",
       "bytes": 369,
-      "sha256": "8799c8a03b78735e2edd88668337ad45790f90c1ba26e5f557dfba9a58e69b53"
+      "sha256": "cbb19e6b52bff0beae0a27df2255856aa3ff738921863e79cde16f7abb0635d0"
     },
     "conversation.send": {
       "summary": "Person at this machine only: send the next message to a conversation started in Rho. A continuationOf links a new message to the latest confirmed Agent turn-limit stop; the original request is not resent. Refused while the previous message is being answered. A repeated changeId with the same input returns the original message.",
       "path": "operations/conversation.send.json",
       "bytes": 1463,
-      "sha256": "4910d4b6a529645c1c33aaec9f2be97a4573e7aaea36c65df7416b2178ff7010"
+      "sha256": "b317366ac39195b6aa05c511302c07f2dddfb9f84c37364ed38e55406a5406f0"
     },
     "conversation.settings.check": {
       "summary": "Person at this machine only: start the chosen Agent in this project to read the settings it offers, then remove that session and end the process. No message is sent; one check per Agent runs at a time.",
@@ -414,20 +438,20 @@
     "conversation.start": {
       "summary": "Person at this machine only: start a conversation with the selected Claude Code or Codex Agent in this project. Rho selects the Agent plugin backend, attaches this project's MCP grant and records the message before sending it. Without backend or config, the person's saved Agent and settings are used and recorded with the conversation. A repeated changeId with the same text returns the original conversation and starts nothing. With continue, the message continues an Agent session listed by agent.sessions.list (one started in a terminal, an editor or the Agent's own app) through that same session, or through a copy of it with copy; a session another live window holds open is refused unless copied.",
       "path": "operations/conversation.start.json",
-      "bytes": 2297,
-      "sha256": "75250ce96c7ebd01436bc481c451a32e8b368ca2ce2ad78fad65bf1c07eb34ae"
+      "bytes": 2871,
+      "sha256": "5cb007bd213397c663ad72669db266bc3a2cc9ea95f834523bbc100628a4e6fc"
     },
     "conversation.stop": {
       "summary": "Person at this machine only: ask the original Agent to stop answering one message. ACP cancellation is confirmed by the original prompt response; a lost connection keeps the outcome unknown. Legacy CLI conversations confirm process exit. Steps already taken stay done.",
       "path": "operations/conversation.stop.json",
       "bytes": 911,
-      "sha256": "7c4578e5b286057dcb5fc28936ae78c43df30912a0af94c4514e9d893196b4ff"
+      "sha256": "1ace99e381149a11247d3c0e0f0ffe2bf0329d9127dced971d761f857174e535"
     },
     "conversation.trash": {
       "summary": "Person at this machine only: move a conversation that is not being answered to the trash. It is kept whole and not continued until restored; an idle connection to its Agent ends.",
       "path": "operations/conversation.trash.json",
       "bytes": 407,
-      "sha256": "b9d38523ae2698f6e9357c6bc107bafa1e984cc98b40c3f89e639d5713f7e02e"
+      "sha256": "4048d153f41b93a4a70911198c89460a9bed3994614b3e2e61c2bfb98f09b863"
     },
     "data.compare": {
       "summary": "Join two explicit table versions using declared keys, namespaces, fields and join policy. Scientific comparability remains the project responsibility.",
@@ -474,14 +498,14 @@
     "document.open": {
       "summary": "document.open",
       "path": "operations/document.open.json",
-      "bytes": 1130,
-      "sha256": "2f818e94717f8122eae03cf7182a3154a5cb454276482f8d4d0a66138d4eed7c"
+      "bytes": 468,
+      "sha256": "ea3a4752f2080b37800b38eb1f6333b5130b195b52639ad358f8ac6ad795ed37"
     },
     "document.read": {
       "summary": "Read the shared acknowledged buffer, including unsaved text and its version.",
       "path": "operations/document.read.json",
-      "bytes": 2095,
-      "sha256": "711a84fa5197f01931a14e7b1571017839f7b037be9fa099cf784a94082489cf"
+      "bytes": 2009,
+      "sha256": "5f1cde7809abaa14794b853126f62962c517c2f57d4499addbb78874c7bc36bf"
     },
     "document.revert": {
       "summary": "document.revert",
@@ -625,7 +649,7 @@
       "summary": "Save serializable values and package or module information for an idle R or Python session. Records the reason for each skipped value. Restore is scoped to the notebook, language and place. The same changeId from the same caller returns the same checkpoint without writing twice. Use forkTo and a changeId to seed an unused notebook at the same place from a live session or fromCheckpointId. Source cells and values stay separate. Only the person at this machine discards a saved checkpoint (discard: true).",
       "path": "operations/kernel.checkpoint.json",
       "bytes": 1938,
-      "sha256": "e8f80c03a34da286606bb81f6a83e511bbef04ebde8f417af1d64730cbbe03f7"
+      "sha256": "173de5ce44f782e74a3f5553f5e829ee8f6de896cd02732d35d5e042358bdac8"
     },
     "kernel.complete": {
       "summary": "The names a live session offers after a line being typed (the project's own session unless notebook names a notebook): its values and the names of its packages, the parts of a value after $ or a dot, a table's columns in quotes, a call's arguments, files. line is the line up to the cursor; from is where the name being completed starts in it. A value named before $ or a dot is read; a call is never run. Never starts a session or waits for a cell: while a cell runs or waits the answer is busy. One that takes too long is interrupted.",
@@ -655,13 +679,7 @@
       "summary": "Connect to a place on a server and report its system, machine, the folder after its setup lines, and R and Python there. Runs the place's setup lines; starts no session.",
       "path": "operations/kernel.place.check.json",
       "bytes": 959,
-      "sha256": "06e0d59d1f1a329d811a658a725d704fa08fff3d5faf00e09d74566f8e1184bd"
-    },
-    "kernel.place.connection": {
-      "summary": "Local browser or operator only. Open, renew or close the read-only Hoploom connection for Files. Supply the current place timestamp from kernel.places.",
-      "path": "operations/kernel.place.connection.json",
-      "bytes": 956,
-      "sha256": "2d53cafec41e7638d813b9a1773d80e0d2ed7985b6b1e2a0b750b459aab35710"
+      "sha256": "c5b873a01e88e9a00b514f2de0f6f6b85a1123819b5fbe8ef8b54c90cbbe4094"
     },
     "kernel.place.copy": {
       "summary": "Copy one file within a place's folder on its server into the project under remote/<place>/, with its size, time and digest, so it can be opened here. Large files stay on the server.",
@@ -678,14 +696,14 @@
     "kernel.place.set": {
       "summary": "Name a place on a remote server for live sessions (reached through Hoploom or SSH, with a folder and setup lines), change or remove one, or choose where R or Python starts next. Follow the server's own skill (kernel.servers) for its folder and setup.",
       "path": "operations/kernel.place.set.json",
-      "bytes": 2358,
-      "sha256": "27b2d14d199ab9dda4099859cae5f1c963daec6e494f0d9a3fa9daa7ccba02f0"
+      "bytes": 2100,
+      "sha256": "ea9074e0395870f1b7ffb701868fadee7ff6c4a5ec0e4d373118b247c101de0d"
     },
     "kernel.places": {
       "summary": "Where live sessions run: this machine and the places named on the person's remote servers (a server, a folder there and the setup lines run before a session, such as module load), where each language's next session starts, and the files copied from them into the project.",
       "path": "operations/kernel.places.json",
       "bytes": 489,
-      "sha256": "28f6c12d09650ba6b0210cdfdc3679265c85140442bf1da54d32d8d9172477b1"
+      "sha256": "af96a0ce6147e8a663114c4e357e77d203cb44416da99271f768602f5bbe6706"
     },
     "kernel.plot": {
       "summary": "One plot a cell kept, as PNG bytes.",
@@ -697,13 +715,13 @@
       "summary": "The live and ended sessions, their cells (oldest first: code, purpose, who ran it, what it printed, its plots and how it ended), each session's variables and any checkpoint it restored from, and the saved checkpoints waiting to restore. Reading never starts a session.",
       "path": "operations/kernel.read.json",
       "bytes": 1460,
-      "sha256": "051f6077f437bb88d79e4e3932b4191f838634a4d364e1d404f07617e74c98a6"
+      "sha256": "b8303923b6aaa6b443b19eec9e2c377f6e18bff30a2dbba18a6c7add4bb4fea8"
     },
     "kernel.run": {
       "summary": "Run a cell of R or Python in a live session of that language: the project's own, where an Agent's cells run, unless notebook names a notebook, whose sessions are its own (each Notebook on a person's workspace has one). What one cell defines stays for the next in that session. Starts the session when none is live, on this machine or at a place on one of the person's servers (place, or where kernel.places says that language runs next); when a saved local checkpoint is waiting for that language and notebook, its values and attached packages or module aliases are restored before the cell runs unless the person passes restore: false. interpreter names the program a session on this machine starts with, in a folder of the project such as .venv/bin/python; the project keeps it for that language's later sessions, and each cell records the program and version that ran it. replaces names an ended cell of the same notebook and language: within the same session a notebook shows the new cell in its place, with the earlier runs under it. If the session has ended, the new run stands in its new session at its actual time and the old session keeps its cells. The same changeId from the same caller returns the same cell and never runs it twice. waitMs waits for the cell to end.",
       "path": "operations/kernel.run.json",
       "bytes": 2904,
-      "sha256": "e4591554268db28c7d7b6e4dcc33e6937301515310c8a1c5e76c391d58354fd5"
+      "sha256": "bee762137d04c30c412f703a8aec20b7dd65bc5d7c0d5d54d4ec06dfdf5a5fd2"
     },
     "kernel.server.skill": {
       "summary": "One skill bound to a server, as its file reads now: how that server is used. Read it before naming a place there or running work on it.",
@@ -714,26 +732,20 @@
     "kernel.servers": {
       "summary": "The remote servers the person manages with Hoploom, read from its registry now (no server is connected to), and the skills bound to each: how that server is used, its modules, data and limits.",
       "path": "operations/kernel.servers.json",
-      "bytes": 3903,
-      "sha256": "63a0f9c62d85f1ea65770d8c660092b786447814e16379ae45f631d6687ed9a8"
-    },
-    "kernel.session.resources": {
-      "summary": "Local browser or operator only. Sample the process and Slurm resources of a connected remote session without starting a session or running a cell.",
-      "path": "operations/kernel.session.resources.json",
-      "bytes": 3053,
-      "sha256": "07bc4aefab53e083b657e64226a593a6b7adc8985c78c0f31ee89b519567cf68"
+      "bytes": 3810,
+      "sha256": "d557775184f2770e6c70f2edf576a3ae473b6af98f24925e9b4e507003ef0279"
     },
     "kernel.start": {
       "summary": "Person at this machine only: start an R or Python session without a cell (the project's own unless notebook names a notebook), where the place names, else where the project runs that language, restoring a checkpoint at that same place unless restore: false asks for a clean session. A live session is returned as it is; one that is stopping is waited for first. An Agent's first cell starts its session.",
       "path": "operations/kernel.start.json",
       "bytes": 1162,
-      "sha256": "c63cd7ee06abb1ce13b24a0320fd671e243da9ab8d1a45f058d4debc14dc4da0"
+      "sha256": "498e7e4d12e00ad766a9df22ee17b5c737f48f68ca5296b0b873b835c6f86727"
     },
     "kernel.stop": {
       "summary": "Person at this machine only: end one live session. When idle, its serializable values are saved to a scoped checkpoint unless save: false; a running cell ends with an error and waiting cells are not run. A session that has ended is returned unchanged.",
       "path": "operations/kernel.stop.json",
       "bytes": 803,
-      "sha256": "075cf2945bba23348b781a87c8e697aecb34c8932433de1b4004ce4dadfd4682"
+      "sha256": "3e3b93f636f602b1d2f86822350723e50b5d204f151ae46171c6523d5bfcd75f"
     },
     "media.describe": {
       "summary": "media.describe",
@@ -756,20 +768,20 @@
     "observation.snapshot": {
       "summary": "observation.snapshot",
       "path": "operations/observation.snapshot.json",
-      "bytes": 18278,
-      "sha256": "be21b6dd1d4861b341b832f9fca5f458106c966751b0677ff40f94042334e0d7"
+      "bytes": 18273,
+      "sha256": "529c0ab1317dd8b472a27cc08bc0e0e569dbc950df71fa00cfbc25f848bb7bbb"
     },
     "project.create": {
       "summary": "project.create",
       "path": "operations/project.create.json",
       "bytes": 1277,
-      "sha256": "0e13491ce84c25fb03835f28de601a204375236e609c646855b554df47f75ab7"
+      "sha256": "1bda899c6a3f2fffbc29db1ceabf53bebf0a227e2f8acd016f991cfd44e5df53"
     },
     "project.createWorkspace": {
       "summary": "project.createWorkspace",
       "path": "operations/project.createWorkspace.json",
       "bytes": 754,
-      "sha256": "a5e7c7f60b34925653b0e066cfc08509da6ad410a1cfdc16ef0b89c65635dd68"
+      "sha256": "30bbb09a5aea7ce0bcf54773079513d0b399a5f3292ae6ef939edfa042425826"
     },
     "project.doctor": {
       "summary": "Report whether this project can actually do work right now: Core binary, Rscript, write access to the project and state folders, plugin selection, Host socket and unfinished runs. Each check carries the next action when it does not pass. It starts no Host and changes nothing.",
@@ -793,7 +805,19 @@
       "summary": "project.list",
       "path": "operations/project.list.json",
       "bytes": 306,
-      "sha256": "3d912f78f0122a7666be1ea9c0b972a5cf39122e2f9be50b022bf50a05edd91f"
+      "sha256": "d78bfa373c8341e9ad13b853cd3e36d4907871cc7ee29ef9931ab787374f9140"
+    },
+    "project.manuscript.read": {
+      "summary": "Read the explicitly selected final manuscript, current disk metadata and shared unsaved-buffer state without reading its content or starting a runtime.",
+      "path": "operations/project.manuscript.read.json",
+      "bytes": 1880,
+      "sha256": "25be2af63c33751f430907f98fa144041e4001f48fb1600f9068585a4951ba32"
+    },
+    "project.manuscript.set": {
+      "summary": "Select or clear the final manuscript through a conditional project metadata write with a stable request identity. Never copies or overwrites manuscript content.",
+      "path": "operations/project.manuscript.set.json",
+      "bytes": 1258,
+      "sha256": "1a4d2e9041830efecca9fcb9ea6c6ba60b3d60def70d97f545920295a45b336b"
     },
     "project.open": {
       "summary": "project.open",
@@ -817,19 +841,19 @@
       "summary": "project.pick",
       "path": "operations/project.pick.json",
       "bytes": 260,
-      "sha256": "05389e7e9620770765abcb82ad48124646570785754a044eec1e439d23b983e6"
+      "sha256": "c4cc427d2a1df4fa07e14e1d10150b2d64705dfa7fa13bb2babcdad92ebdd9a4"
     },
     "project.remove": {
       "summary": "Person at this machine or operator only: take a project off Rho's list. Its folder, its files and the records Rho keeps in it are not touched, and opening the folder again lists it as it was. Rho leaves nothing of its own running in a folder it no longer lists: while an Agent answers there, or a live session, terminal or command of the person runs there, the request is refused with their counts, and with stop: true each is stopped by its owner's own stop, as the person's, before the project is removed; an Agent's idle connection to the project ends with it. No file of the project is read, so one whose folder is gone from disk is removed too. Managed runs belong to Core and are not stopped.",
       "path": "operations/project.remove.json",
       "bytes": 1941,
-      "sha256": "6fa2a69f06f5073152109e5d71874b3e03c43674ecd1b52a4fb3e53f4c429ca1"
+      "sha256": "3defb38308cf29accf9cd84203120042330f7ab53727dd9d44b95bd82b825ce6"
     },
     "project.restore": {
       "summary": "Person at this machine or operator only: list a project removed during this run of the service again, as it was, with the access each tab had to it. It starts nothing; what was stopped stays stopped.",
       "path": "operations/project.restore.json",
       "bytes": 422,
-      "sha256": "ef6654b737f5159d4f6d16aeb0a1ea95c127486947131cbd1e738b088306cff4"
+      "sha256": "0dfa929bf586a89d28f170374e92868500711c8baf390e026120f5477a603aa0"
     },
     "project.runs": {
       "summary": "Report what this project has run and what it is running: one bounded summary per operation with its execution state, accepted time, author kind, the artifact paths its plan declared, whether each of those files is on disk now, whether the producer wrote a completion inventory, and the recorded integrity and domain states. A declaration, a file on disk and a verified artifact are separate facts. It carries no request body, no code and no output text, and starts nothing.",
@@ -841,7 +865,7 @@
       "summary": "project.source.add",
       "path": "operations/project.source.add.json",
       "bytes": 226,
-      "sha256": "a6294ebc385b7f257a6af8c30494d92c67abf200394395dc1a01668120c72991"
+      "sha256": "7cf78a3369c18214980f2961c5377eec571280077387639ee639ca4ba986e510"
     },
     "project.source.pick": {
       "summary": "project.source.pick",
@@ -882,8 +906,8 @@
     "resource.capture": {
       "summary": "resource.capture",
       "path": "operations/resource.capture.json",
-      "bytes": 2360,
-      "sha256": "a813fc716337c4769846dfc2ee975cc547c7c464f340efc5027c003d92300c2f"
+      "bytes": 2466,
+      "sha256": "d04a24c70fdac75b0bdec29b3ec5367ef6ed240b724a634500be51547eef753a"
     },
     "resource.list": {
       "summary": "resource.list",
@@ -930,8 +954,8 @@
     "session.grant": {
       "summary": "session.grant",
       "path": "operations/session.grant.json",
-      "bytes": 6079,
-      "sha256": "75184ce8e3f33767d0d238acf37f82105efcdca5038a697b3bac8f937c5044d6"
+      "bytes": 6000,
+      "sha256": "e396b810114288c25bce1ef094a83c2665e6fb3d25c06a3e942080600ca68343"
     },
     "session.instructions": {
       "summary": "Person at this machine or operator only: read a prompt for the person's own MCP client to connect itself to this existing project. Returns local launcher paths, never credential contents. Reading or copying grants no access, edits no client configuration and starts no runtime.",
@@ -1039,13 +1063,13 @@
       "summary": "Read-only Agent Visual Lens: inspect the Rho WebUI as a compact Shadow-DOM/iframe visual tree and/or screenshot, OR call mode=\"scan\" (preset: delta|integrity|gallery|empathy) to receive a zero-chrome, high-density Agent Visual Contact Sheet with [A1..D4] fiducials, S0->S1 baseline visual diff, mechanical figure-integrity badges, unrolled table strips and K-set read-only locks (dual-track Chromium + zero-browser Pillow/Node fallback). Never starts Core Hosts, kernels or Agents.",
       "path": "operations/visual.read.json",
       "bytes": 9997,
-      "sha256": "4d786342cf97f5070d79b606bc21f2f4c85b03a5927652b62d8f534abd1bd504"
+      "sha256": "115f6adc1b5138b0cb4f789835e0bc1ee29e302d399fdbb0239a35fc01f20c2c"
     },
     "visual.session.sync": {
       "summary": "Person at this machine only: sync the active browser tab's current deep-link address, viewport, theme and compact visual tree into server memory so external Agents can observe what the person currently sees.",
       "path": "operations/visual.session.sync.json",
       "bytes": 3704,
-      "sha256": "4ef70a727e2f119e8bb8f2d2ecb12e78f0e8c596b3ce12efce3c2eda9a9eaa98"
+      "sha256": "559b7d950239086a38201e45bfb33aa692bab45e228e4c8f2997e39195da1713"
     },
     "workspace.enhance": {
       "summary": "Assigned presenter only: conditional display emphasis/title/plain Agent note using exact current generation, witness and observation. Does not modify business resources, feedback or protection.",
@@ -1080,14 +1104,32 @@
     "workspace.restore": {
       "summary": "workspace.restore",
       "path": "operations/workspace.restore.json",
-      "bytes": 7055,
-      "sha256": "0f90d6bb3793893119f3e794980da9f851cfb165e67063c0b965b20c8f5d81c5"
+      "bytes": 7031,
+      "sha256": "a8e927d478e4341f609cd4ca516712ac58b3597f4b28190145e9f1339b84fb30"
     },
     "workspace.save": {
       "summary": "workspace.save",
       "path": "operations/workspace.save.json",
-      "bytes": 2757,
-      "sha256": "283232ad48a261d9486c9e7683312db99d9af41a484a7fc71cfefebb2ab2db77"
+      "bytes": 2733,
+      "sha256": "accaca6041b5167cd209356b7b58a64a41b4c3b702e830334c23ce973c39e20e"
+    },
+    "zotero.citation": {
+      "summary": "Person at this machine only: format selected local Zotero records as plain text citation or bibliography. Does not modify the library or document.",
+      "path": "operations/zotero.citation.json",
+      "bytes": 1502,
+      "sha256": "8b5b16095c1958ab6ff4788396939e5cac6c58dd5a650ba8fbeba007e9a95d7c"
+    },
+    "zotero.search": {
+      "summary": "Person at this machine only: search the local Zotero library through its loopback MCP endpoint. Returns bounded bibliographic metadata.",
+      "path": "operations/zotero.search.json",
+      "bytes": 2482,
+      "sha256": "4933af1a2b9c619049701715199cee0a77fcdfece7dcb1942da5347127162b5c"
+    },
+    "zotero.styles": {
+      "summary": "Person at this machine only: list installed CSL citation styles from local Zotero.",
+      "path": "operations/zotero.styles.json",
+      "bytes": 1067,
+      "sha256": "b6df2e5199a2efeca4c47f3f39a0572c9e11f913bdde8f74cc51f62c965c742c"
     }
   }
 }

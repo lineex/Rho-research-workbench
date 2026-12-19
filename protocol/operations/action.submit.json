@@ -10,7 +10,44 @@
         "const": "0.2.0"
       },
       "input": {
-        "$ref": "shared.json#/definitions/executionInput"
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "$ref": "shared.json#/definitions/args_fcce1a64"
+          },
+          "artifacts": {
+            "items": {
+              "$ref": "shared.json#/definitions/artifactItem_47999d94"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "completion": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requirements": {
+            "$ref": "shared.json#/definitions/requirements"
+          },
+          "script": {
+            "$ref": "shared.json#/definitions/script_745d1d3c"
+          }
+        },
+        "required": [
+          "script",
+          "args",
+          "requirements",
+          "artifacts",
+          "completion"
+        ],
+        "type": "object"
       },
       "operationId": {
         "pattern": "^[A-Za-z0-9._:@-]{1,128}$",

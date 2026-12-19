@@ -25,7 +25,7 @@ const actionFormProps = ajv.compile({ type: 'object', additionalProperties: fals
   operationId: { type: 'string', pattern: '^[A-Za-z0-9._:@-]{1,128}$' }, input: { type: 'object' }, repairOf: { type: 'string', pattern: '^[A-Za-z0-9._:@-]{1,128}$' } } });
 const workspaceSchema = { type: 'object', additionalProperties: false, required: ['schemaVersion', 'sourceProjectId', 'acknowledgedAt', 'documents', 'resources', 'compositions', 'selection'], properties: {
   schemaVersion: { enum: [1, 2] }, sourceProjectId: { type: 'string' }, acknowledgedAt: { type: 'string' },
-  documents: { type: 'array', maxItems: 64, items: protocol.definitions.document },
+  documents: { type: 'array', items: protocol.definitions.document },
   resources: { type: 'array', maxItems: 1024, items: protocol.definitions.resource },
   compositions: { type: 'array', maxItems: 32, items: protocol.definitions.composition },
   selection: { anyOf: [protocol.definitions.selection, { type: 'null' }] }

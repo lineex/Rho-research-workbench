@@ -1,6 +1,7 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import type { BrowserClient } from '../src/browser.js';
+import { useEffect, useId, useState, type CSSProperties, type ReactNode } from 'react';
+import { BrowserApiError, type BrowserClient } from '../src/browser.js';
 import type { RhoOutput } from '../src/contracts/contract.generated.js';
+import { Icon } from './icons.js';
 
 type BranchRead = RhoOutput<'conversation.branch.read'>;
 type BranchSummary = BranchRead['conversation'];
@@ -8,6 +9,62 @@ type Handoff = BranchRead['incoming'][number];
 const saved = (key: string) => { try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return null; } };
 const put = (key: string, value: unknown | null) => { try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, JSON.stringify(value)); } catch {} };
 const uid = (prefix: string) => prefix + '-' + crypto.randomUUID();
+
+// Put the recursive branch action beside each settled answer, where its source turn is unambiguous.
+export function CreateBranchAction({ client, projectId, conversationId, turnId, onOpen, disabled = false }: {
+  client: BrowserClient; projectId: string; conversationId: string; turnId: string;
+  onOpen: (conversationId: string) => void; disabled?: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false), [goal, setGoal] = useState(''), [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
+  const inputId = 'branch-goal-' + useId().replace(/:/g, '');
+  const storage = 'rho.conversation.branch.v1:' + projectId + ':' + conversationId + ':turn:' + turnId;
+  const start = async () => {
+    const text = goal.trim();
+    if (!text) return;
+    setBusy(true); setProblem('');
+    try {
+      const source = await client.call('conversation.branch.read', { projectId, conversationId, turnId });
+      if (!source.anchors.some(anchor => anchor.turnId === turnId)) {
+        setProblem('This answer is no longer available as a branch point. Refresh the conversation and try again.');
+        return;
+      }
+      const maxDepth = Number((source.limits as { maxDepth?: number } | undefined)?.maxDepth ?? 32);
+      if ((source.branch?.depth ?? 0) >= maxDepth) {
+        setProblem('This conversation has reached the maximum branch depth of ' + maxDepth + '.');
+        return;
+      }
+      const prior = saved(storage) as { changeId?: string; expectedVersion?: number; turnId?: string; text?: string } | null;
+      const request = prior?.changeId && prior.turnId === turnId && prior.text === text && Number.isInteger(prior.expectedVersion)
+        ? prior as { changeId: string; expectedVersion: number; turnId: string; text: string }
+        : { changeId: uid('branch'), expectedVersion: source.conversation.version, turnId, text };
+      put(storage, request);
+      const reply = await client.call('conversation.start', {
+        projectId, changeId: request.changeId, text: request.text,
+        branch: { conversationId, turnId: request.turnId, expectedVersion: request.expectedVersion },
+      });
+      put(storage, null); setGoal(''); setExpanded(false);
+      onOpen(reply.conversation.conversationId);
+    } catch (error) {
+      if (error instanceof BrowserApiError && error.error.kind === 'conflict') put(storage, null);
+      setProblem(error instanceof Error ? error.message : 'The child conversation was not confirmed. Retry the same branch request.');
+    } finally { setBusy(false); }
+  };
+  return <>
+    <button type="button" className="text-button turn-branch-trigger" aria-expanded={expanded} title="Start a child conversation from this answer and add it to the Research work tree" disabled={disabled || busy} onClick={() => { setExpanded(value => !value); setProblem(''); }}>
+      <Icon name="workflow" size={13} />{expanded ? 'Cancel branch' : 'Create branch'}
+    </button>
+    {expanded && <form className="turn-branch-form" onSubmit={event => { event.preventDefault(); void start(); }}>
+      <label htmlFor={inputId}>Branch goal</label>
+      <textarea id={inputId} rows={2} maxLength={16384} value={goal} onChange={event => setGoal(event.target.value)} placeholder="What should this branch investigate or verify?" autoFocus />
+      <p>Starts a child conversation from this answer. It will appear in the Research work tree and can have its own child branches.</p>
+      {problem && <p className="turn-branch-error" role="alert">{problem}</p>}
+      <div className="turn-branch-actions">
+        <button type="submit" className="small-button" disabled={disabled || busy || !goal.trim()}>{busy ? 'Creating…' : 'Start branch'}</button>
+        <button type="button" className="small-button" disabled={busy} onClick={() => { setExpanded(false); setProblem(''); }}>Cancel</button>
+      </div>
+    </form>}
+  </>;
+}
 
 export function ConversationBranches({ client, projectId, conversation, onOpen, disabled = false }: {
   client: BrowserClient; projectId: string; conversation: BranchSummary;

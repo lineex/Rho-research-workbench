@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BrowserClient } from '../src/browser.js';
 import type { Entry } from './project.js';
+import { isActivityCapturePath } from '@rho-workspace/plugin-agent/ui';
+import { mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
 
 // What a project holds, by the kind of file a person looks for. Kinds come from the file
 // name only; nothing is opened or parsed to decide them.
 export type SourceKind = 'data' | 'code' | 'figures' | 'notes' | 'results';
-const kinds: Record<Exclude<SourceKind, 'results'>, string[]> = {
+const kinds: Record<Exclude<SourceKind, 'results' | 'figures'>, string[]> = {
   data: ['csv', 'tsv', 'tab', 'xlsx', 'xls', 'json', 'parquet', 'feather', 'arrow', 'rds', 'rda', 'rdata', 'h5', 'h5ad', 'hdf5', 'loom', 'mtx', 'sav', 'dta', 'sas7bdat', 'fasta', 'fa', 'fastq', 'fq', 'bam', 'sam', 'vcf', 'bed', 'gtf', 'gff', 'gff3', 'nwk', 'tre', 'newick'],
   code: ['r', 'rmd', 'qmd', 'py', 'ipynb', 'sh', 'bash', 'zsh', 'jl', 'sql', 'js', 'mjs', 'ts', 'stan', 'smk', 'nf', 'wdl', 'cpp', 'c', 'h', 'rs', 'go', 'java', 'pl', 'awk', 'sas', 'do', 'm'],
-  figures: ['png', 'jpg', 'jpeg', 'svg', 'pdf', 'gif', 'tif', 'tiff', 'webp', 'eps'],
   notes: ['md', 'markdown', 'txt', 'rst', 'org', 'tex', 'bib', 'docx', 'html'],
 };
 const byExtension = new Map(Object.entries(kinds).flatMap(([kind, list]) => list.map(ext => [ext, kind as SourceKind])));
@@ -17,12 +18,12 @@ const outputs = new Set(['results', 'result', 'output', 'outputs', 'out', 'figur
 export function kindOf(path: string): SourceKind | null {
   const segments = path.split('/'), parts = segments.at(-1)!.toLowerCase().split('.');
   if (parts.length > 2 && ['gz', 'bz2', 'xz', 'zst'].includes(parts.at(-1)!)) parts.pop();
-  const kind = parts.length > 1 ? byExtension.get(parts.at(-1)!) ?? null : null;
+  const kind = parts.length > 1 ? byExtension.get(parts.at(-1)!) ?? (mediaMimeTypeForPath(parts.at(-1)!) ? 'figures' : null) : null;
   return kind === 'data' && segments.slice(0, -1).some(part => outputs.has(part.toLowerCase())) ? 'results' : kind;
 }
 // Files the canvas can show in their own owner view; anything else that is text opens as a document.
 export const tablePath = (path: string) => /\.(csv|tsv|tab)$/i.test(path);
-export const capturable = (path: string) => tablePath(path) || /\.(png|jpe?g|svg|pdf)$/i.test(path);
+export const capturable = isActivityCapturePath;
 
 export interface ProjectFile extends Entry { category: SourceKind | null }
 export interface ProjectFiles { files: ProjectFile[]; truncated: boolean; reading: boolean; problem: string; readAt: number; refresh(): void }

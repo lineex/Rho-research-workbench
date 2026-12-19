@@ -867,6 +867,13 @@ ol.md-list { list-style-type: decimal; }
 .turn-meta > * + *::before { content: '·'; margin-right: 6px; }
 .turn-model { min-width: 0; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turn-foot .copy-button { margin-left: -4px; }
+.turn-foot .turn-branch-trigger { display: inline-flex; align-items: center; gap: 5px; min-height: 26px; padding: 4px 6px; }
+.turn-foot .turn-branch-form { flex: 1 0 100%; display: flex; flex-direction: column; gap: 7px; max-width: 520px; padding: 10px 12px; border: 1px solid var(--color-divider); border-radius: 10px; background: var(--color-surface-subtle); color: var(--color-ink); }
+.turn-branch-form label { color: var(--color-muted); font-size: 11.5px; font-weight: 600; }
+.turn-branch-form textarea { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid var(--color-control-border); border-radius: 8px; background: var(--color-surface); color: var(--color-ink); font: inherit; font-size: 12px; line-height: 1.45; resize: vertical; }
+.turn-branch-form > p { margin: 0; color: var(--color-meta); font-size: 11px; line-height: 1.45; }
+.turn-branch-form > .turn-branch-error { color: var(--color-failed); }
+.turn-branch-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .turn-foot .text-button { font-size: 12px; }
 .turn-elapsed { font-variant-numeric: tabular-nums; }
 .turn-spinner { flex: none; width: 11px; height: 11px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn-spin .9s linear infinite; }

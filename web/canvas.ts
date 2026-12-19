@@ -2,6 +2,7 @@ import { BrowserApiError, type BrowserClient, type WorkspaceSnapshot } from '../
 import { addInto } from '../src/shell-layout.js';
 import type { InstalledExtension } from '../src/extensions.js';
 import { runtimeExtensionView } from '../src/extension-view.js';
+import { isOfficeDocument } from './docx.js';
 import { capturable } from './sources.js';
 
 // Opening a project file into a workspace: text becomes the one shared document buffer in
@@ -81,8 +82,8 @@ const isBrowser = (node: Node) => node.kind === 'view' && (node.component === 'r
 const sideOf = (node: Node): Side | null => node.kind !== 'view' ? null : node.component === 'rho.editor' || node.component === markdownReader || node.component === htmlReader ? 'code' : node.component === 'rho.table' || node.component === 'rho.media' ? 'data' : null;
 
 // Files no Studio view reads; anything else that is text opens in the editor.
-const unviewable = /\.(png|jpe?g|svg|gif|pdf|tiff?|webp|xlsx?|rds|rda|rdata|parquet|feather|h5|h5ad|bam|zip|gz)$/i;
-export const studioViewable = (path: string) => capturable(path) || !unviewable.test(path);
+const unviewable = /\.(png|jpe?g|jpe|jfif|svg|gif|pdf|tiff?|webp|bmp|dib|avif|apng|ico|eps|xlsx?|rds|rda|rdata|parquet|feather|h5|h5ad|bam|zip|gz)$/i;
+export const studioViewable = (path: string) => !isOfficeDocument(path) && (capturable(path) || !unviewable.test(path));
 const allowed = (snapshot: WorkspaceSnapshot, method: string) => snapshot.catalog.operations.some(o => o.method === method && o.authorized && o.state === 'available');
 const component = (snapshot: WorkspaceSnapshot, id: string) => snapshot.catalog.components.find(c => c.id === id);
 export const canCapture = (snapshot: WorkspaceSnapshot) => allowed(snapshot, 'agent.activity.capture') && !!component(snapshot, 'rho.table') && !!component(snapshot, 'rho.media');
@@ -112,6 +113,7 @@ export async function viewFor(client: BrowserClient, snapshot: WorkspaceSnapshot
   }
   const path = target;
   const projectId = snapshot.project.id, title = path.split('/').at(-1) ?? path;
+  if (/\.docx$/i.test(path)) return null;
   if (capturable(path) && canCapture(snapshot)) {
     const resource = await client.call('agent.activity.capture', { projectId, path });
     const owner = component(snapshot, resource.kind === 'table' ? 'rho.table' : 'rho.media')!;
@@ -256,19 +258,21 @@ export function openInWorkspace(client: BrowserClient, snapshot: WorkspaceSnapsh
 
 // A standalone HTML plugin has no scientific resource binding. It still joins the same saved
 // composition tree, with its package digest in props so an update cannot silently change a view.
-export function openExtensionInWorkspace(client: BrowserClient, snapshot: WorkspaceSnapshot, compositionId: string, plugin: InstalledExtension, entryId: string, into?: string): Promise<{ compositionId: string; viewId: string }> {
-  const key = snapshot.project.id + '/' + compositionId + '/extension/' + plugin.id + '/' + entryId;
+export function openExtensionInWorkspace(client: BrowserClient, snapshot: WorkspaceSnapshot, compositionId: string, plugin: InstalledExtension, entryId: string, into?: string, instanceKey?: string): Promise<{ compositionId: string; viewId: string }> {
+  const scoped = typeof instanceKey === 'string' && instanceKey.length > 0;
+  const key = snapshot.project.id + '/' + compositionId + '/extension/' + plugin.id + '/' + entryId + (scoped ? '/' + instanceKey : '');
   const run = (queues.get(key) ?? Promise.resolve()).catch(() => undefined).then(async () => {
     const entry = plugin.manifest.views.find(view => view.id === entryId);
     if (!entry) throw new Error('The plugin view entry is no longer installed.');
-    const node = runtimeExtensionView({ pluginId: plugin.id, expectedDigest: plugin.digest, entryId, title: entry.title }, `extension-${plugin.id}-${entryId}`) as unknown as Node;
+    const suffix = scoped ? '-' + fileKey(instanceKey!) : '';
+    const node = runtimeExtensionView({ pluginId: plugin.id, expectedDigest: plugin.digest, entryId, title: entry.title }, `extension-${plugin.id}-${entryId}${suffix}`) as unknown as Node;
     for (let attempt = 0; ; attempt++) {
       const current = await client.call('composition.read', { projectId: snapshot.project.id, compositionId }).catch(error => {
         if (error instanceof BrowserApiError && error.error.kind === 'not_found') return null;
         throw error;
       }) as { version: number; rootId?: string; nodes?: unknown[]; deleted?: boolean } | null;
       const existing = (current?.nodes as Node[] | undefined)?.find(value => value.id === node.id
-        || value.kind === 'view' && value.component === node.component && (value.props as Record<string, unknown> | undefined)?.pluginId === plugin.id && (value.props as Record<string, unknown> | undefined)?.entryId === entryId);
+        || !scoped && value.kind === 'view' && value.component === node.component && (value.props as Record<string, unknown> | undefined)?.pluginId === plugin.id && (value.props as Record<string, unknown> | undefined)?.entryId === entryId);
       if (existing) {
         const existingProps = existing.props as Record<string, unknown> | undefined, nextProps = node.props as Record<string, unknown>;
         const same = existing.component === node.component && existing.version === node.version

@@ -24,6 +24,7 @@ import { studioViewId } from './process-context.js';
 import { projectNotesPath } from '../src/project-notes.js';
 import { useProjectNotes } from './use-project-notes.js';
 import { compositionName, customConversationTitle, defaultWorkspace, fileKey, openExtensionInWorkspace, openInWorkspace, processComposition, processConversation, renameComposition, renameConversationTitle, subscribeCustomNames } from './canvas.js';
+import { isDocxDocument } from './docx.js';
 import { Icon, type IconName } from './icons.js';
 import { pathIcon } from './agent-work.js';
 import { boundResource } from './executions.js';
@@ -540,13 +541,17 @@ function App() {
   function showFiles() { setFilesFilter('all'); if (arrangeable) toolOnPage(sharedWorkspace(), 'files'); else showSection('files'); }
   function showVariables() { if (arrangeable && sessions) sessionViewOnPage(sharedWorkspace(), 'variables'); else showSection('notebook'); }
   function showSources(next: SourceRow) { if (arrangeable) { setFilesFilter(next); toolOnPage(sharedWorkspace(), 'files'); } else { setCategory(next); showSection('sources'); } }
-  function showFile(row: SourceRow, item: SourceItem) { if (arrangeable) openIn(sharedWorkspace(), item.resource ?? item.path); else { setShownFile({ row, key: item.key }); setCategory(row); showSection('file'); } }
+  function showFile(row: SourceRow, item: SourceItem) {
+    if (isDocxDocument(item.path) || !arrangeable) { setShownFile({ row, key: item.key }); setCategory(row); showSection('file'); }
+    else openIn(sharedWorkspace(), item.resource ?? item.path);
+  }
   // A place named by a page or the sidebar.
   function go(next: Section) { if (next === 'graph') showGraph(); else if (next === 'agent') showAgentPage('conversations'); else if (next === 'files') showFiles(); else if (next === 'notebook') showNotebook(); else if (next === 'console') showConsole(); else showSection(next); }
   // A file the Agent named: in the workspace, or for a tab that may not arrange one, in place among its kind.
   function showPath(path: string) {
-    if (arrangeable) { openIn(sharedWorkspace(), path); return; }
-    for (const row of ['results', 'data', 'code', 'notes'] as const) {
+    // Route every Files entry through the core preview. Report DOCX files paired with
+    // Rmd/Qmd sources and the selected manuscript otherwise fell through to text opening.
+    for (const row of sourceRowOrder) {
       const item = sources?.[row].find(entry => entry.path === path);
       if (item) { showFile(row, item); return; }
     }
@@ -581,14 +586,20 @@ function App() {
         } else setNotice(path + ' · ' + (error instanceof Error ? error.message : 'It could not be opened.'), snapshot.project.id);
       });
   }
-  async function openPluginInStudio(pluginId: string, entryId?: string, initialSource?: string) {
+  // DOCX files stay in the core preview so Rho can condition every save on the disk version.
+  function openStudioTarget(target: string | ResourceTarget) {
+    const path = typeof target === 'string' ? target : target.path;
+    if (isDocxDocument(path)) { showPath(path); return; }
+    openIn(sharedWorkspace(), target);
+  }
+  async function openPluginInStudio(pluginId: string, entryId?: string, initialSource?: string, instanceKey?: string) {
     if (!snapshot || !client || !arrangeable) return;
     try {
       if (initialSource) setPendingExtensionSource(pluginId, initialSource);
       const plugin = await client.call('extension.describe', { projectId: snapshot.project.id, pluginId }) as unknown as InstalledExtension;
       const targetEntry = entryId || plugin.manifest.views[0]?.id;
       if (!targetEntry) { setNotice(`${plugin.title} has no Studio view; use its operations from your Agent.`); return; }
-      const opened = await openExtensionInWorkspace(client, snapshot, sharedWorkspace(), plugin, targetEntry);
+      const opened = await openExtensionInWorkspace(client, snapshot, sharedWorkspace(), plugin, targetEntry, undefined, instanceKey);
       layout(opened.compositionId, opened.viewId);
     } catch (error) { setNotice('The plugin could not be opened in Studio. ' + (error instanceof Error ? error.message : String(error))); }
   }
@@ -1450,7 +1461,7 @@ function App() {
     openServerFile: remote.enabled && connection.principalId === 'browser:local' ? target => openIn(sharedWorkspace(), target) : undefined,
     manageServers: arrangeable && sessions ? () => sessionViewOnPage(sharedWorkspace(), 'servers') : undefined,
     sources, filesFilter, setFilesFilter, manuscript, setManuscript: manuscript.setPath, refreshManuscript: manuscript.refresh,
-    openText: request => project && setTableText({ ...request, projectId: project.id }), open: target => openIn(sharedWorkspace(), target), conversation: openConversation, consoleTurn, activePath: activeStudioPath };
+    openText: request => project && setTableText({ ...request, projectId: project.id }), open: openStudioTarget, conversation: openConversation, consoleTurn, activePath: activeStudioPath };
   // The tasks are on screen beside the panel: the sidebar is, and it shows this project.
   const tasksListed = !narrow && navigation && !!inProject && screen !== 'plugins';
   // A conversation's own header holds its title, the recent conversations and Close.

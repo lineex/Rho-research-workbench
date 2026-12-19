@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { ActivityFeed, type ActivityFeedProps } from '@rho-workspace/plugin-agent/ui';
 import { BrowserApiError, type BrowserClient } from '../src/browser.js';
+import { capturable } from './sources.js';
 
 // Application scope and layout only; interpretation and the actual view belong
 // to Agent, with Files/Tables/Media retaining exact artifact bytes and semantics.
@@ -8,13 +9,12 @@ export function AgentActivity({ client, projectId, root, onOpened }: { client: B
   const read: ActivityFeedProps['read'] = useCallback((streamId, after, signal) => client.call('agent.activity.read', { projectId, ...(streamId ? { streamId, after } : {}) }, signal), [client, projectId]);
   const outputs: ActivityFeedProps['outputs'] = useCallback((directory, signal) => client.call('agent.activity.outputs', { projectId, directory }, signal), [client, projectId]);
   const open: ActivityFeedProps['open'] = async file => {
-    if (/\.pdf$/i.test(file.path)) throw new Error('PDF preview is not available in Activity. Open this file with a PDF viewer.');
     const compositionId = 'observed-outputs';
     const current = await client.call('composition.read', { projectId, compositionId }).catch(e => {
       if (e instanceof BrowserApiError && e.error.kind === 'not_found') return null;
       throw e;
     });
-    if (!/\.(csv|png|jpe?g|svg|pdf)$/i.test(file.path)) {
+    if (!capturable(file.path)) {
       const result = await client.call('project.openFile', { projectId, path: file.path, compositionId, expectedVersion: current?.version ?? 0, changeId: 'open-' + crypto.randomUUID() });
       onOpened(compositionId, result.viewId); return;
     }

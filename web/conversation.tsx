@@ -24,7 +24,7 @@ import { sessionAgent, sessionWhere, type ExternalSummary, type SessionTurn } fr
 import { customConversationTitle, processConversation } from './canvas.js';
 import { applyComposerInsert, detectComposerTrigger, formatSkillToken, targetAgentFromBackend, type ComposerSuggestion, type ComposerTrigger } from './composer-autocomplete.js';
 import { ComposerSkillPopover, useComposerSuggestions, useLocalAgentSkills } from './composer-skills.js';
-import { ConversationBranches } from './conversation-branches.js';
+import { ConversationBranches, CreateBranchAction } from './conversation-branches.js';
 
 // A conversation with an Agent in this project: the person's messages, the Agent's words as they
 // arrive, the actions it takes and how each message ended. A session started in a terminal, an
@@ -195,8 +195,9 @@ function BlockView({ block }: { block: Block }) {
     : <ActivityRun activities={block.activities} running={block.running} summary={block.summary} />;
 }
 
-function TurnView({ turn, running, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, continueWork, at }: {
-  turn: Turn; running: boolean; observation?: Observation; projectRoot?: string; conversationId: string | null;
+function TurnView({ turn, running, observation, projectRoot, conversationId, projectId, client, canBranch, branchDisabled, onOpen, resolveConversationTitle, choose, choosing, askAgain, continueWork, at }: {
+  turn: Turn; running: boolean; observation?: Observation; projectRoot?: string; conversationId: string | null; projectId: string; client: BrowserClient;
+  canBranch: boolean; branchDisabled: boolean; onOpen: (conversationId: string) => void;
   resolveConversationTitle: (id: string) => string | null; at?: number | null;
   choose(turnId: string, permissionId: string, optionId: string): void; choosing: string | null; askAgain(text: string): void; continueWork?: () => void;
 }) {
@@ -248,6 +249,7 @@ function TurnView({ turn, running, observation, projectRoot, conversationId, res
       <p className={'turn-ending ' + turn.state} role={turn.state === 'running' ? 'status' : undefined}>{running && <span className="turn-spinner" aria-hidden="true" />}{ending(turn)}{running && elapsed !== null && <span className="turn-elapsed" aria-hidden="true"> · {liveTime(elapsed)}</span>}</p>
       <span className="turn-meta">{model && <span className="turn-model" title={model}>{split(model).name}</span>}<span title={new Date(turn.sentAt).toLocaleString('en-US')}>{clock(turn.sentAt)}</span></span>
       {!running && answerText && <CopyButton text={answerText} label="Copy answer" />}
+      {!running && answerText && canBranch && conversationId && ['completed', 'failed', 'stopped'].includes(turn.state) && <CreateBranchAction client={client} projectId={projectId} conversationId={conversationId} turnId={turn.id} onOpen={onOpen} disabled={branchDisabled} />}
       {continueWork && <button className="text-button" onClick={continueWork}>Continue unfinished work</button>}
       {turn.state === 'failed' && !running && !agentTurnLimit(turn) && <button className="text-button" onClick={() => askAgain(turn.text)}>Ask again</button>}
     </div>
@@ -724,7 +726,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
       {(read?.first ?? 0) > 0 && <li className="turn-note">{read!.first} earlier {read!.first === 1 ? 'message is' : 'messages are'} kept but not shown.</li>}
       {sessionOpen && outside?.earlier && <li className="turn-note">Earlier messages of this session are not shown. {agentName} keeps them.</li>}
       {sessionOpen && !outside && <li className="turn-note">{session ? 'Reading this session…' : 'Looking for this session in the project folder…'}</li>}
-      {items.map(({ rho: turn, outside: other }) => other ? <OutsideTurn key={'o-' + other.id} turn={other} where={where} projectRoot={snapshot.project.root} onPath={onPath} /> : read && turn && <TurnView key={turn.id} turn={turn} at={replayAt} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} continueWork={replayAt === null && turn.id === last?.id && agentTurnLimit(turn) && !waiting && !busy ? () => continueWork(turn) : undefined} choose={(turnId, permissionId, optionId) => {
+      {items.map(({ rho: turn, outside: other }) => other ? <OutsideTurn key={'o-' + other.id} turn={other} where={where} projectRoot={snapshot.project.root} onPath={onPath} /> : read && turn && <TurnView key={turn.id} turn={turn} at={replayAt} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} projectId={projectId} client={client} canBranch={!sessionOpen && replayAt === null} branchDisabled={busy || !!waiting || !!turns?.some(item => item.state === 'running')} onOpen={open} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} continueWork={replayAt === null && turn.id === last?.id && agentTurnLimit(turn) && !waiting && !busy ? () => continueWork(turn) : undefined} choose={(turnId, permissionId, optionId) => {
         setChoosing(permissionId); setProblem('');
         void client.call('conversation.permission', { projectId, conversationId: openId!, turnId, permissionId, optionId }).then(reply => {
           setRead(current => current ? { ...current, conversation: reply.conversation, turns: current.turns.map(t => t.id === reply.turn.id ? reply.turn : t) } : current);

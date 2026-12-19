@@ -1,6 +1,6 @@
 # Rho Research Workbench | Rho 研究工作台
 
-**Rho 0.5.22 research-workflow edition** · Local-first workspace for connected research, analysis, collaboration and manuscript writing.
+**Rho 0.5.23 research-workflow edition** · A local workspace for connected research, analysis, collaboration and manuscript writing.
 
 [简体中文](#简体中文) · [English](#english)
 
@@ -8,90 +8,99 @@
 
 ### 项目简介
 
-Rho Research Workbench 是基于 Rho 0.5.22 构建的研究工作台版本。它把研究目标、进度、资料、分析过程、结果、讨论和待解决问题连接到同一个项目工作区，让研究者与 AI Agent 能够围绕共享文件和明确的上下文持续协作。
+Rho Research Workbench 是基于 Rho 0.5.23 源码构建的研究工作树。它将研究问题、任务拆分、对话分支、项目文件、Notebook 分析、结果审阅和稿件修订放进同一个本地工作区。研究者与 AI Agent 可以共享项目上下文和文件，同时沿不同分支推进相互独立的工作。
 
-研究流程直接进入 Rho 的对话、文件、Notes、Notebook 和工作区状态。它面向从构思与任务拆分，到分析、结果审阅、引用整理和终稿定位的连续工作。Rho 提供过程和文件的组织与衔接；研究设计、统计判断和科学结论仍需研究者核实。
+工作台保留 Rho 的本地优先结构：项目文件由用户目录管理，对话和工作区状态由 Rho 保存，分析和稿件产物留在项目目录。它负责组织过程、文件和交接记录；研究设计、统计解释、引文准确性和科学结论由研究者核实。
 
-本仓库发布的是包含本项目功能的源码。仅安装 npm 上游包 `@rho-workspace/rho` 不会得到本仓库的定制版本，请按下方源码方式构建和运行。
+本仓库提供集成定制功能的源码。只安装 npm 上游包 <code>@rho-workspace/rho</code> 不会包含此工作台的全部修改。
 
-### 研究工作流
+### 研究工作树
 
-1. 在项目 Notes 中记录研究问题、目标、决策和下一步。
-2. 从已完成的对话消息创建研究分支，把相互独立的问题交给不同分支处理；每个分支也可以继续创建子分支。
-3. 在共享项目中使用脚本、表格、图形、文档和 Notebook 完成工作，并将分析产物保存在项目文件夹中。
-4. 子分支提交结果摘要和文件引用，主分支审阅后决定是否纳入后续上下文。
-5. 在 Notes 或 Markdown 中检索 Zotero 文献并插入引用，再从 Files 的 Manuscript 分类打开当前终稿。
+1. 在项目 Notes 记录研究问题、目标、决策和下一步。
+2. 从已完成、失败或已停止的对话消息创建子对话，并继续递归创建子分支，分别处理独立问题。
+3. 在共享工作区运行脚本和 Notebook，查看表格、图形、文档及项目文件。
+4. 子分支提交摘要和文件引用；父分支审阅交接后再决定是否继续使用其结果。
+5. 在 Notes 或 Markdown 文档中搜索 Zotero 文献并插入引用；在 Files 的 Manuscript 分类选择并打开当前稿件。
+6. 在原有文件预览窗口中查看或编辑 DOCX，显示修订痕迹、处理修订并保存版本。
 
 ### 主要功能
 
-- **共享研究工作区**：项目对话、文件、代码、表格、图形、Notes 和 Notebook 在同一个本地 Web 界面中协同使用。
-- **递归对话分支**：从已完成、失败或已停止的消息创建独立对话和 Agent 会话；分支最多 32 层，每个分支最多保留 16 个上下文快照。子分支可同步较新的父级上下文，并把结果交回父级审阅。父级最多保留 64 个结果交接。
-- **结果交接与追踪**：交接记录结果摘要以及项目内文件的相对路径、SHA-256 和大小，不复制文件。每次交接最多引用 8 个普通文件，单个文件不超过 8 MiB；文件变化或缺失会使交接标记为过期。
-- **Zotero 文献引用**：Notes 和 Markdown 编辑器可通过本机 Zotero MCP 搜索记录、选择已安装的 CSL 样式，并插入文内引用或参考文献表。默认 MCP 地址为 `http://127.0.0.1:23120/mcp`。
-- **Manuscript 终稿入口**：在 Files 的 Manuscript 分类中，为每个项目选择项目目录或附加来源目录中的终稿。打开终稿时会跟随磁盘更新，并通过文档缓冲区保护未保存编辑与处理冲突。
-- **中英文界面**：可在 **Settings & tools > Language / 语言** 切换英文和简体中文；界面翻译范围以当前版本实际提供的标签为准。
+- **递归对话分支**：分支最多 32 层；每个分支最多保留 16 个上下文快照；一个父分支最多保留 64 条结果交接。子分支可同步较新的父级上下文，并在独立对话中继续工作。
+- **结果交接与文件追踪**：交接保存摘要、项目相对路径、SHA-256 和文件大小，不复制文件。每次交接最多引用 8 个普通文件，每个文件最多 8 MiB。源文件变化或缺失时，交接会显示为过期。
+- **共享项目工作区**：分支共享项目文件、权限和正在运行的 Notebook；各自保留对话历史和 Agent 会话。分支创建 <code>research/branches/&lt;conversation-id&gt;/</code> 输出目录，不创建额外项目副本。
+- **Notes 与 Zotero 引用**：通过本机 Zotero MCP 搜索记录、选择已安装 CSL 样式，并在 Notes 或 Markdown 编辑器插入文内引用和参考文献表。默认服务地址为 <code>http://127.0.0.1:23120/mcp</code>。
+- **Manuscript 入口与同步**：在 Files 的 Manuscript 分类按项目选择终稿，可从项目目录或附加来源目录选择。所选路径按项目保存，显示磁盘状态，并通过 Documents 缓冲区处理外部更新和未保存编辑冲突。
+- **DOCX 预览、编辑与修订**：<code>.docx</code> 在 Rho 原有文件预览窗口中由 SuperDoc 打开。可编辑和搜索文档、显示修订痕迹、接受或拒绝单条修订、使用批注，并保存回原路径。保存会核对磁盘版本摘要，发现并发变化时保留编辑并提示冲突。历史记录最多保留 32 个版本，可将历史版本载入为草稿。
+- **图片、PDF 与 Activity 预览**：Activity 可捕获 CSV、TSV 和受支持的媒体文件。媒体预览支持 PDF、PNG、JPEG、GIF、SVG、WebP、BMP、AVIF、APNG、TIFF 和图标格式；EPS 使用内置 WebAssembly Ghostscript 渲染。<code>.tif</code> 和 <code>.tiff</code> 可预览多页影像并逐页切换；每页限制为 40 megapixel。
+- **中英文界面**：通过 **Settings & tools &gt; Language / 语言** 切换英文和简体中文。语言设置不改动文档正文或文献标题。
 
-### 引用、同步与文件留存
+### 引用、版本与文件留存
 
-Zotero 插入的引用和参考文献表是普通文本，不是 Word 中可更新的 Zotero 域；以后更换 CSL 样式或修改文献记录，不会自动重排已插入内容。提交前请检查文献元数据与排版。引用功能读取并格式化 Zotero 数据，不会修改 Zotero 文库。
+Zotero 插入的引文和参考文献表是格式化后的普通文本，不是可由 Zotero 自动更新的 Word 域。更换 CSL 样式或修改 Zotero 记录，不会自动重排先前插入的文字。插入参考文献表时，格式化的是当前选中的记录。投稿前请核对元数据和排版。
 
-分支各自保存对话历史和 Agent 会话，但共享项目文件、权限和正在运行的 Notebook。创建分支会建立 `research/branches/<conversation-id>/` 输出目录，不会复制一份独立项目或 Notebook。交接中的文件引用指向共享目录中的原文件。
+创建分支、选择 Manuscript 终稿和提交结果交接都不会自动删除或归档旧文件。新写入相同路径的内容可能覆盖原文件；重要产物应使用日期或版本号命名，并通过 Git 或备份留存。DOCX 历史由 Rho 保存为最多 32 个可恢复的草稿版本。
 
-创建新分支、选择 Manuscript 终稿或提交结果交接时，Rho 不会自动删除、移动或归档旧结果。旧文件通常仍在原路径；如果后续操作写入相同路径，原内容可能被覆盖。建议使用带日期或版本号的文件名，并通过 Git 或其他备份方式保留重要版本。对于 Manuscript 文档，干净缓冲区会跟随磁盘变化；可分离的编辑可合并；重叠的未保存编辑会保留并提示冲突。
+### 支持范围与限制
 
-### 依赖与边界
+- DOCX 编辑支持 <code>.docx</code> 文件，文件大小上限为 64 MiB；解压后内容上限为 256 MiB，XML 部件上限为 32 MiB，包内项目数上限为 4,096。其他 Word、Excel、PowerPoint 格式使用其现有预览或本机应用流程，不由 SuperDoc 编辑器处理。
+- TIFF 每页最多 40 megapixel。预览解码在浏览器端完成；大型文件和特殊编码的文件可能受浏览器内存与格式支持影响。
+- Zotero 功能需要本机 Zotero 和 Zotero MCP 服务运行。可用 <code>RHO_ZOTERO_MCP_URL</code> 指定其他本机 loopback MCP 地址。
+- R Notebook 和 R 分析需要已安装的 R 与 <code>jsonlite</code>。其他 Agent 后端由对应的本机客户端提供。
+- 分支共享项目文件和活动 Notebook，不提供独立的运行环境隔离。结果交接表示人工审阅和文件引用状态，不代表统计或科学验证。
 
-- **Node.js**：Rho 的运行时范围为 `>=22.22.0 <27`。当前固定的 `Rho-plugins` 源码包声明范围较窄（`>=22.22.0 <23`）；源码安装建议使用 Node 22.22.x，以避免 npm 引擎版本提示。
-- **R**：仅在运行 R Notebook 或 R 分析时需要；对应 R 环境需安装 `jsonlite`。没有 R 时仍可使用文件、文档以及其他已配置的工具。
-- **Zotero**：引用功能需要本机 Zotero 与 Zotero MCP 服务正在运行；如需更换地址，可设置 `RHO_ZOTERO_MCP_URL`，并保持为本机 loopback HTTP MCP 地址。
-- **Codex ACP**：可选 Agent 后端；启动服务时可通过 `--agent-backend codex-acp` 选择。Agent 客户端本身需已安装并完成配置。
-- **Rho Core**：源码 checkout 不包含预编译 Core。普通工作区和原生 Agent 工具可在没有 Core 的情况下启动；托管执行与 Host 活动记录需要单独提供匹配的 Core 二进制。
+### 源码构建与运行
 
-对话分支共享活动 Notebook 和项目文件，不提供运行环境隔离。交接审阅记录的是人的审阅决定，不代表科学有效性验证。引用插入是静态文本。Rho 不会替研究者证明分析可复现或结论正确。
+需要 Git、Node.js。建议使用 Node 22.22.x，以符合所选 <code>Rho-plugins</code> 源码包的 Node 范围。<code>Rho</code> 与 <code>Rho-plugins</code> 必须放在同级目录。工作台使用 <code>components.json</code> 固定的 Plugins 提交 <code>2baa7e032c74bafafe1e3e499bd1520e558f5507</code>，并附带经过哈希校验的媒体、Activity、Files 和 Markdown 源码补丁。补丁只应用于对应的 Plugins 提交。
 
-### 从源码构建和运行
+在 PowerShell 中执行：
 
-源码中的 `Rho` 与 `Rho-plugins` 使用同级目录布局；Rho 通过本地文件依赖使用 Plugins 仓库。当前 `components.json` 固定的 Plugins 提交为 `b3bb23ef3c3a9bacd6b057fed268474448c8974c`。 为使全新 checkout 也包含本版本的 Zotero 引用功能，本仓库附带对 Plugins 原生 Markdown owner 的源码补丁；`node scripts/setup/apply-plugins-patch.mjs` 会校验上游基线、补丁 SHA-256、工作区状态和目标文件树，然后直接更新同级 `Rho-plugins` checkout，不增加运行时适配层。
-
-```powershell
+~~~powershell
 mkdir rho-workbench-source
 cd rho-workbench-source
 git clone https://github.com/lineex/Rho-research-workbench.git Rho-research-workbench
 git clone https://github.com/YuLab-SMU/Rho-plugins.git Rho-plugins
-git -C Rho-plugins checkout b3bb23ef3c3a9bacd6b057fed268474448c8974c
+git -C Rho-plugins checkout 2baa7e032c74bafafe1e3e499bd1520e558f5507
 
-cd Rho-plugins
-npm ci
-cd ..\Rho-research-workbench
+cd Rho-research-workbench
 node scripts/setup/apply-plugins-patch.mjs
+cd ..\Rho-plugins
 npm ci
 npm run build
-```
+cd ..\Rho-research-workbench
+npm ci
+npm run build
+~~~
 
-构建后，可启动源码 Web 界面并指定项目与服务状态目录：
+补丁脚本会检查 <code>components.json</code>、上游提交、补丁 SHA-256 和目标文件哈希；已应用且匹配时可重复运行。若插件 checkout 中的目标文件有其他改动，脚本会停止并保留现状供检查。
 
-```powershell
+构建后启动开发服务并指定项目根目录和状态目录：
+
+~~~powershell
 npm run dev -- --root "D:\Rho\projects" --state-dir "D:\Rho\state" --open
-```
+~~~
 
-也可直接通过构建后的 CLI 打开项目；按需替换路径和 Agent/Rscript 选项：
+也可使用构建后的 CLI 打开项目：
 
-```powershell
+~~~powershell
 node dist/cli.js open "D:\Rho\projects\my-study" --state-dir "D:\Rho\state" --root "D:\Rho\projects" --agent-backend codex-acp --rscript "C:\Program Files\R\R-4.6.0\bin\Rscript.exe"
-```
+~~~
 
-Windows 上也可用 PowerShell 命令 `Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) install.packages('jsonlite', repos = 'https://cloud.r-project.org')"` 安装 R 端可选依赖。源码 checkout 不等于带 Core 的发布安装包；托管执行的 Core 配置见 [Headless backend](docs/HEADLESS.md)。
+<code>--agent-backend</code>、<code>--rscript</code> 和 Zotero MCP 地址按实际环境配置。R 是可选依赖；Windows 可在所选 R 环境中安装 <code>jsonlite</code>：
 
-### 文档与开发检查
+~~~powershell
+Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) install.packages('jsonlite', repos = 'https://cloud.r-project.org')"
+~~~
+
+### 文档与开发
 
 - [架构说明](docs/ARCHITECTURE.md)
-- [递归对话分支](docs/CONVERSATION-BRANCHES.md)
-- [Notes、Zotero 与 Manuscript](docs/WRITING.md)
+- [递归对话分支与交接](docs/CONVERSATION-BRANCHES.md)
+- [Notes、Zotero、Manuscript 与 DOCX](docs/WRITING.md)
 - [运行与命令参考](docs/HEADLESS.md)
 - [当前状态与已知边界](docs/STATUS.md)
 - [完整文档目录](docs/README.md)
 
-常用源码命令：`npm run build`、`npm run docs:check`、`npm run test:conversation-branches`。这些命令分别用于构建、检查文档站覆盖情况和运行对话分支测试；具体覆盖范围以各命令为准。
+常用检查命令：<code>npm run build</code>、<code>npm run docs:check</code>。对话分支功能测试命令为 <code>npm run test:conversation-branches</code>。
 
 ### 许可证
 
@@ -101,91 +110,100 @@ Windows 上也可用 PowerShell 命令 `Rscript -e "if (!requireNamespace('jsonl
 
 ### About
 
-Rho Research Workbench is a research-workflow edition based on Rho 0.5.22. It connects research goals, progress, resources, analysis, results, discussion and open questions within one project workspace, so researchers and AI agents can continue work around shared files and explicit context.
+Rho Research Workbench is a research work tree built from Rho 0.5.23 source. It brings research questions, task decomposition, conversation branches, project files, Notebook analysis, result review and manuscript revision into one local workspace. Researchers and AI agents share project context and files while pursuing independent lines of work in separate branches.
 
-Research workflows are integrated with Rho conversations, Files, Notes, Notebooks and workspace state. The workbench supports a continuous process from ideation and task decomposition through analysis, result review, citation management and locating the current manuscript. Rho organizes and connects work and artifacts; researchers remain responsible for validating study design, statistical decisions and scientific conclusions.
+The workbench keeps Rho's local-first model: users manage project files in their folders, Rho stores conversations and workspace state, and analysis and manuscript artifacts stay with the project. It organizes work, files and handoffs. Researchers validate study design, statistical interpretation, citations and scientific conclusions.
 
-This repository contains the source for this customized edition. Installing the upstream npm package `@rho-workspace/rho` alone does not install the features in this repository. Build and run this source checkout as described below.
+This repository contains the source for the integrated workbench. Installing the upstream npm package <code>@rho-workspace/rho</code> alone does not include all changes described here.
 
-### Research workflow
+### Research work tree
 
 1. Record research questions, goals, decisions and next steps in project Notes.
-2. Create branches from settled conversation messages to separate lines of work; each branch can create child branches of its own.
-3. Work with scripts, tables, figures, documents and Notebooks in the shared project, saving analysis artifacts in the project folder.
-4. A child branch submits a result summary and file references. The parent reviews the handoff and decides whether to include it in future context.
-5. Search Zotero and insert citations in Notes or Markdown, then open the current final draft from the Manuscript category in Files.
+2. Create child conversations from completed, failed or stopped messages, then create further descendants to work on separate questions.
+3. Run scripts and Notebooks in the shared workspace, and inspect tables, figures, documents and project files.
+4. A child submits a summary and file references. The parent reviews the handoff before using the result in further work.
+5. Search Zotero and insert citations in Notes or Markdown, then select and open the current manuscript from the Manuscript category in Files.
+6. Open DOCX files in Rho's existing file preview window to edit the document, review tracked changes and save versions.
 
 ### Features
 
-- **Shared research workspace**: project conversations, files, code, tables, figures, Notes and Notebooks work together in one local web interface.
-- **Recursive conversation branches**: create a separate conversation and Agent session from a completed, failed or stopped message. Branches support up to 32 levels and 16 context snapshots per branch. A child can sync newer parent context and hand results back for review. A parent can retain up to 64 handoffs.
-- **Traceable result handoffs**: a handoff records a summary and project-relative file paths, SHA-256 hashes and sizes; it does not copy files. Each handoff can reference up to eight regular files, each no larger than 8 MiB. Changed or missing files make a handoff stale.
-- **Zotero citations**: Notes and Markdown editors can search records through the local Zotero MCP service, select an installed CSL style, and insert in-text citations or a bibliography. The default MCP endpoint is `http://127.0.0.1:23120/mcp`.
-- **Manuscript entry point**: select a final manuscript from the project or an attached source folder for each project in the Manuscript category in Files. When open, the manuscript follows disk updates through the document buffer, which protects unsaved edits and reports conflicts.
-- **Chinese and English interface**: switch between English and Simplified Chinese under **Settings & tools > Language / 语言**. Translation coverage follows the labels available in this version.
+- **Recursive conversation branches**: up to 32 levels, 16 context snapshots per branch and 64 retained handoffs per parent. A child can synchronize newer parent context and continue in its own conversation.
+- **Traceable result handoffs**: summaries include project-relative file paths, SHA-256 hashes and sizes; files are referenced in place rather than copied. Each handoff supports up to eight regular files, each up to 8 MiB. Missing or changed source files make a handoff stale.
+- **Shared project workspace**: branches keep separate conversation histories and Agent sessions while sharing project files, permissions and live Notebook sessions. Each branch gets an output directory at <code>research/branches/&lt;conversation-id&gt;/</code> without a duplicate project.
+- **Notes and Zotero citations**: search records through the local Zotero MCP service, choose an installed CSL style, and insert in-text citations or a bibliography in Notes or Markdown. The default endpoint is <code>http://127.0.0.1:23120/mcp</code>.
+- **Manuscript selection and synchronization**: select a final draft for each project from the project folder or an attached source folder. The selection persists per project, displays disk status and uses the Documents buffer to manage external updates and unsaved edit conflicts.
+- **DOCX preview, editing and review**: <code>.docx</code> files open through SuperDoc inside Rho's existing file preview window. Edit and search the document, show tracked changes, accept or reject individual changes, use comments and save to the original path. Saves compare the on-disk digest and preserve the draft when a concurrent change is detected. Up to 32 historical versions are retained and can be loaded as drafts.
+- **Image, PDF and Activity previews**: Activity captures CSV, TSV and supported media files. Media preview supports PDF, PNG, JPEG, GIF, SVG, WebP, BMP, AVIF, APNG, TIFF and icon formats. EPS files render with the bundled WebAssembly Ghostscript package. Multi-page <code>.tif</code> and <code>.tiff</code> files support page navigation; each page is limited to 40 megapixels.
+- **Chinese and English interface**: switch between English and Simplified Chinese under **Settings & tools &gt; Language / 语言**. The language setting leaves document text and bibliographic titles intact.
 
-### Citations, synchronization and file retention
+### Citations, versions and file retention
 
-Zotero citations and bibliographies are inserted as plain text, not as live Zotero fields in Word. Changing the CSL style or editing a Zotero record does not automatically regenerate earlier insertions. Review bibliographic metadata and formatting before submission. Citation operations read and format Zotero data without modifying the Zotero library.
+Zotero citations and bibliographies are formatted plain text rather than live Zotero fields. Changing a CSL style or editing a Zotero record does not regenerate earlier insertions. Bibliography insertion formats the currently selected records. Review metadata and formatting before submission.
 
-Branches have separate conversation histories and Agent sessions, but share project files, permissions and live Notebook sessions. Creating a branch adds an output directory at `research/branches/<conversation-id>/`; it does not create a separate project or Notebook. Handoff file references point to the original files in the shared project.
+Creating a branch, selecting a Manuscript draft or submitting a handoff does not automatically delete or archive old files. A later write to the same path may replace the file. Use dated or versioned filenames and Git or another backup method for important work. Rho retains up to 32 DOCX versions that can be loaded as drafts.
 
-Creating a branch, selecting a Manuscript final draft or submitting a result handoff does not automatically delete, move or archive older results. Existing files generally remain at their current paths; a later write to the same path may replace existing content. Use dated or versioned filenames and Git or another backup method to preserve important revisions. For Manuscript documents, clean buffers follow disk changes, disjoint edits can merge, and overlapping unsaved edits are retained with a conflict notice.
+### Supported scope and limits
 
-### Requirements and boundaries
-
-- **Node.js**: Rho runtime range is `>=22.22.0 <27`. The pinned `Rho-plugins` source package currently declares a narrower range (`>=22.22.0 <23`); Node 22.22.x is recommended for source installation to avoid npm engine warnings.
-- **R**: required only for R Notebook cells or R analyses; install `jsonlite` in the selected R environment. Files, documents and other configured tools remain available without R.
-- **Zotero**: citation features require Zotero and the local Zotero MCP service to be running. To change the endpoint, set `RHO_ZOTERO_MCP_URL` to a loopback HTTP MCP URL.
-- **Codex ACP**: optional Agent backend, selected at service startup with `--agent-backend codex-acp`. The Agent client must already be installed and configured.
-- **Rho Core**: source checkouts do not include a prebuilt Core binary. The workspace and native Agent tools can start without Core; managed execution and Host activity records require a separately supplied matching Core binary.
-
-Branches share the active Notebook and project files, so they do not isolate runtime state. Handoff review records a human review decision; it does not validate scientific findings. Inserted citations are static text. Rho does not prove that an analysis is reproducible or that its conclusions are correct.
+- DOCX editing supports <code>.docx</code> files up to 64 MiB. Expanded content is limited to 256 MiB, XML parts to 32 MiB, and packages to 4,096 entries. Other Word, Excel and PowerPoint formats use their existing preview or native application flow; they are not edited by the SuperDoc editor.
+- TIFF pages are limited to 40 megapixels. Preview decoding runs in the browser; large files and uncommon encodings can be affected by browser memory and format support.
+- Zotero features require a local Zotero installation and a running Zotero MCP service. Set <code>RHO_ZOTERO_MCP_URL</code> to use another local loopback MCP endpoint.
+- R Notebooks and R analyses require R and <code>jsonlite</code>. Other Agent backends are provided by their corresponding local clients.
+- Branches share project files and live Notebook sessions; they do not have isolated execution environments. Handoffs record human review and file state and do not establish statistical or scientific validity.
 
 ### Build and run from source
 
-The Rho and Rho-plugins checkouts use a sibling-directory layout. Rho uses local file dependencies from the Plugins repository. The Plugins commit pinned by the current `components.json` is `b3bb23ef3c3a9bacd6b057fed268474448c8974c`. To reproduce this version's Zotero citation feature from a fresh checkout, this repository includes a source patch for the native Markdown owner in Plugins. `node scripts/setup/apply-plugins-patch.mjs` verifies the upstream base, patch SHA-256, worktree state and resulting tree, then updates the sibling `Rho-plugins` checkout directly; it adds no runtime adapter.
+Requirements: Git and Node.js. Node 22.22.x is recommended to match the selected <code>Rho-plugins</code> source package. <code>Rho</code> and <code>Rho-plugins</code> must be sibling directories. This workbench pins Plugins at <code>2baa7e032c74bafafe1e3e499bd1520e558f5507</code> in <code>components.json</code> and includes a hash-verified source patch for media, Activity, Files and Markdown. The patch applies only to that Plugins revision.
 
-```powershell
+From PowerShell:
+
+~~~powershell
 mkdir rho-workbench-source
 cd rho-workbench-source
 git clone https://github.com/lineex/Rho-research-workbench.git Rho-research-workbench
 git clone https://github.com/YuLab-SMU/Rho-plugins.git Rho-plugins
-git -C Rho-plugins checkout b3bb23ef3c3a9bacd6b057fed268474448c8974c
+git -C Rho-plugins checkout 2baa7e032c74bafafe1e3e499bd1520e558f5507
 
-cd Rho-plugins
-npm ci
-cd ..\Rho-research-workbench
+cd Rho-research-workbench
 node scripts/setup/apply-plugins-patch.mjs
+cd ..\Rho-plugins
 npm ci
 npm run build
-```
+cd ..\Rho-research-workbench
+npm ci
+npm run build
+~~~
 
-After building, start the source web interface and select the project and service-state folders:
+The patch script checks <code>components.json</code>, the upstream commit, the patch SHA-256 and target file hashes. It can be rerun after a successful application. If a targeted plugin file has other changes, the script stops and leaves the checkout intact for review.
 
-```powershell
+Start the development service with a project root and state directory:
+
+~~~powershell
 npm run dev -- --root "D:\Rho\projects" --state-dir "D:\Rho\state" --open
-```
+~~~
 
-You can also open a project directly with the built CLI; replace the paths and Agent/Rscript options as needed:
+Or open a project with the built CLI:
 
-```powershell
+~~~powershell
 node dist/cli.js open "D:\Rho\projects\my-study" --state-dir "D:\Rho\state" --root "D:\Rho\projects" --agent-backend codex-acp --rscript "C:\Program Files\R\R-4.6.0\bin\Rscript.exe"
-```
+~~~
 
-On Windows, install the optional R dependency with `Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) install.packages('jsonlite', repos = 'https://cloud.r-project.org')"`. A source checkout is not a release installation with Core bundled. See [Headless backend](docs/HEADLESS.md) for managed execution setup.
+Configure <code>--agent-backend</code>, <code>--rscript</code> and the Zotero MCP endpoint for the local environment. R is optional. On Windows, install <code>jsonlite</code> in the selected R environment with:
 
-### Documentation and development checks
+~~~powershell
+Rscript -e "if (!requireNamespace('jsonlite', quietly = TRUE)) install.packages('jsonlite', repos = 'https://cloud.r-project.org')"
+~~~
+
+### Documentation and development
 
 - [Architecture](docs/ARCHITECTURE.md)
-- [Recursive conversation branches](docs/CONVERSATION-BRANCHES.md)
-- [Notes, Zotero and Manuscript](docs/WRITING.md)
-- [Runtime and CLI reference](docs/HEADLESS.md)
-- [Current status and known boundaries](docs/STATUS.md)
-- [Documentation index](docs/README.md)
+- [Recursive conversation branches and handoffs](docs/CONVERSATION-BRANCHES.md)
+- [Notes, Zotero, Manuscript and DOCX](docs/WRITING.md)
+- [Runtime and command reference](docs/HEADLESS.md)
+- [Current status and known limits](docs/STATUS.md)
+- [Full documentation index](docs/README.md)
 
-Common source commands: `npm run build`, `npm run docs:check` and `npm run test:conversation-branches`. They build the application, check documentation-site coverage and run the conversation-branch tests, respectively; consult each command for its precise scope.
+Common checks: <code>npm run build</code> and <code>npm run docs:check</code>. The conversation-branch test command is <code>npm run test:conversation-branches</code>.
 
 ### License
 
-This project is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).
+This project is licensed under [GNU Affero General Public License v3.0 only](LICENSE) (AGPL-3.0-only).

@@ -1,45 +1,44 @@
 #!/usr/bin/env node
-// Apply the repository's reviewed Zotero integration patch to the pinned native
-// Rho-plugins Markdown owner. This changes source files; it adds no runtime adapter.
+// Apply reviewed workbench-owned changes to the exact Rho-plugins component
+// selected by components.json. Only the listed plugin files are inspected or changed.
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const manifestPath = path.join(repo, 'patches', 'rho-plugins-zotero.json');
+const manifestPath = path.join(repo, 'patches', 'rho-plugins-workbench.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+const selected = JSON.parse(fs.readFileSync(path.join(repo, 'components.json'), 'utf8')).plugins.commit;
 const plugin = path.resolve(repo, '..', 'Rho-plugins');
-if (!fs.existsSync(path.join(plugin, '.git'))) {
-  throw new Error('Expected the sibling Rho-plugins checkout at ' + plugin);
-}
-const git = (args) => execFileSync('git', ['-C', plugin, ...args], { encoding: 'utf8' }).trim();
-const head = git(['rev-parse', 'HEAD']);
-const base = manifest.upstream.commit;
+if (!fs.existsSync(path.join(plugin, '.git'))) throw new Error('Expected the sibling Rho-plugins checkout at ' + plugin);
+if (selected !== manifest.upstream.commit) throw new Error('The patch base differs from components.json; review and regenerate the selected component patch.');
+const git = args => execFileSync('git', ['-C', plugin, ...args], { encoding: 'utf8' }).trim();
+const sha = bytes => createHash('sha256').update(bytes.toString('utf8').replaceAll('\r\n', '\n')).digest('hex');
 const patchPath = path.resolve(repo, 'patches', manifest.patch);
-const patchRelative = path.relative(repo, patchPath);
-if (patchRelative.startsWith('..') || path.isAbsolute(patchRelative)) {
-  throw new Error('Patch path escapes the repository.');
-}
+if (!patchPath.startsWith(path.join(repo, 'patches') + path.sep)) throw new Error('Patch path leaves the reviewed patch directory.');
 const patch = fs.readFileSync(patchPath);
-const digest = createHash('sha256').update(patch).digest('hex');
-if (digest !== manifest.sha256) throw new Error('Patch SHA-256 does not match its manifest.');
-const status = git(['status', '--porcelain', '--untracked-files=all']);
-const indexTree = git(['write-tree']);
-const unstaged = spawnSync('git', ['-C', plugin, 'diff', '--quiet'], { stdio: 'ignore' });
-if (indexTree === manifest.resultTree && unstaged.status === 0) {
-  console.log('Zotero integration patch is already applied and verified.');
+if (createHash('sha256').update(patch).digest('hex') !== manifest.sha256) throw new Error('Plugin patch SHA-256 does not match its manifest.');
+if (!Array.isArray(manifest.files) || !manifest.files.length) throw new Error('Plugin patch has no reviewed file manifest.');
+const hashes = () => manifest.files.map(entry => {
+  const file = path.resolve(plugin, entry.path);
+  if (!file.startsWith(plugin + path.sep)) throw new Error('Patch path leaves the Rho-plugins checkout.');
+  return fs.existsSync(file) ? sha(fs.readFileSync(file)) : null;
+});
+const current = hashes();
+if (manifest.files.every((entry, i) => entry.afterSha256 === current[i])) {
+  console.log('Rho Research Workbench plugin patch is already applied and verified.');
   process.exit(0);
 }
-if (head !== base) {
-  throw new Error('Rho-plugins HEAD must be pinned to ' + base + ' or the recorded integrated commit; found ' + head);
+if (git(['rev-parse', 'HEAD']) !== manifest.upstream.commit) {
+  throw new Error('Rho-plugins HEAD must match components.json at ' + manifest.upstream.commit + '.');
 }
-if (status) throw new Error('Rho-plugins has local changes. Commit or restore them before applying this patch.');
-const baseTree = git(['rev-parse', 'HEAD^{tree}']);
-if (indexTree !== baseTree) throw new Error('Rho-plugins index does not match the pinned base commit.');
-execFileSync('git', ['-C', plugin, 'apply', '--unidiff-zero', '--check', '--index', patchPath], { stdio: 'inherit' });
-execFileSync('git', ['-C', plugin, 'apply', '--unidiff-zero', '--index', patchPath], { stdio: 'inherit' });
-const result = git(['write-tree']);
-if (result !== manifest.resultTree) throw new Error('Patched tree mismatch: expected ' + manifest.resultTree + ', got ' + result);
-console.log('Applied and verified the native Markdown Zotero patch (' + digest + ').');
+if (!manifest.files.every((entry, i) => entry.beforeSha256 === current[i])) {
+  throw new Error('A targeted Rho-plugins file differs from the reviewed base; preserve and review it before applying this patch.');
+}
+execFileSync('git', ['-C', plugin, 'apply', '--check', '--index', '--unidiff-zero', patchPath], { stdio: 'inherit' });
+execFileSync('git', ['-C', plugin, 'apply', '--index', '--unidiff-zero', patchPath], { stdio: 'inherit' });
+const after = hashes();
+if (!manifest.files.every((entry, i) => entry.afterSha256 === after[i])) throw new Error('Patched plugin files do not match their recorded hashes.');
+console.log('Applied and verified the Rho Research Workbench plugin patch (' + manifest.sha256 + ').');

@@ -12,6 +12,7 @@ import { useProcess, type Process } from './process-context.js';
 import { ReviewDialog } from './review-dialog.js';
 import { Snapshot } from './snapshot.js';
 import { tablePath } from './sources.js';
+import { isTiffMimeType, mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
 import { clock } from './timeline-kinds.js';
 import './review.css';
 import './studio-answer.css';
@@ -20,8 +21,6 @@ const PdfPage = lazy(() => import('./entries/pdf-page.js'));
 const Media = lazy(() => import('@rho-workspace/plugin-media/ui').then(m => ({ default: m.MediaView })));
 type Files = Process['answerFiles'];
 type Resource = StudioVersion['resource'];
-const imageTypes = new Map([['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
-  ['svg', 'image/svg+xml'], ['gif', 'image/gif'], ['webp', 'image/webp']]);
 
 // Download only on an explicit click. Protect tab memory with the service's
 // configured file limit. The reader rejects oversize or incomplete results.
@@ -128,7 +127,7 @@ function Attachment({ files, path, version, label, image }: {
 }) {
   const [open, setOpen] = useState(false);
   const title = path.split('/').at(-1)!, ext = title.split('.').at(-1)!.toLowerCase();
-  const type = ext === 'pdf' ? 'application/pdf' : imageTypes.get(ext);
+  const type = mediaMimeTypeForPath(path);
   // The Files owner accepts up to 8 MiB per ordinary snapshot. Let the
   // person locate a larger local delivery without attempting that capture.
   if (!version && (files.current.get(path)?.bytes ?? 0) > imageLimits.bytes) {
@@ -140,7 +139,7 @@ function Attachment({ files, path, version, label, image }: {
     return <Download files={files} path={path} resource={version?.resource} label={label} />;
   const show = () => setOpen(true), close = () => setOpen(false);
   return <>
-    {type && image && version && ext !== 'pdf' ? <Illustration files={files} version={version} type={type} alt={label} show={show}/> :
+    {type?.startsWith('image/') && !isTiffMimeType(type) && image && version ? <Illustration files={files} version={version} type={type} alt={label} show={show}/> :
       <button type="button" className="answer-file" title={path} onClick={show}>
         <Icon name={tablePath(path) ? 'table' : 'document'} size={15}/>{label}
         {!version && <small>Current file</small>}

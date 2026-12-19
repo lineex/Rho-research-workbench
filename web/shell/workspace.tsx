@@ -985,7 +985,7 @@ export function Workspace({ composition: recorded, snapshot, client, onAbout, co
   useStudioMotion(stage, order, visible, narrow, !!drag?.dragging || !!flow);
   const body = (id: string): ReactNode => {
     const view = byId.get(id)!, isVisible = visible.includes(id);
-    if (view.component === runtimeExtensionComponent) return <RuntimeExtensionView client={client} projectId={snapshot.project.id} view={view} />;
+    if (view.component === runtimeExtensionComponent) return <RuntimeExtensionView client={client} projectId={snapshot.project.id} view={view} onRefreshReference={allowed('composition.apply') ? digest => saveProps(id, { ...view.props, expectedDigest: digest }) : undefined} />;
     if (view.component === 'rho.action') return <ActionForm view={view} snapshot={snapshot} client={client} live={live} />;
     // A conversation's Studio shows that conversation's commands; a workspace shows the project's.
     if (view.component === 'rho.console') {

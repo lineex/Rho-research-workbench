@@ -20,6 +20,7 @@ import { Requests, publicOperation, requestLimits, type Operation } from './requ
 import { Workspace, workspaceLimits } from './workspace.js';
 import { listRestoreJournals, type RestoreJournalRecord } from './restore-guard.js';
 import { ProjectWriteBarrier } from './project-write-barrier.js';
+import { DocxState, docxLimits } from './docx-state.js';
 import { handleProjectDoctor, handleProjectEntries, handleProjectOpenFile } from './routes/project-inspection.js';
 import { readManuscript } from './manuscript.js';
 import { zoteroSearch, zoteroStyles, zoteroCitation } from './zotero.js';
@@ -232,6 +233,7 @@ export class RhoService {
   // What the start did about the project Rho ships, if anything.
   example: ExampleSeed | null = null;
   private barrier = new ProjectWriteBarrier();
+  private docxState = new DocxState();
   private tornRestores = new Map<string, RestoreJournalRecord>();
   private subscribers = new Set<{ projectId: string; principal: string; tokenHash: string; response: http.ServerResponse }>();
   browser: BrowserAccess;
@@ -788,6 +790,56 @@ export class RhoService {
       requireThat(!this.closing, 'unavailable', 'The service is closing; preserve original identities and reconnect to observe.');
       const url = new URL(req.url ?? '/', this.url);
       requireThat(req.headers.host === new URL(this.url).host && (!req.headers.origin || req.headers.origin === this.url), 'origin', 'Host or Origin is not authorized for this local service.');
+      if (url.pathname.startsWith('/api/rho/docx/')) {
+        requireThat(!url.search || url.pathname === '/api/rho/docx/save', 'invalid', 'DOCX requests do not accept extra query parameters.');
+        const action = url.pathname.slice('/api/rho/docx/'.length);
+        const readActions = new Set(['status', 'read']), historyActions = new Set(['history', 'history/read']);
+        requireThat(readActions.has(action) || historyActions.has(action) || action === 'save', 'not_found', 'Unknown DOCX file operation.');
+        const method = action === 'save' ? 'document.save' : historyActions.has(action) ? 'document.history' : 'document.read';
+        const principal = this.authenticate(req, method);
+        if (action === 'save') {
+          requireThat(principal.id === localBrowserId || principal.id === 'operator', 'unauthorized', 'DOCX editing is available to the local person at this machine.');
+          requireThat(req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'invalid', 'DOCX saves use a binary DOCX POST.');
+          const allowed = new Set(['projectId', 'path', 'expectedDigest', 'contentDigest', 'changeId']);
+          const query = url.searchParams;
+          requireThat([...query.keys()].every(key => allowed.has(key)) && [...allowed].every(key => query.has(key)), 'invalid', 'DOCX save metadata is incomplete or contains unknown fields.');
+          const projectId = query.get('projectId')!, filePath = query.get('path')!, expectedDigest = query.get('expectedDigest')!, contentDigest = query.get('contentDigest')!, changeId = query.get('changeId')!;
+          const bytes = new Uint8Array(await this.readRawBody(req, docxLimits.maxArchiveBytes));
+          const project = await this.state.project(projectId, principal), arrivalEpoch = this.barrier.epoch(project.id);
+          const result = await this.serial(project.id, async () => {
+            this.barrier.assertWritable(project.id, arrivalEpoch);
+            const saved = await this.docxState.save(project, { path: filePath, expectedDigest, contentDigest, changeId, bytes }, principal.id);
+            await this.emit(project, 'project.files.changed', project.id);
+            if (project.manuscript?.path === saved.path) await this.emit(project, 'project.manuscript.changed', project.id);
+            return saved;
+          });
+          this.json(res, 200, { apiVersion, ok: true, value: result }); return;
+        }
+        requireThat(req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'DOCX reads use POST with application/json.');
+        const body = await this.readBody(req, 4096);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body) && typeof body.projectId === 'string' && typeof body.path === 'string', 'invalid', 'DOCX requests require projectId and path.');
+        const project = await this.state.project(body.projectId, principal);
+        if (action === 'status') {
+          const value = await this.docxState.status(project, body.path);
+          this.json(res, 200, { apiVersion, ok: true, value }); return;
+        }
+        if (action === 'history') {
+          const value = await this.docxState.versions(project, body.path);
+          this.json(res, 200, { apiVersion, ok: true, value }); return;
+        }
+        if (action === 'history/read') {
+          requireThat(typeof body.version === 'string', 'invalid', 'DOCX history reads require a version digest.');
+          const value = await this.docxState.readVersion(project, body.path, body.version);
+          res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-length': value.bytes.byteLength,
+            'x-rho-docx-version': value.version.version, 'x-rho-docx-created-at': value.version.createdAt, 'x-rho-docx-bytes': value.bytes.byteLength });
+          res.end(Buffer.from(value.bytes)); return;
+        }
+        const value = await this.docxState.read(project, body.path);
+        res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-length': value.bytes.byteLength,
+          'x-rho-docx-digest': value.status.digest, 'x-rho-docx-path': encodeURIComponent(value.status.path),
+          'x-rho-docx-modified-at': value.status.modifiedAt, 'x-rho-docx-bytes': value.status.bytes });
+        res.end(Buffer.from(value.bytes)); return;
+      }
       if (url.pathname === '/api/browser/pair') {
         requireThat(req.headers.origin === this.url, 'origin', 'Pair from the same-origin browser entry.');
         requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Pairing uses a same-origin JSON POST without URL credentials.');
@@ -980,6 +1032,17 @@ export class RhoService {
       const status = fault.kind === 'unauthorized' ? 401 : ['origin', 'scope'].includes(fault.kind) ? 403 : fault.kind === 'not_found' ? 404 : fault.kind === 'invalid' ? 400 : fault.kind === 'limit' ? 413 : fault.status;
       this.json(res, status, { apiVersion, ok: false, error: { kind: fault.kind, message: fault.message, details: fault.details, continuation: ['stale', 'conflict', 'event_gap'].includes(fault.kind) ? 'Read the current owner snapshot and reconcile before another write.' : 'Inspect the stated condition; observe original operations without replaying actions.' } });
     }
+  }
+  private async readRawBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
+    const declared = Number(req.headers['content-length'] ?? 0);
+    requireThat(!declared || Number.isSafeInteger(declared) && declared <= max, 'limit', 'DOCX upload exceeds the 64 MiB file limit.', { limit: 'maxArchiveBytes', maximum: max });
+    let size = 0; const chunks: Buffer[] = [];
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      const part = Buffer.from(chunk); size += part.length;
+      if (size > max) { req.resume(); throw new Fault('limit', 'DOCX upload exceeds the 64 MiB file limit.', { limit: 'maxArchiveBytes', maximum: max }); }
+      chunks.push(part);
+    }
+    return Buffer.concat(chunks, size);
   }
   private async readBody(req: http.IncomingMessage, max: number): Promise<any> {
     let size = 0; const chunks: Buffer[] = [];
@@ -1659,7 +1722,7 @@ export class RhoService {
         const snapshot = await owners.need('documents').snapshot(b.document.documentId, b.document.version);
         requireThat(!b.declaration, 'invalid', 'Buffer captures use their document path and text format.');
         result = await files.captureBytes(Buffer.from(snapshot.code), { path: String(snapshot.source.path), kind: 'file', format: { mimeType: 'text/plain' } }, snapshot.source, b.expectedDigest);
-      } else result = await files.capture(b.path, { expectedDigest: b.expectedDigest, declaration: b.declaration });
+      } else result = await files.capture(b.path, { expectedDigest: b.expectedDigest, declaration: b.declaration, maxBytes: b.maxBytes });
       await this.emit(p, 'resource.changed', result.id); return result;
     }
     if (method === 'resource.register') {

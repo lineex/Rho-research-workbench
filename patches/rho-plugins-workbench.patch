@@ -1,0 +1,506 @@
+diff --git a/package-lock.json b/package-lock.json
+index fba1d0a..d26fb35 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -604,0 +605,6 @@
++    "node_modules/@wasm-zoo/ghostscript": {
++      "version": "0.7.3",
++      "resolved": "https://registry.npmjs.org/@wasm-zoo/ghostscript/-/ghostscript-0.7.3.tgz",
++      "integrity": "sha512-w2TY2/GKz5q3rx9Gbie9F3L1Y85lLfKVrxIPbfmrLH26HmFbRajKzjRzpCewUkB09KkByk7XNyOpEXIqOr1hZw==",
++      "license": "SEE LICENSE IN LICENSE"
++    },
+@@ -1728,0 +1735,6 @@
++    "node_modules/pako": {
++      "version": "1.0.11",
++      "resolved": "https://registry.npmjs.org/pako/-/pako-1.0.11.tgz",
++      "integrity": "sha512-4hLB8Py4zZce5s4yd9XzopqwVv/yGNhV1Bl8NTmCq1763HeK2+EwVTv+leGeL13Dnh2wfbqowVPXCIO0z4taYw==",
++      "license": "(MIT AND Zlib)"
++    },
+@@ -2190,0 +2203,9 @@
++    "node_modules/utif": {
++      "version": "3.1.0",
++      "resolved": "https://registry.npmjs.org/utif/-/utif-3.1.0.tgz",
++      "integrity": "sha512-WEo4D/xOvFW53K5f5QTaTbbiORcm2/pCL9P6qmJnup+17eYfKaEhDeX9PeQkuyEoIxlbGklDuGl8xwuXYMrrXQ==",
++      "license": "MIT",
++      "dependencies": {
++        "pako": "^1.0.5"
++      }
++    },
+@@ -2517 +2538,3 @@
+-        "@rho-workspace/plugin-contracts": "0.4.0"
++        "@rho-workspace/plugin-contracts": "0.4.0",
++        "@wasm-zoo/ghostscript": "0.7.3",
++        "utif": "3.1.0"
+diff --git a/plugins/agent/src/activity-api.ts b/plugins/agent/src/activity-api.ts
+index db429ea..a7d2876 100644
+--- a/plugins/agent/src/activity-api.ts
++++ b/plugins/agent/src/activity-api.ts
+@@ -5,0 +6 @@ import { inspectActivityArtifacts } from './activity-artifacts.js';
++import { activityMediaMimeType } from './activity-formats.js';
+@@ -60 +60,0 @@ export async function captureActivityArtifact(root: string, projectId: string, r
+-  const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.pdf': 'application/pdf' };
+@@ -66,2 +66,3 @@ export async function captureActivityArtifact(root: string, projectId: string, r
+-    requireThat(mime[ext], 'unavailable', 'Activity previews support CSV, TSV, PNG, JPEG, SVG and PDF. Open other formats in a compatible viewer.');
+-    declaration = { path: relative, kind: 'media', format: { mimeType: mime[ext] } };
++    const mimeType = activityMediaMimeType(relative);
++    requireThat(mimeType, 'unavailable', 'Activity previews support CSV, TSV, common image formats including TIFF and EPS, and PDF. Open other formats in a compatible viewer.');
++    declaration = { path: relative, kind: 'media', format: { mimeType } };
+diff --git a/plugins/agent/src/activity-formats.ts b/plugins/agent/src/activity-formats.ts
+new file mode 100644
+index 0000000..b389f45
+--- /dev/null
++++ b/plugins/agent/src/activity-formats.ts
+@@ -0,0 +1,17 @@
++const mediaMimeByExtension: Readonly<Record<string, string>> = Object.freeze({
++  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: 'image/jpeg',
++  svg: 'image/svg+xml', pdf: 'application/pdf', gif: 'image/gif', tif: 'image/tiff', tiff: 'image/tiff',
++  webp: 'image/webp', bmp: 'image/bmp', dib: 'image/bmp', avif: 'image/avif', apng: 'image/apng',
++  ico: 'image/x-icon', eps: 'application/postscript',
++});
++
++const extensionOf = (path: string) => path.split(/[\\/]/).at(-1)?.split('.').at(-1)?.toLowerCase() ?? '';
++
++export function activityMediaMimeType(path: string) {
++  return mediaMimeByExtension[extensionOf(path)];
++}
++
++export function isActivityCapturePath(path: string) {
++  const extension = extensionOf(path);
++  return ['csv', 'tsv', 'tab'].includes(extension) || Boolean(mediaMimeByExtension[extension]);
++}
+diff --git a/plugins/agent/src/ui.tsx b/plugins/agent/src/ui.tsx
+index 1236f17..2cff4a5 100644
+--- a/plugins/agent/src/ui.tsx
++++ b/plugins/agent/src/ui.tsx
+@@ -3,0 +4 @@ export { ActivityFeed, type ActivityFeedProps } from './ui-activity.js';
++export { isActivityCapturePath } from './activity-formats.js';
+diff --git a/plugins/files/src/operations.ts b/plugins/files/src/operations.ts
+index a80695a..7746776 100644
+--- a/plugins/files/src/operations.ts
++++ b/plugins/files/src/operations.ts
+@@ -691 +691 @@ export const operationContracts = { ...legacyContracts,
+-    inputSchema: { ...obj({ path: text, document: obj({ documentId: text, version: { type: 'integer', minimum: 1 } }), expectedDigest: { type: 'string', pattern: '^[a-f0-9]{64}$' }, declaration: legacyContracts['resource.register'].inputSchema.properties.declaration }, []), oneOf: [{ required: ['path'], not: { required: ['document'] } }, { required: ['document'], not: { required: ['path'] } }] },
++    inputSchema: { ...obj({ path: text, document: obj({ documentId: text, version: { type: 'integer', minimum: 1 } }), expectedDigest: { type: 'string', pattern: '^[a-f0-9]{64}$' }, maxBytes: { type: 'integer', minimum: 1, maximum: 64 * 1024 * 1024 }, declaration: legacyContracts['resource.register'].inputSchema.properties.declaration }, []), oneOf: [{ required: ['path'], not: { required: ['document'] } }, { required: ['document'], not: { required: ['path'] } }] },
+diff --git a/plugins/markdown/src/ui.tsx b/plugins/markdown/src/ui.tsx
+index f99e49d..8bbc44d 100644
+--- a/plugins/markdown/src/ui.tsx
++++ b/plugins/markdown/src/ui.tsx
+@@ -38 +38 @@ interface EditorLike {
+-  dispatch(spec: { changes: { from: number; to: number; insert: string }; selection: { anchor: number; head: number } }): void;
++  dispatch(spec: { changes?: { from: number; to: number; insert: string }; selection?: { anchor: number; head: number } }): void;
+@@ -40,0 +41,3 @@ interface EditorLike {
++type ZoteroSearchResult = { key: string; title: string; creators: string; date: string; publicationTitle: string; doi: string; itemType: string };
++type ZoteroCitationStyle = { id: string; title: string };
++
+@@ -87,0 +91,29 @@ const styles = `
++.rho-md-cite-toggle{min-height:26px;padding:2px 9px;border:1px solid var(--color-hairline,#e1e6e3);border-radius:6px;background:var(--color-surface,#fff);color:var(--color-muted,#596560);font:500 11.5px/1.3 var(--font-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);cursor:pointer}
++.rho-md-cite-toggle:hover,.rho-md-cite-toggle[aria-expanded=true]{border-color:var(--color-accent,#1e6b52);color:var(--color-accent-strong,#164e3c)}
++.rho-md-citation-panel{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;min-width:0;gap:8px;padding:10px 14px;border-bottom:1px solid var(--color-divider,#edf0ee);background:var(--color-well,#f7f9f8);color:var(--color-ink,#202927);font:12px/1.45 var(--font-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif)}
++.rho-md-citation-panel>*{min-width:0;max-width:100%}.rho-md-source>.rho-md-citation-panel{flex:none;max-height:45vh;overflow:auto}
++.rho-md-citation-head,.rho-md-citation-search,.rho-md-citation-controls,.rho-md-citation-actions{display:flex;align-items:center;gap:8px}
++.rho-md-citation-head strong{flex:1;font-size:12.5px}
++.rho-md-citation-panel button,.rho-md-citation-panel select,.rho-md-citation-panel input{font:inherit;color:inherit}
++.rho-md-citation-panel button{min-height:26px;padding:3px 9px;border:1px solid var(--color-hairline,#d9e0dc);border-radius:6px;background:var(--color-surface,#fff);cursor:pointer}
++.rho-md-citation-panel button:hover:not(:disabled){border-color:var(--color-accent,#1e6b52);color:var(--color-accent-strong,#164e3c)}
++.rho-md-citation-panel button:disabled{opacity:.5;cursor:default}
++.rho-md-citation-search{flex:1;min-width:0}form.rho-md-citation-search{flex-wrap:wrap}label.rho-md-citation-search{display:grid;gap:4px;flex:1 1 180px}
++.rho-md-citation-search span,.rho-md-citation-style span{flex:none;color:var(--color-muted,#596560)}
++.rho-md-citation-search input,.rho-md-citation-style select{min-width:0;min-height:27px;padding:3px 7px;border:1px solid var(--color-hairline,#d9e0dc);border-radius:6px;background:var(--color-surface,#fff)}
++.rho-md-citation-search input{flex:1;width:100%;box-sizing:border-box}
++.rho-md-citation-controls{flex-wrap:wrap}.rho-md-citation-style{display:grid;gap:4px;min-width:0;flex:1 1 180px}
++.rho-md-citation-style select{width:100%;max-width:100%;box-sizing:border-box}
++.rho-md-citation-count{margin-left:0;color:var(--color-muted,#596560);white-space:nowrap}
++.rho-md-citation-results{display:grid;gap:2px;max-height:150px;margin:0;padding:2px;overflow:auto;list-style:none}
++.rho-md-zotero-item{display:flex;flex-direction:row;align-items:flex-start;gap:8px;padding:5px 7px;border-radius:5px;cursor:pointer}
++.rho-md-zotero-item:hover{background:var(--color-hover,#edf2ef)}
++.rho-md-zotero-item input{flex:none;margin:2px 0 0;accent-color:var(--color-accent,#1e6b52)}
++.rho-md-zotero-copy{display:grid;min-width:0;gap:1px}
++.rho-md-zotero-title{font-weight:550;overflow-wrap:anywhere}
++.rho-md-zotero-meta{color:var(--color-muted,#596560);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
++.rho-md-citation-note{margin:0;color:var(--color-muted,#596560)}
++.rho-md-citation-note[role=alert]{color:var(--color-danger,#a13b38)}
++.rho-md-citation-actions{justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:-10px;z-index:1;padding-top:6px;border-top:1px solid var(--color-divider,#edf0ee);background:var(--color-well,#f7f9f8)}
++.rho-md-citation-actions .rho-md-citation-state{flex:1;min-width:160px;margin-right:auto}
++@media(max-width:540px){.rho-md-citation-search{flex-wrap:wrap}.rho-md-citation-search span{width:100%}.rho-md-citation-controls{flex-wrap:wrap}.rho-md-citation-style{flex:1}.rho-md-citation-style select{flex:1}}
+@@ -255,0 +288,14 @@ export function MarkdownView(props: MarkdownViewProps) {
++  const pendingCaretAtEnd = useRef(false);
++  const [editorReady, setEditorReady] = useState(false);
++  const [citationOpen, setCitationOpen] = useState(false);
++  const [citationQuery, setCitationQuery] = useState('');
++  const [citationResults, setCitationResults] = useState<ZoteroSearchResult[]>([]);
++  const [citationSearched, setCitationSearched] = useState(false);
++  const [citationOffset, setCitationOffset] = useState(0);
++  const [citationHasMore, setCitationHasMore] = useState(false);
++  const [citationStyles, setCitationStyles] = useState<ZoteroCitationStyle[]>([]);
++  const [citationStyle, setCitationStyle] = useState('');
++  const [selectedCitationKeys, setSelectedCitationKeys] = useState<string[]>([]);
++  const [citationBusy, setCitationBusy] = useState<'' | 'styles' | 'search' | 'format'>('');
++  const [citationProblem, setCitationProblem] = useState('');
++  const [citationMessage, setCitationMessage] = useState('');
+@@ -263,0 +310,96 @@ export function MarkdownView(props: MarkdownViewProps) {
++  async function toggleCitations() {
++    const opening = !citationOpen;
++    setCitationOpen(opening);
++    if (opening && mode !== 'source' && !large && !loadFailure) { pendingCaretAtEnd.current = true; setMode('source'); }
++    if (!opening || citationStyles.length || citationBusy === 'styles') return;
++    setCitationBusy('styles'); setCitationProblem(''); setCitationMessage('');
++    try {
++      const answer = await props.client.call('zotero.styles', { projectId: props.projectId });
++      const styles = Array.isArray(answer?.styles) ? answer.styles as ZoteroCitationStyle[] : [];
++      setCitationStyles(styles);
++      const preferred = styles.find(style => /american-medical-association$/.test(style.id)) ?? styles.find(style => /\/apa$/.test(style.id)) ?? styles[0];
++      if (preferred) setCitationStyle(preferred.id);
++      if (!styles.length) setCitationProblem('No citation styles were returned.');
++    } catch (error) {
++      setCitationProblem(error instanceof Error ? error.message : 'Citation styles could not be loaded.');
++    } finally { setCitationBusy(''); }
++  }
++  async function searchCitations(offset = 0) {
++    const q = citationQuery.trim();
++    if (!q) return;
++    const append = offset > 0;
++    setCitationBusy('search'); setCitationProblem(''); setCitationMessage(''); setCitationSearched(true);
++    if (!append) { setCitationResults([]); setSelectedCitationKeys([]); setCitationOffset(0); setCitationHasMore(false); }
++    try {
++      const answer = await props.client.call('zotero.search', { projectId: props.projectId, q, limit: 20, offset });
++      const incoming = Array.isArray(answer?.results) ? answer.results as ZoteroSearchResult[] : [];
++      setCitationResults(current => append ? [...new Map([...current, ...incoming].map(item => [item.key, item])).values()] : incoming);
++      const page = answer?.pagination;
++      setCitationOffset(Number.isSafeInteger(page?.offset) && Number.isSafeInteger(page?.limit) ? page.offset + page.limit : offset + incoming.length);
++      setCitationHasMore(!!page?.hasMore);
++    } catch (error) {
++      setCitationProblem(error instanceof Error ? error.message : 'Zotero search could not be completed.');
++    } finally { setCitationBusy(''); }
++  }
++  async function insertZoteroText(mode: 'citation' | 'bibliography') {
++    if (!editable || !buffer || !editor.current) {
++      setCitationProblem('Open the editable document before inserting citations.');
++      return;
++    }
++    if (!selectedCitationKeys.length) { setCitationProblem('Select one or more Zotero records.'); return; }
++    if (!citationStyle) { setCitationProblem('Select a citation style.'); return; }
++    setCitationBusy('format'); setCitationProblem(''); setCitationMessage('');
++    try {
++      const answer = await props.client.call('zotero.citation', { projectId: props.projectId, itemKeys: selectedCitationKeys, style: citationStyle, mode });
++      const citation = typeof answer?.text === 'string' ? answer.text.trim() : '';
++      if (!citation) throw new Error('Zotero returned no formatted citation text.');
++      const cm = editor.current;
++      if (!cm) throw new Error('The editable document is still opening. Try inserting again.');
++      const current = cm.state.doc.toString();
++      const hasReferencesHeading = /(^|\n)#{1,6}\s+(references|bibliography)(?:\s|$)/im.test(current);
++      const { from, to } = cm.state.selection.main;
++      const before = current.slice(0, from);
++      const blockBreak = !before.length || /\n[ \t]*\n[ \t]*$/.test(before) ? '' : before.endsWith('\n') ? '\n' : '\n\n';
++      const insertion = mode === 'citation'
++        ? citation + ' '
++        : blockBreak + (hasReferencesHeading ? '' : '## References\n\n') + citation + '\n\n';
++      const cursor = from + insertion.length;
++      cm.dispatch({ changes: { from, to, insert: insertion }, selection: { anchor: cursor, head: cursor } });
++      cm.focus();
++      setCitationMessage(mode === 'citation' ? 'Inserted citation into the shared draft.' : 'Inserted bibliography into the shared draft.');
++    } catch (error) {
++      setCitationProblem(error instanceof Error ? error.message : 'The citation could not be inserted.');
++    } finally { setCitationBusy(''); }
++  }
++  const citeToggle = <button type="button" className="rho-md-cite-toggle" aria-expanded={citationOpen} aria-label={citationOpen ? 'Close citation panel' : 'Cite from Zotero'} onClick={() => void toggleCitations()}>{citationOpen ? 'Close' : 'Cite'}</button>;
++  const citationPanel = citationOpen && <section className="rho-md-citation-panel" role="region" aria-label="Zotero citations">
++    <div className="rho-md-citation-head"><strong>Zotero references</strong><button type="button" aria-label="Close citation panel" title="Close citation panel" onClick={() => setCitationOpen(false)}>×</button></div>
++    <form className="rho-md-citation-search" onSubmit={event => { event.preventDefault(); void searchCitations(); }}>
++      <label className="rho-md-citation-search"><span>Search Zotero library</span><input type="search" value={citationQuery} placeholder="Title, author, DOI or keyword" onChange={event => setCitationQuery(event.target.value)} /></label>
++      <button type="submit" disabled={citationBusy !== '' || !citationQuery.trim()}>Search</button>
++    </form>
++    <div className="rho-md-citation-controls">
++      <label className="rho-md-citation-style"><span>Citation style</span><select aria-label="Citation style" value={citationStyle} disabled={!citationStyles.length || citationBusy === 'styles'} onChange={event => setCitationStyle(event.target.value)}>
++        {!citationStyles.length && <option value="">{citationBusy === 'styles' ? 'Loading citation styles…' : 'No citation styles'}</option>}
++        {citationStyles.map(style => <option key={style.id} value={style.id}>{style.title}</option>)}
++      </select></label>
++      <span className="rho-md-citation-count">Selected {selectedCitationKeys.length}</span>
++      {!!selectedCitationKeys.length && <button type="button" onClick={() => setSelectedCitationKeys([])}>Clear selection</button>}
++    </div>
++    {citationBusy === 'search' && <p className="rho-md-citation-note" role="status">Searching Zotero…</p>}
++    {citationSearched && citationBusy !== 'search' && !citationResults.length && !citationProblem && <p className="rho-md-citation-note">No matching references found.</p>}
++    {!citationSearched && <p className="rho-md-citation-note">Search your local Zotero library to choose references.</p>}
++    {!!citationResults.length && <ul className="rho-md-citation-results" aria-label="Zotero search results">{citationResults.map(item => <li key={item.key}>
++      <label className="rho-md-zotero-item"><input type="checkbox" checked={selectedCitationKeys.includes(item.key)} aria-label={'Select ' + item.title} onChange={event => setSelectedCitationKeys(keys => event.target.checked ? [...new Set([...keys, item.key])] : keys.filter(key => key !== item.key))} />
++        <span className="rho-md-zotero-copy"><span className="rho-md-zotero-title" translate="no">{item.title}</span><span className="rho-md-zotero-meta" translate="no">{[item.creators, item.date, item.publicationTitle, item.doi].filter(Boolean).join(' · ')}</span></span>
++      </label>
++    </li>)}</ul>}
++    {citationHasMore && <button type="button" disabled={citationBusy !== ''} onClick={() => void searchCitations(citationOffset)}>More results</button>}
++    {!!citationProblem && <p className="rho-md-citation-note" role="alert">{citationProblem}</p>}
++    {!!citationMessage && <p className="rho-md-citation-note" role="status">{citationMessage}</p>}
++    <div className="rho-md-citation-actions"><span className="rho-md-citation-note rho-md-citation-state">Citations are inserted at the editor cursor.</span>
++      <button type="button" disabled={!editable || !editorReady || !selectedCitationKeys.length || !citationStyle || citationBusy !== ''} onClick={() => void insertZoteroText('citation')}>{citationBusy === 'format' ? 'Formatting…' : 'Insert citation'}</button>
++      <button type="button" disabled={!editable || !editorReady || !selectedCitationKeys.length || !citationStyle || citationBusy !== ''} onClick={() => void insertZoteroText('bibliography')}>Insert bibliography</button>
++    </div>
++  </section>;
++
+@@ -294 +436 @@ export function MarkdownView(props: MarkdownViewProps) {
+-  const header = props.headerTarget ? createPortal(<>{showSource && toolbar}{modes}</>, props.headerTarget) : null;
++  const header = props.headerTarget ? createPortal(<>{showSource && toolbar}{citeToggle}{modes}</>, props.headerTarget) : null;
+@@ -297 +439,2 @@ export function MarkdownView(props: MarkdownViewProps) {
+-    {header}{!header && <div className="rho-md-bar">{toolbar}{modes}</div>}
++    {header}{!header && <div className="rho-md-bar">{toolbar}{citeToggle}{modes}</div>}
++    {citationPanel}
+@@ -302 +445 @@ export function MarkdownView(props: MarkdownViewProps) {
+-      askable={allowed(ops, 'context.create')} extensionsFor={props.sourceExtensions ?? shell?.languageExtensions} onEditor={cm => { editor.current = cm as EditorLike | null; props.onSourceEditor?.(cm); }} />
++      askable={allowed(ops, 'context.create')} extensionsFor={props.sourceExtensions ?? shell?.languageExtensions} onEditor={cm => { const current = cm as EditorLike | null; editor.current = current; setEditorReady(!!current); props.onSourceEditor?.(cm); if (current && pendingCaretAtEnd.current) { pendingCaretAtEnd.current = false; const end = current.state.doc.toString().length; current.dispatch({ selection: { anchor: end, head: end } }); } }} />
+@@ -305 +448,2 @@ export function MarkdownView(props: MarkdownViewProps) {
+-    {header ?? <div className="rho-md-bar">{modes}</div>}
++    {header ?? <div className="rho-md-bar">{citeToggle}{modes}</div>}
++    {citationPanel}
+@@ -308 +452 @@ export function MarkdownView(props: MarkdownViewProps) {
+-      : <article ref={setPage} className="rho-md-page" onClick={click} dangerouslySetInnerHTML={{ __html: rendered.html }} />}
++      : <article ref={setPage} className="rho-md-page" translate="no" onClick={click} dangerouslySetInnerHTML={{ __html: rendered.html }} />}
+diff --git a/plugins/media/package.json b/plugins/media/package.json
+index ce920f9..ff71ba0 100644
+--- a/plugins/media/package.json
++++ b/plugins/media/package.json
+@@ -14 +14,2 @@
+-    "./ui": "./dist/ui.js"
++    "./ui": "./dist/ui.js",
++    "./formats": "./dist/formats.js"
+@@ -22 +23 @@
+-    "build": "tsc -p tsconfig.json",
++    "build": "tsc -p tsconfig.json && node scripts/copy-third-party-notices.mjs",
+@@ -26 +27,3 @@
+-    "@rho-workspace/plugin-contracts": "0.4.0"
++    "@rho-workspace/plugin-contracts": "0.4.0",
++    "@wasm-zoo/ghostscript": "0.7.3",
++    "utif": "3.1.0"
+diff --git a/plugins/media/scripts/copy-third-party-notices.mjs b/plugins/media/scripts/copy-third-party-notices.mjs
+new file mode 100644
+index 0000000..75b69fd
+--- /dev/null
++++ b/plugins/media/scripts/copy-third-party-notices.mjs
+@@ -0,0 +1,18 @@
++import { copyFile, cp, mkdir } from 'node:fs/promises';
++import path from 'node:path';
++import { fileURLToPath } from 'node:url';
++
++const here = path.dirname(fileURLToPath(import.meta.url));
++const repository = path.resolve(here, '../../..');
++const output = path.resolve(here, '../dist/third-party');
++const ghostscript = path.join(repository, 'node_modules/@wasm-zoo/ghostscript');
++const utif = path.join(repository, 'node_modules/utif');
++const ghostscriptOutput = path.join(output, 'ghostscript');
++const utifOutput = path.join(output, 'utif');
++await mkdir(ghostscriptOutput, { recursive: true });
++await mkdir(utifOutput, { recursive: true });
++for (const name of ['LICENSE-Ghostscript.txt', 'LICENSE.wasm-zoo.txt']) {
++  await copyFile(path.join(ghostscript, name), path.join(ghostscriptOutput, name));
++}
++await cp(path.join(ghostscript, 'THIRD-PARTY-LICENSES'), path.join(ghostscriptOutput, 'THIRD-PARTY-LICENSES'), { recursive: true });
++await copyFile(path.join(utif, 'LICENSE'), path.join(utifOutput, 'LICENSE'));
+diff --git a/plugins/media/src/contract.ts b/plugins/media/src/contract.ts
+index 49291fb..6d9a76a 100644
+--- a/plugins/media/src/contract.ts
++++ b/plugins/media/src/contract.ts
+@@ -2 +2,2 @@ import { objectSchema as obj, text } from '@rho-workspace/plugin-contracts';
+-export const declarationSchema = obj({ path: text, kind: { const: 'media' }, format: obj({ mimeType: { enum: ['image/png', 'image/jpeg', 'image/svg+xml', 'application/pdf'] }, pages: { type: 'integer', minimum: 1 }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, ['mimeType']) });
++import { mediaMimeTypes } from './formats.js';
++export const declarationSchema = obj({ path: text, kind: { const: 'media' }, format: obj({ mimeType: { enum: [...mediaMimeTypes] }, pages: { type: 'integer', minimum: 1 }, width: { type: 'number', exclusiveMinimum: 0 }, height: { type: 'number', exclusiveMinimum: 0 } }, ['mimeType']) });
+diff --git a/plugins/media/src/formats.ts b/plugins/media/src/formats.ts
+new file mode 100644
+index 0000000..765fa3d
+--- /dev/null
++++ b/plugins/media/src/formats.ts
+@@ -0,0 +1,17 @@
++export const mediaMimeTypes = [
++  'image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp', 'image/bmp',
++  'image/avif', 'image/apng', 'image/tiff', 'image/x-icon', 'image/vnd.microsoft.icon',
++  'application/pdf', 'application/postscript',
++] as const;
++export type MediaMimeType = typeof mediaMimeTypes[number];
++const byExtension: Record<string, MediaMimeType> = {
++  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif',
++  svg: 'image/svg+xml', webp: 'image/webp', bmp: 'image/bmp', dib: 'image/bmp', avif: 'image/avif',
++  apng: 'image/apng', tif: 'image/tiff', tiff: 'image/tiff', ico: 'image/x-icon',
++  pdf: 'application/pdf', eps: 'application/postscript',
++};
++export function mediaMimeTypeForPath(path: string): MediaMimeType | undefined {
++  return byExtension[path.split(/[\\/]/).at(-1)?.split('.').at(-1)?.toLowerCase() ?? ''];
++}
++export const isTiffMimeType = (mimeType: string) => mimeType === 'image/tiff' || mimeType === 'image/tif';
++export const isEpsMimeType = (mimeType: string) => mimeType === 'application/postscript' || mimeType === 'application/eps';
+diff --git a/plugins/media/src/ghostscript.d.ts b/plugins/media/src/ghostscript.d.ts
+new file mode 100644
+index 0000000..0cf747b
+--- /dev/null
++++ b/plugins/media/src/ghostscript.d.ts
+@@ -0,0 +1,9 @@
++declare module '@wasm-zoo/ghostscript' {
++  export interface GhostscriptFile { name: string; data: Uint8Array }
++  export interface GhostscriptResult { exitCode: number; stderr: string; files: GhostscriptFile[] }
++  export interface GhostscriptRuntime {
++    exec(args: string[], options?: { files?: GhostscriptFile[]; dirs?: string[]; outputs?: string[]; timeoutMs?: number }): Promise<GhostscriptResult>;
++    dispose(): void;
++  }
++  export function load(options?: Record<string, unknown>): Promise<GhostscriptRuntime>;
++}
+diff --git a/plugins/media/src/index.ts b/plugins/media/src/index.ts
+index 4ea0165..078c9a7 100644
+--- a/plugins/media/src/index.ts
++++ b/plugins/media/src/index.ts
+@@ -4,0 +5 @@ import { operationContracts } from './operations.js';
++import { mediaMimeTypes } from './formats.js';
+@@ -12 +13 @@ export function validateMediaDeclaration(d: Declaration) {
+-  requireThat(['image/png', 'image/jpeg', 'image/svg+xml', 'application/pdf'].includes(f.mimeType) && (f.pages === undefined || Number.isSafeInteger(f.pages) && f.pages > 0) && ['width', 'height'].every(k => f[k] === undefined || Number.isFinite(f[k]) && f[k] > 0), 'invalid', 'Media dimensions and page counts must be finite positive declarations.');
++  requireThat((mediaMimeTypes as readonly string[]).includes(f.mimeType) && (f.pages === undefined || Number.isSafeInteger(f.pages) && f.pages > 0) && ['width', 'height'].every(k => f[k] === undefined || Number.isFinite(f[k]) && f[k] > 0), 'invalid', 'Media dimensions and page counts must be finite positive declarations.');
+diff --git a/plugins/media/src/ui.tsx b/plugins/media/src/ui.tsx
+index 03a1dc5..e31c03e 100644
+--- a/plugins/media/src/ui.tsx
++++ b/plugins/media/src/ui.tsx
+@@ -6,0 +7,2 @@ import { readWhole, mediaByteBudget, type UiClient, type Ref } from './ui-bytes.
++import * as UTIF from 'utif';
++import { isEpsMimeType, isTiffMimeType, mediaMimeTypeForPath } from './formats.js';
+@@ -8,0 +11,32 @@ export { readWhole, mediaByteBudget } from './ui-bytes.js';
++async function epsPreview(bytes: Uint8Array): Promise<Uint8Array> {
++  const header = new TextDecoder('latin1').decode(bytes.subarray(0, Math.min(bytes.length, 64 * 1024)));
++  const trailer = bytes.length > 64 * 1024 ? new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 64 * 1024))) : '';
++  const source = header + '\n' + trailer;
++  const findBox = (hiRes: boolean) => {
++    const pattern = hiRes
++      ? /^%%HiResBoundingBox:\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/gm
++      : /^%%BoundingBox:\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/gm;
++    const matches = [...source.matchAll(pattern)];
++    const values = matches.at(-1)?.slice(1).map(Number);
++    return values?.length === 4 && values.every(Number.isFinite) ? values as [number, number, number, number] : undefined;
++  };
++  const box = findBox(true) ?? findBox(false);
++  if (!box) throw new Error('This EPS has no usable bounding box for a safe preview.');
++  const width = Math.max(0, box[2] - box[0]), height = Math.max(0, box[3] - box[1]);
++  const pixelCount = width * height * (96 / 72) ** 2;
++  if (!width || !height || !Number.isFinite(pixelCount) || pixelCount > 40_000_000) throw new Error('This EPS exceeds the 40 megapixel preview limit.');
++  const { load } = await import('@wasm-zoo/ghostscript');
++  const gs = await load();
++  try {
++    const outputPath = '/out/preview.png';
++    const result = await gs.exec([
++      '-dSAFER', '-dBATCH', '-dNOPAUSE', '-dEPSCrop', '-sDEVICE=png16m', '-r96',
++      '-dMaxBitmap=67108864', '-sOutputFile=' + outputPath, '/input.eps',
++    ], { files: [{ name: '/input.eps', data: bytes }], dirs: ['/out'], outputs: [outputPath], timeoutMs: 15_000 });
++    if (result.exitCode !== 0) throw new Error('Ghostscript could not render this EPS file.');
++    const image = result.files.find(file => file.name === outputPath);
++    if (!image?.data?.length) throw new Error('Ghostscript returned no EPS preview image.');
++    return image.data;
++  } finally { gs.dispose(); }
++}
++
+@@ -22 +56 @@ export interface MediaViewProps {
+-type Loaded = { url: string; bytes: number; mimeType: string } | { problem: string };
++type Loaded = { url: string; bytes: number; mimeType: string; tiffPages?: number } | { problem: string };
+@@ -25,0 +60,14 @@ const message = { padding: '12px 14px', margin: 0, fontSize: 13, color: 'var(--c
++async function tiffPreview(bytes: Uint8Array, pageIndex: number): Promise<{ bytes: Uint8Array; pages: number }> {
++  const input = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
++  const pages = UTIF.decode(input), ifd = pages[pageIndex];
++  if (!pages.length || !ifd) throw new Error('This TIFF page could not be found.');
++  if (!Number.isSafeInteger(ifd.width) || !Number.isSafeInteger(ifd.height) || ifd.width <= 0 || ifd.height <= 0 || ifd.width * ifd.height > 40_000_000) throw new Error('This TIFF page is empty or exceeds the 40 megapixel preview limit.');
++  UTIF.decodeImage(input, ifd);
++  const rgba = UTIF.toRGBA8(ifd);
++  const canvas = document.createElement('canvas'); canvas.width = ifd.width; canvas.height = ifd.height;
++  const context = canvas.getContext('2d');
++  if (!context) throw new Error('The browser could not create a TIFF preview surface.');
++  context.putImageData(new ImageData(new Uint8ClampedArray(rgba), ifd.width, ifd.height), 0, 0);
++  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('The TIFF preview could not be encoded.')), 'image/png'));
++  return { bytes: new Uint8Array(await blob.arrayBuffer()), pages: pages.length };
++}
+@@ -29,0 +78,4 @@ export function MediaView(props: MediaViewProps) {
++  const sourceBytes = useRef<{ key: string; bytes: Uint8Array } | null>(null);
++  const resourceKey = `${resource?.id ?? ''}:${resource?.version ?? ''}`;
++  const [pageSelection, setPageSelection] = useState<{ key: string; page: number }>({ key: '', page: 0 });
++  const tiffPage = pageSelection.key === resourceKey ? pageSelection.page : 0;
+@@ -32 +84 @@ export function MediaView(props: MediaViewProps) {
+-    if (!props.active) { setState(null); return; }
++    if (!props.active) { sourceBytes.current = null; setState(null); return; }
+@@ -39 +91,5 @@ export function MediaView(props: MediaViewProps) {
+-        const bytes = await readWhole(props.client, props.projectId, resource, props.maxDisplayBytes ?? mediaByteBudget, props.maxReadBytes, controller.signal);
++        let bytes = sourceBytes.current?.key === resourceKey ? sourceBytes.current.bytes : undefined;
++        if (!bytes) {
++          bytes = await readWhole(props.client, props.projectId, resource, props.maxDisplayBytes ?? mediaByteBudget, props.maxReadBytes, controller.signal);
++          if (isTiffMimeType(props.mimeType ?? mediaMimeTypeForPath(title) ?? '')) sourceBytes.current = { key: resourceKey, bytes };
++        }
+@@ -41,2 +97,7 @@ export function MediaView(props: MediaViewProps) {
+-        const resolvedMime = props.mimeType ?? (/\.pdf$/i.test(title) ? 'application/pdf' : 'application/octet-stream');
+-        const blob = new Blob([bytes], { type: resolvedMime });
++        const resolvedMime = props.mimeType ?? mediaMimeTypeForPath(title) ?? 'application/octet-stream';
++        const tiff = isTiffMimeType(resolvedMime) ? await tiffPreview(bytes, tiffPage) : undefined;
++        const eps = isEpsMimeType(resolvedMime) ? await epsPreview(bytes) : undefined;
++        const displayBytes = tiff?.bytes ?? eps ?? bytes;
++        if (!live) return;
++        const displayMime = tiff || eps ? 'image/png' : resolvedMime;
++        const blob = new Blob([new Uint8Array(displayBytes).buffer], { type: displayMime });
+@@ -44 +105 @@ export function MediaView(props: MediaViewProps) {
+-        setState({ url, bytes: bytes.length, mimeType: resolvedMime });
++        setState({ url, bytes: bytes.length, mimeType: displayMime, ...(tiff ? { tiffPages: tiff.pages } : {}) });
+@@ -50 +111 @@ export function MediaView(props: MediaViewProps) {
+-  }, [props.client, props.projectId, resource?.id, resource?.version, props.active, props.maxReadBytes, props.maxDisplayBytes, props.mimeType, title]);
++  }, [props.client, props.projectId, resource?.id, resource?.version, props.active, props.maxReadBytes, props.maxDisplayBytes, props.mimeType, title, resourceKey, tiffPage]);
+@@ -70,0 +132,10 @@ export function MediaView(props: MediaViewProps) {
++  if (state.tiffPages) {
++    return <div data-rho-view-state="ready" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, height: '100%' }}>
++      {state.tiffPages > 1 && <div role="group" aria-label="TIFF pages" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '6px 12px', borderBottom: '1px solid var(--color-divider, #edf0ee)', fontSize: 12.5, color: 'var(--color-muted, #596560)' }}>
++        <button type="button" disabled={tiffPage <= 0} onClick={() => setPageSelection({ key: resourceKey, page: tiffPage - 1 })}>Previous page</button>
++        <span>Page {tiffPage + 1} of {state.tiffPages}</span>
++        <button type="button" disabled={tiffPage + 1 >= state.tiffPages} onClick={() => setPageSelection({ key: resourceKey, page: tiffPage + 1 })}>Next page</button>
++      </div>}
++      <Figure url={state.url} title={title} fit={props.fit ?? true} onSize={props.onSize} />
++    </div>;
++  }
+@@ -76 +147 @@ function Figure({ url, title, fit, onSize }: { url: string; title: string; fit:
+-  const box = useRef<HTMLDivElement>(null), [natural, setNatural] = useState<{ width: number; height: number } | null>(null);
++  const box = useRef<HTMLDivElement>(null), [natural, setNatural] = useState<{ width: number; height: number } | null>(null), [problem, setProblem] = useState('');
+@@ -89 +160 @@ function Figure({ url, title, fit, onSize }: { url: string; title: string; fit:
+-  return <figure ref={box} data-rho-view-state={natural ? 'ready' : 'loading'} data-fit={fit ? 'fit' : 'actual'} {...(fit ? {} : { 'data-scroll-region': '', tabIndex: 0, 'aria-label': title + ' at its own size' })}
++  return <figure ref={box} data-rho-view-state={problem ? 'error' : natural ? 'ready' : 'loading'} data-fit={fit ? 'fit' : 'actual'} {...(fit ? {} : { 'data-scroll-region': '', tabIndex: 0, 'aria-label': title + ' at its own size' })}
+@@ -91,2 +162,2 @@ function Figure({ url, title, fit, onSize }: { url: string; title: string; fit:
+-    <img src={url} alt={title} onLoad={event => { const image = event.currentTarget, next = { width: image.naturalWidth, height: image.naturalHeight }; setNatural(next); onSize?.(next); }}
+-      style={{ flex: 'none', width: size?.width, height: size?.height, maxWidth: fit ? '100%' : 'none', visibility: natural ? 'visible' : 'hidden' }} />
++    {problem ? <p role="status" style={message}>{problem}</p> : <img src={url} alt={title} onError={() => setProblem('This browser could not decode this image format.')} onLoad={event => { const image = event.currentTarget, next = { width: image.naturalWidth, height: image.naturalHeight }; setNatural(next); onSize?.(next); }}
++      style={{ flex: 'none', width: size?.width, height: size?.height, maxWidth: fit ? '100%' : 'none', visibility: natural ? 'visible' : 'hidden' }} />}
+diff --git a/plugins/media/src/utif.d.ts b/plugins/media/src/utif.d.ts
+new file mode 100644
+index 0000000..9b5c11b
+--- /dev/null
++++ b/plugins/media/src/utif.d.ts
+@@ -0,0 +1,6 @@
++declare module 'utif' {
++  export interface Ifd { width: number; height: number; [key: string]: unknown }
++  export function decode(data: ArrayBuffer): Ifd[];
++  export function decodeImage(data: ArrayBuffer, ifd: Ifd): void;
++  export function toRGBA8(ifd: Ifd): Uint8Array;
++}
+diff --git a/test/activity-api.test.mjs b/test/activity-api.test.mjs
+index 302b128..482b77c 100644
+--- a/test/activity-api.test.mjs
++++ b/test/activity-api.test.mjs
+@@ -97,0 +98,13 @@ test('a configured CSV capture cap protects all three readers and leaves other s
++
++test('observed TIFF captures use the shared media declaration', async () => {
++  const root = await fs.realpath(await fs.mkdtemp('/tmp/rho-observed-tiff-'));
++  try {
++    const relative = 'submission/Fig2_MRI_localization.tif', bytes = Buffer.from('tiff fixture');
++    await fs.mkdir(path.dirname(path.join(root, relative)), { recursive: true });
++    await fs.writeFile(path.join(root, relative), bytes);
++    const files = new Files(root, 'p', {}, [mediaValidator]);
++    const captured = await captureActivityArtifact(root, 'p', relative, digest(bytes), files);
++    assert.equal(captured.kind, 'media');
++    assert.equal((await files.resolve(captured)).format.mimeType, 'image/tiff');
++  } finally { await fs.rm(root, { recursive: true, force: true }); }
++});
+diff --git a/test/media-ui.test.mjs b/test/media-ui.test.mjs
+index f8d1ccf..cff3a7a 100644
+--- a/test/media-ui.test.mjs
++++ b/test/media-ui.test.mjs
+@@ -3,0 +4,2 @@ import { readWhole } from '@rho-workspace/plugin-media/ui';
++import { activityMediaMimeType, isActivityCapturePath } from '../plugins/agent/dist/activity-formats.js';
++import { isTiffMimeType, mediaMimeTypeForPath } from '../plugins/media/dist/formats.js';
+@@ -35,0 +38,9 @@ test('closing a media view cancels paging without another resource request', asy
++test('Activity captures TIFF outputs and resolves both filename extensions to TIFF media', () => {
++  for (const file of ['submission/Fig2_MRI_localization.tif', 'submission/Fig3_stack.TIFF']) {
++    assert.equal(isActivityCapturePath(file), true);
++    assert.equal(activityMediaMimeType(file), 'image/tiff');
++    assert.equal(mediaMimeTypeForPath(file), 'image/tiff');
++  }
++  assert.equal(isTiffMimeType('image/tiff'), true);
++  assert.equal(isActivityCapturePath('submission/archive.zip'), false);
++});
