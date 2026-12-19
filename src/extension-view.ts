@@ -8,6 +8,7 @@ export interface RuntimeExtensionViewProps {
   expectedDigest: string;
   entryId: string;
   title?: string;
+  initialSource?: string;
 }
 
 const identity = /^[a-z0-9][a-z0-9._-]{0,95}$/;
@@ -19,7 +20,8 @@ export function runtimeExtensionProps(value: unknown): value is RuntimeExtension
   return typeof props.pluginId === 'string' && identity.test(props.pluginId)
     && typeof props.expectedDigest === 'string' && digest.test(props.expectedDigest)
     && typeof props.entryId === 'string' && identity.test(props.entryId)
-    && (props.title === undefined || typeof props.title === 'string' && props.title.length > 0 && props.title.length <= 120);
+    && (props.title === undefined || typeof props.title === 'string' && props.title.length > 0 && props.title.length <= 120)
+    && (props.initialSource === undefined || typeof props.initialSource === 'string' && props.initialSource.length > 0 && props.initialSource.length <= 2048 && !props.initialSource.includes('\0') && !/^(?:\/|\\|[a-z]:)/i.test(props.initialSource) && !props.initialSource.split(/[\\/]/).some(part => part === '.' || part === '..'));
 }
 
 export function runtimeExtensionView(props: RuntimeExtensionViewProps, id = `extension-${props.pluginId}-${props.entryId}`) {

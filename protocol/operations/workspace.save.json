@@ -89,7 +89,6 @@
         "type": "array"
       },
       "documents": {
-        "maxItems": 64,
         "type": "array"
       },
       "interactions": {

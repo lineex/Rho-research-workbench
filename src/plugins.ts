@@ -258,7 +258,7 @@ export class ProjectPlugins {
     try { names = (await this.metadata('documents').names(dir)).filter(n => /^[a-f0-9]{64}\.json$/.test(n)); }
     catch (e: any) { if (e.code === 'ENOENT') return []; throw e; }
     const maximum = this.assembly.config.maxRetainedMetadataBytes ?? 32 * 1024 * 1024;
-    const maxDocuments = this.assembly.config.documents?.maxDocuments ?? 64;
+    const maxDocuments = this.assembly.config.documents?.maxDocuments ?? 1024;
     requireThat(names.length <= maxDocuments, 'limit', 'Retained document metadata exceeds the observation limit.', { limit: 'maxDocuments', maximum: maxDocuments });
     let total = 0;
     return Promise.all(names.map(async n => {

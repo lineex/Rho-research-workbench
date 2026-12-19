@@ -1,0 +1,32 @@
+.rho-docx { display:flex; flex-direction:column; min-width:0; min-height:0; height:100%; color:var(--color-ink); }
+.rho-docx-controls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:8px 10px; border-bottom:1px solid var(--color-hairline); background:var(--color-surface); }
+.rho-docx-controls button, .rho-docx-history button, .rho-docx-revisions button { min-height:30px; padding:4px 10px; border:1px solid var(--color-hairline); border-radius:7px; background:var(--color-surface); color:var(--color-ink); font:inherit; font-size:12px; cursor:pointer; }
+.rho-docx-controls button:hover:not(:disabled), .rho-docx-history button:hover:not(:disabled), .rho-docx-revisions button:hover:not(:disabled) { background:var(--color-well); }
+.rho-docx-controls button:disabled, .rho-docx-history button:disabled, .rho-docx-revisions button:disabled { opacity:.45; cursor:not-allowed; }
+.rho-docx-modes { display:flex; gap:2px; padding:2px; border:1px solid var(--color-hairline); border-radius:8px; }
+.rho-docx-modes button[aria-pressed=true] { background:var(--color-accent-soft); color:var(--color-accent-strong); border-color:transparent; }
+.rho-docx-controls .rho-docx-save { background:var(--color-accent); color:white; border-color:var(--color-accent); }
+.rho-docx-dirty { color:var(--color-warning, #9a5d00); font-size:12px; margin-inline-start:auto; }
+.rho-docx-alert, .rho-docx-message { flex:none; margin:0; padding:8px 12px; font-size:12px; }
+.rho-docx-alert { background:var(--color-danger-soft, #fff1ef); color:var(--color-danger-strong, #9c3028); }
+.rho-docx-message { background:var(--color-accent-soft); color:var(--color-accent-strong); }
+.rho-docx-history { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--color-hairline); font-size:12px; }
+.rho-docx-history select { min-height:30px; max-width:min(620px, 70vw); padding:4px 8px; border:1px solid var(--color-hairline); border-radius:7px; background:var(--color-surface); color:var(--color-ink); }
+.rho-docx-main { display:flex; flex:1; min-height:0; min-width:0; overflow:hidden; }
+.rho-docx-host { flex:1; min-width:0; min-height:0; overflow:auto; }
+.rho-docx-frame { display:flex; flex-direction:column; min-width:0; min-height:100%; height:100%; background:var(--color-well); }
+.rho-docx-native-toolbar { position:sticky; top:0; z-index:4; flex:none; background:var(--color-surface); border-bottom:1px solid var(--color-hairline); }
+.rho-docx-scroll { flex:1; min-height:0; overflow:auto; padding:18px; background:var(--color-well); }
+.rho-docx-canvas { min-height:100%; }
+.rho-docx-revisions { flex:0 0 min(330px, 36%); min-width:220px; overflow:auto; border-left:1px solid var(--color-hairline); background:var(--color-surface); }
+.rho-docx-revisions > header { display:flex; justify-content:space-between; padding:12px; border-bottom:1px solid var(--color-hairline); font-size:12px; }
+.rho-docx-revisions > p { padding:0 12px; color:var(--color-muted); font-size:12px; }
+.rho-docx-revisions ol { list-style:none; margin:0; padding:0; }
+.rho-docx-revisions li { padding:10px 12px; border-bottom:1px solid var(--color-hairline); }
+.rho-docx-revisions li.active { background:var(--color-accent-soft); }
+.rho-docx-revision-target { width:100%; text-align:left; border:0!important; padding:0!important; background:transparent!important; }
+.rho-docx-revisions li > div { display:flex; gap:6px; margin-top:8px; }
+.rho-docx-revisions small { display:block; color:var(--color-muted); margin-top:4px; }
+.rho-docx-revisions p { margin:6px 0 0; color:var(--color-ink); font-size:12px; overflow-wrap:anywhere; }
+.rho-docx-loading { position:absolute; align-self:center; margin-top:64px; padding:8px 12px; color:var(--color-muted); background:var(--color-surface); border-radius:8px; box-shadow:0 1px 8px #0002; pointer-events:none; }
+@media(max-width:760px) { .rho-docx-controls { gap:4px; padding:6px; } .rho-docx-controls button { font-size:11px; padding:4px 7px; } .rho-docx-scroll { padding:8px 3px; } .rho-docx-revisions { flex-basis:45%; min-width:180px; } }

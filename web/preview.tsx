@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { explorableTable, languageNames, scriptLanguage, type Language } from './explore.js';
 import { ExploreIn } from './explore-in.js';
 import type { BrowserClient, ViewDescription, WorkspaceSnapshot } from '../src/browser.js';
 import type { SourceItem } from './sources.js';
 import { openInWorkspace, viewFor } from './canvas.js';
 import { OwnerView } from './shell/owner.js';
+import { RuntimeExtensionView } from './extensions.js';
+import { runtimeExtensionComponent } from '../src/extension-view.js';
 import { Icon } from './icons.js';
 import { fileIcon, size } from './project.js';
+import { isDocxDocument } from './docx.js';
+
+const DocxEditor = lazy(() => import('./docx-editor.js').then(module => ({ default: module.DocxEditor })));
 
 // One project file shown where the person is browsing, in the view its kind has: a CSV or
 // image as a Files snapshot of its current bytes, text as the project's one buffer of that
@@ -31,19 +36,20 @@ export function FilePreview({ client, snapshot, item, items, kind, principalId, 
 }) {
   const [shown, setShown] = useState<Shown>(null), [header, setHeader] = useState<HTMLDivElement | null>(null);
   const [placing, setPlacing] = useState(false), [placeProblem, setPlaceProblem] = useState('');
+  const docx = isDocxDocument(item.path);
   const index = items.findIndex(entry => entry.key === item.key);
   const previous = index > 0 ? items[index - 1] : undefined, next = index >= 0 ? items[index + 1] : undefined;
   // Waits for the snapshot that carries the file's own catalog; a new snapshot alone does not reopen it.
   const ready = snapshot.catalog.components.length > 0;
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || docx) return;
     let live = true;
     setShown(current => current && 'view' in current ? current : null);
     const key = item.key;
     resolve(client, snapshot, item).then(view => { if (live) setShown(view ? { key, view } : { key, problem: 'Rho has no viewer for this kind of file yet. It stays in the project folder.' }); },
       error => { if (live) setShown({ key, problem: error instanceof Error ? error.message : 'This file could not be opened.' }); });
     return () => { live = false; };
-  }, [client, snapshot.project.id, ready, item.key, item.bytes, item.resource?.version]);
+  }, [client, snapshot.project.id, ready, item.key, item.path, item.bytes, item.resource?.version, docx]);
   useEffect(() => { setPlaceProblem(''); }, [item.key]);
   useEffect(() => {
     function key(event: KeyboardEvent) {
@@ -56,6 +62,7 @@ export function FilePreview({ client, snapshot, item, items, kind, principalId, 
     return () => window.removeEventListener('keydown', key);
   }, [previous?.key, next?.key, onMove]);
   async function studio() {
+    if (docx) return;
     setPlacing(true); setPlaceProblem('');
     try {
       const placed = await openInWorkspace(client, snapshot, workspace(), item.resource ?? item.path);
@@ -79,13 +86,16 @@ export function FilePreview({ client, snapshot, item, items, kind, principalId, 
       </div>
       {onExplore && (explorableTable(item.path) || scriptLanguage(item.path)) && <ExploreIn languages={explorableTable(item.path) ? ['r', 'python'] : [scriptLanguage(item.path)!]}
         title={l => explorableTable(item.path) ? `Open ${item.name} in Studio with the Notebook beside it, loaded into the ${languageNames[l]} session as a new value` : `Open ${item.name} in Studio with the Notebook beside it, and a line that runs it waiting there for you`} onExplore={l => onExplore(item.path, l)} />}
-      <button className="preview-studio" aria-label={placing ? 'Opening in Studio' : 'Open in Studio'} title="Open in Studio" disabled={placing} onClick={() => void studio()}><Icon name="layout" size={15} /><span>{placing ? 'Opening…' : 'Open in Studio'}</span></button>
+      {!docx && <button className="preview-studio" aria-label={placing ? 'Opening in Studio' : 'Open in Studio'} title="Open in Studio" disabled={placing} onClick={() => void studio()}><Icon name="layout" size={15} /><span>{placing ? 'Opening…' : 'Open in Studio'}</span></button>}
     </header>
     {placeProblem && <p className="canvas-note" role="alert">{placeProblem}</p>}
-    <div className={'preview-body' + (view && !current ? ' switching' : '')} aria-busy={!current}>
-      {view ? <OwnerView key={view.id} active params={{ view, snapshot, client, principalId, compositionId: 'preview', compositionVersion: 0, contextTarget: null, headerTarget: current ? header : null, renderAllowed: true, onAbout }} />
-        : shown && 'problem' in shown && current ? <div className="studio-empty"><span className="empty-symbol"><Icon name="file" size={26} stroke={1.5} /></span><h2>{item.name}</h2><p>{shown.problem}</p></div>
-        : <div className="loading-state" role="status"><span className="loading-dot" /><span>Opening {item.name}…</span></div>}
+    <div className={'preview-body' + (view && !current ? ' switching' : '')} aria-busy={docx ? undefined : !current}>
+      {docx ? <Suspense fallback={<div className="loading-state" role="status"><span className="loading-dot" /><span>Opening {item.name}…</span></div>}><DocxEditor key={item.key} client={client} projectId={snapshot.project.id} path={item.path} principalId={principalId} /></Suspense>
+        : view ? view.component === runtimeExtensionComponent
+          ? <RuntimeExtensionView key={view.id} client={client} projectId={snapshot.project.id} view={view} onRefreshReference={digest => setShown(value => value && 'view' in value && value.key === item.key ? { ...value, view: { ...value.view, props: { ...value.view.props, expectedDigest: digest } } } : value)} />
+          : <OwnerView key={view.id} active params={{ view, snapshot, client, principalId, compositionId: 'preview', compositionVersion: 0, contextTarget: null, headerTarget: current ? header : null, renderAllowed: true, onAbout }} />
+          : shown && 'problem' in shown && current ? <div className="studio-empty"><span className="empty-symbol"><Icon name="file" size={26} stroke={1.5} /></span><h2>{item.name}</h2><p>{shown.problem}</p></div>
+            : <div className="loading-state" role="status"><span className="loading-dot" /><span>Opening {item.name}…</span></div>}
     </div>
   </section>;
 }
