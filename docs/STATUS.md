@@ -1,8 +1,10 @@
 # Rho status
 
-Updated: 2026-12-19.
+Updated: 2026-12-20.
 
 ## Current focus
+
+- **DOCX tracked-change display** (2026-12-20, local installation): [the review episode](records/DOCX-REVIEW-DISPLAY.md) reproduces and repairs markup state drift in SuperDoc 2.41.1 editing/suggesting modes. All three modes now honor show/hide, track-changes mode reveals marks, and native toolbar controls stay synchronized. Ten focused regressions and web typecheck/build passed. Real browser checks covered insertion/replacement, hiding markup, save/reopen, download, accept/reject and continued tracking; OOXML checks confirmed preserved revisions. A read-only check found no embedded revision records in the user's current manuscript; no historical edits were inferred. Web assets are deployed locally without restarting the service or user sessions. The startup fingerprint differs after the asset-only deployment; new asset loading was verified separately. Desktop Word round-trip, formatting/comment regressions and a full application suite were not run for this fix.
 
 - **Windows Codex idle continuation** (2026-12-18, selected owner patch + local installation): [the recovery record](records/CODEX-WRITER-LOCK.md) traces a false occupied-session warning to a released native writer file. A bounded, read-only Windows handle probe distinguishes it from a live writer. Owner regressions passed 3/3, application continuity/navigation checks passed 20/20, and LF/CRLF patch selection is repeatable without changing unrelated staged work. The running service reports the original session available with its history retained; the pending research instruction was left for the person to send. One pre-existing Antigravity path-decoding test failure remains recorded.
 
