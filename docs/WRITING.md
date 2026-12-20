@@ -26,6 +26,12 @@ The local browser service uses <code>RHO_ZOTERO_MCP_URL</code> when configured; 
 
 <code>.docx</code> files open in Rho's existing file preview window, powered by SuperDoc. The editor supports document editing and search, tracked-change display, accepting or rejecting individual revisions, comments, saving to the original project path and loading retained versions as drafts.
 
+Choose **Track changes / 修订** before changing text to record insertions, deletions and replacements. Entering this mode reveals markup; insertions use an underline and deletions a strike-through. **Edit / 编辑** changes the document directly without recording new revisions. Both the native toolbar and Rho's mode controls update the same mode.
+
+**Show markup / 显示留痕** changes the display independently in preview, editing and track-changes modes. Hiding markup shows the final text without accepting the revisions. Saving or downloading while markup is hidden still preserves recorded revisions and comments. Accepting or rejecting a revision keeps the selected mode, so later edits continue to be tracked if track-changes mode was active. The revision list shows removed and inserted text separately for replacements.
+
+A document can have a revised filename or retained file versions without containing tracked changes. The markup switch displays records already embedded in the DOCX; it does not reconstruct past edits made in ordinary editing mode, by external tools or by an Agent writing the file directly. The revision list explains this when no records exist. The [display regression episode](records/DOCX-REVIEW-DISPLAY.md) records the tested behavior and remaining boundaries.
+
 Before a save, Rho compares the current file digest with the version loaded in the editor. If another process has changed the file, the editor retains the unsaved draft and reports the conflict. A successful save retains the replaced file in project state; up to 32 versions are available in the history panel. A historical version is loaded as a draft, so it is written to the manuscript only when the user saves it.
 
 DOCX files are limited to 64 MiB; expanded content is limited to 256 MiB, XML parts to 32 MiB and ZIP package entries to 4,096. The SuperDoc editor handles <code>.docx</code>; other Word, spreadsheet and presentation formats continue through their existing preview or native application flow. Zotero citations inserted as plain text are not converted into live Word citation fields.

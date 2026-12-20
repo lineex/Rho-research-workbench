@@ -4,15 +4,15 @@ import type { TrackChangesItem, TrackChangesSlice } from 'superdoc/ui';
 import 'superdoc/style.css';
 import type { BrowserClient, DocxSaveResult, DocxVersionRef } from '../src/browser.js';
 import './docx-editor.css';
+import { applyDocxReviewDisplay, docxReviewExport, selectDocxMode, type DocxMode as Mode } from './docx-review.js';
 
-type Mode = 'viewing' | 'editing' | 'suggesting';
 type Pending = { bytes: Uint8Array; expectedDigest: string; contentDigest: string; changeId: string };
 type Session = {
   key: string; frame: HTMLDivElement; toolbar: HTMLDivElement; canvas: HTMLDivElement; editor?: SuperDoc;
   client: BrowserClient; projectId: string; path: string; principalId?: string; digest: string;
   ready: boolean; busy: boolean; dirty: boolean; conflict: boolean; mode: Mode; markup: boolean;
   error: string; message: string; history: DocxVersionRef[]; review?: TrackChangesSlice; pending?: Pending;
-  listeners: Set<() => void>; touched: number; dead: boolean; suppressUpdates: number; opening?: Promise<void>; stopReview?: () => void;
+  listeners: Set<() => void>; touched: number; dead: boolean; suppressUpdates: number; opening?: Promise<void>; stopReview?: () => void; stopMode?: () => void; applyingMode: boolean;
 };
 const sessions = new Map<string, Session>(), maxSessions = 8;
 const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -23,12 +23,14 @@ const notify = (session: Session) => { session.touched = Date.now(); for (const 
 const formatBytes = (bytes: number) => bytes < 1024 ? bytes + ' B' : bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
 const sha = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.slice().buffer)), n => n.toString(16).padStart(2, '0')).join('');
 function setMode(s: Session, mode = s.mode) {
-  s.mode = mode;
-  s.editor?.setDocumentMode(s.busy ? 'viewing' : mode);
-  s.editor?.setViewingOptions({ trackedChanges: s.markup ? 'markup' : 'final', comments: true });
-  s.frame.dataset.mode = mode;
+  selectDocxMode(s, mode);
+  s.applyingMode = true;
+  try { if (s.editor) applyDocxReviewDisplay(s.editor, s, s.busy); }
+  finally { s.applyingMode = false; }
+  s.frame.dataset.mode = s.mode;
+  s.frame.dataset.markup = String(s.markup);
 }
-function dispose(s: Session) { s.dead = true; s.stopReview?.(); s.editor?.destroy(); s.editor = undefined; s.frame.remove(); sessions.delete(s.key); }
+function dispose(s: Session) { s.dead = true; s.stopReview?.(); s.stopMode?.(); s.editor?.destroy(); s.editor = undefined; s.frame.remove(); sessions.delete(s.key); }
 function download(bytes: Uint8Array, name: string) {
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: mime }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click();
@@ -40,7 +42,7 @@ function createSession(client: BrowserClient, projectId: string, path: string, p
   const toolbar = document.createElement('div'); toolbar.className = 'rho-docx-native-toolbar';
   const scroller = document.createElement('div'); scroller.className = 'rho-docx-scroll';
   const canvas = document.createElement('div'); canvas.className = 'rho-docx-canvas'; scroller.append(canvas); frame.append(toolbar, scroller);
-  const s: Session = { key, frame, toolbar, canvas, client, projectId, path, principalId, digest: '', ready: false, busy: false, dirty: false, conflict: false, mode: 'viewing', markup: false, error: '', message: '', history: [], listeners: new Set(), touched: Date.now(), dead: false, suppressUpdates: 0 };
+  const s: Session = { key, frame, toolbar, canvas, client, projectId, path, principalId, digest: '', ready: false, busy: false, dirty: false, conflict: false, mode: 'viewing', markup: true, error: '', message: '', history: [], listeners: new Set(), touched: Date.now(), dead: false, suppressUpdates: 0, applyingMode: false };
   sessions.set(key, s); return s;
 }
 function translations() {
@@ -61,13 +63,18 @@ async function openSession(s: Session, initial = false) {
     s.editor = new SuperDoc({
       selector: s.canvas,
       document: new File([current.bytes.slice().buffer], s.path.split('/').at(-1)!, { type: mime }),
-      documentMode: 'viewing', allowSelectionInViewMode: true, locale: isChinese() ? 'zh-CN' : 'en',
+      documentMode: 'viewing', viewing: { trackedChanges: 'markup', comments: true }, trackChanges: { enabled: true }, allowSelectionInViewMode: true, locale: isChinese() ? 'zh-CN' : 'en',
       telemetry: { enabled: false }, user: { name: 'Rho' }, translations: isChinese() ? translations() : undefined,
       ui: { toolbar: { container: s.toolbar, responsiveTo: 'container' }, search: true },
       onReady: ({ superdoc }) => {
         if (s.dead) return;
-        s.editor = superdoc; s.stopReview?.();
+        s.editor = superdoc; s.stopReview?.(); s.stopMode?.();
         s.stopReview = superdoc.ui.trackChanges.observe(review => { s.review = review; notify(s); });
+        s.stopMode = superdoc.ui.document.observe(state => {
+          if (s.dead || !s.ready || s.busy || s.applyingMode || !state.mode || state.mode === s.mode) return;
+          // The native toolbar and Rho controls own the same mode, not two toggles.
+          setMode(s, state.mode); notify(s);
+        });
         resolveReady();
       },
       onEditorUpdate: () => { if (!s.dead && s.ready && s.suppressUpdates === 0 && !s.busy) { s.dirty = true; s.message = ''; notify(s); } },
@@ -98,7 +105,7 @@ async function save(s: Session) {
   try {
     let pending = s.pending;
     if (!pending) {
-      const blob = await s.editor.export({ triggerDownload: false });
+      const blob = await s.editor.export(docxReviewExport);
       if (!blob) throw new Error(label('SuperDoc did not export the edited document.', 'SuperDoc 未能导出修改后的文档。'));
       const bytes = new Uint8Array(await blob.arrayBuffer());
       if (bytes.byteLength > 64 * 1024 * 1024) throw new Error(label('The edited DOCX exceeds 64 MiB.', '编辑后的 DOCX 超过 64 MiB。'));
@@ -134,22 +141,31 @@ async function restoreVersion(s: Session, version: DocxVersionRef) {
   finally { s.suppressUpdates = Math.max(0, s.suppressUpdates - 1); s.busy = false; setMode(s); notify(s); }
 }
 async function decide(s: Session, item: TrackChangesItem, action: 'accept' | 'reject') {
-  if (!s.editor || s.busy) return;
-  s.editor.setDocumentMode('editing');
-  const result = action === 'accept' ? await s.editor.ui.trackChanges.acceptAsync(item.id) : await s.editor.ui.trackChanges.rejectAsync(item.id);
-  if (result === false || typeof result === 'object' && result !== null && 'ok' in result && !result.ok) throw new Error(label('The revision could not be applied.', '无法处理这条修订。'));
-  s.dirty = true; s.mode = 'editing'; setMode(s); notify(s);
+  if (!s.editor || !s.ready || s.busy) return;
+  s.busy = true; s.applyingMode = true; notify(s);
+  try {
+    s.editor.setDocumentMode('editing');
+    const result = action === 'accept' ? await s.editor.ui.trackChanges.acceptAsync(item.id) : await s.editor.ui.trackChanges.rejectAsync(item.id);
+    if (result === false || typeof result === 'object' && result !== null && 'ok' in result && !result.ok) throw new Error(label('The revision could not be applied.', '修订处理失败，请重试。'));
+    s.dirty = true;
+  } finally {
+    // Reviewing one change must not silently turn off recording future edits.
+    s.applyingMode = false; s.busy = false; setMode(s); notify(s);
+  }
+}
+function revisionLabel(type: string) {
+  return ({ insertion: label('Insertion', '新增'), deletion: label('Deletion', '删除'), replacement: label('Replacement', '替换'), formatting: label('Formatting', '格式修改') } as Record<string, string>)[type] ?? type;
 }
 function RevisionPanel({ session: s, run }: { session: Session; run: (action: () => Promise<unknown>) => void }) {
   const changes = s.review?.items ?? [];
   return <aside className="rho-docx-revisions" aria-label={label('Tracked changes', '修订留痕')}>
     <header><strong>{label('Tracked changes', '修订记录')}</strong><span>{s.review?.total ?? changes.length}</span></header>
-    {!changes.length ? <p>{s.review?.status === 'pending' ? label('Loading revisions…', '正在读取修订…') : label('No tracked changes.', '此文档没有修订记录。')}</p>
+    {!changes.length ? <p>{s.review?.status === 'pending' ? label('Loading revisions…', '正在读取修订…') : label('No tracked changes. Edits made outside Track changes mode are not recorded retroactively.', '此文档暂无修订记录。请在“修订”模式下修改；普通编辑不会补记为留痕。')}</p>
       : <ol>{changes.map(item => {
         const text = item.excerpt || item.insertedText || item.deletedText || item.formattingDeltaSummary || item.listLabel || item.subtype || item.type;
         return <li key={item.id} className={item.id === s.review?.activeId ? 'active' : ''}>
           <button className="rho-docx-revision-target" onClick={() => run(async () => { await s.editor?.ui.trackChanges.scrollTo(item.id); })}>
-            <span>{item.type}{item.subtype ? ' · ' + item.subtype : ''}</span><small>{item.author || label('Unknown author', '未知作者')}{item.date ? ' · ' + item.date : ''}</small><p>{text}</p>
+            <span>{revisionLabel(item.type)}</span><small>{item.author || label('Unknown author', '未知作者')}{item.date ? ' · ' + new Date(item.date).toLocaleString() : ''}</small>{item.deletedText && <p className="rho-docx-deleted">{label('Deleted: ', '删除：')}<del>{item.deletedText}</del></p>}{item.insertedText && <p className="rho-docx-inserted">{label('Inserted: ', '新增：')}<ins>{item.insertedText}</ins></p>}{!item.deletedText && !item.insertedText && <p>{text}</p>}
           </button>
           <div><button disabled={s.busy} onClick={() => run(() => decide(s, item, 'accept'))}>{label('Accept', '接受')}</button><button disabled={s.busy} onClick={() => run(() => decide(s, item, 'reject'))}>{label('Reject', '拒绝')}</button></div>
         </li>;
@@ -209,14 +225,18 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
         <button aria-pressed={s?.mode === 'editing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'editing'), notify(s))}>{label('Edit', '编辑')}</button>
         <button aria-pressed={s?.mode === 'suggesting'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'suggesting'), notify(s))}>{label('Track changes', '修订')}</button>
       </div>
-      <button aria-pressed={!!s?.markup} disabled={!s?.ready} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
+      <button aria-pressed={!!s?.markup} disabled={!s?.ready || s.busy} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
       <button aria-pressed={showRevisions} onClick={() => setShowRevisions(value => !value)}>{showRevisions ? label('Hide review list', '隐藏修订列表') : label('Review list', '修订列表')}</button>
       <button className="rho-docx-save" disabled={!s?.ready || s.busy || s.conflict || !s.dirty && !s.pending} onClick={() => s && void save(s)}>{s?.busy ? label('Saving…', '保存中…') : s?.pending ? label('Retry save', '重试保存') : label('Save', '保存')}</button>
-      <button disabled={!s?.ready || s.busy} onClick={() => s && run(async () => { if (s.pending) download(s.pending.bytes, name); else { const blob = await s.editor!.export({ triggerDownload: false }); if (!blob) throw new Error('SuperDoc did not export the document.'); download(new Uint8Array(await blob.arrayBuffer()), name); } })}>{label('Download copy', '下载副本')}</button>
+      <button disabled={!s?.ready || s.busy} onClick={() => s && run(async () => { if (s.pending) download(s.pending.bytes, name); else { const blob = await s.editor!.export(docxReviewExport); if (!blob) throw new Error('SuperDoc did not export the document.'); download(new Uint8Array(await blob.arrayBuffer()), name); } })}>{label('Download copy', '下载副本')}</button>
       <button disabled={!s || s.busy} onClick={() => s && void reload(s)}>{label('Reopen', '重新打开')}</button>
       <button aria-expanded={showHistory} disabled={!s?.ready} onClick={() => { setShowHistory(value => !value); if (s) void refreshHistory(s); }}>{label('History', '历史版本')} {s?.history.length ? '(' + s.history.length + ')' : ''}</button>
       {s?.dirty && <span className="rho-docx-dirty" role="status">{label('Unsaved edits', '有未保存修改')}</span>}
     </div>
+    {s?.ready && <div className="rho-docx-review-status" role="status">
+      <span>{s.mode === 'suggesting' ? label('Recording revisions', '正在记录修订') : s.mode === 'editing' ? label('Direct editing — new edits are not tracked', '普通编辑：新修改不记录留痕') : label('Read-only preview', '只读预览')}</span>
+      <span>{s.markup ? label('Markup shown: ', '留痕已显示：') : label('Final text shown; revisions retained', '当前显示终稿；修订记录仍保留')}{s.markup && <><ins>{label('insertions', '新增下划线')}</ins> · <del>{label('deletions', '删除线')}</del></>}</span>
+    </div>}
     {(problem || s?.error) && <p className="rho-docx-alert" role="alert">{problem || s?.error}{s?.pending && <span> {label('The same save is retained for retry.', '当前保存请求已保留，可重试。')}</span>}</p>}
     {s?.conflict && <p className="rho-docx-alert" role="alert">{label('This file changed on disk. Your edited bytes are retained; download a copy or reopen the latest file.', '磁盘文件已变更。编辑内容仍保留；请下载副本或重新打开最新版。')}</p>}
     {s?.message && <p className="rho-docx-message" role="status">{s.message}</p>}
