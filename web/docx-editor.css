@@ -48,3 +48,10 @@
 .rho-docx-review-status del, .rho-docx-deleted del { color:#b42318; text-decoration:line-through; }
 .rho-docx-revision-target { display:block; }
 .rho-docx-revisions .rho-docx-deleted, .rho-docx-revisions .rho-docx-inserted { display:block; }
+
+.rho-docx-citations { padding: 10px 14px; border-bottom: 1px solid var(--border, #d9dee8); background: var(--surface, #fff); max-height: 230px; overflow: auto; }
+.rho-docx-citation-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rho-docx-citations p { font-size: 12px; opacity: .8; margin: 6px 0; }
+.rho-docx-citations ul { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; padding: 0; }
+.rho-docx-citations li { max-width: 100%; }
+.rho-docx-citations li button { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

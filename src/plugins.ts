@@ -206,7 +206,11 @@ export class ProjectPlugins {
     const c = assembly.config;
     const documents = assembly.optional('documents'), files = assembly.optional('files'), tables = assembly.optional('tables'), charts = assembly.optional('charts'), media = assembly.optional('media'), r = assembly.optional('r'), agent = assembly.optional('agent'), annotations = assembly.optional('annotations');
     const sources = assembly.sourceFolders.get(projectId), paths = sources?.length && files ? new files.ProjectPaths(root, sources) : undefined;
-    if (documents) this.documents = new documents.Documents(root, { maxBufferBytes: 4 * 1024 * 1024, ...c.documents }, paths);
+    if (documents) this.documents = new documents.Documents(root, {
+      maxBufferBytes: 4 * 1024 * 1024,
+      maxDocuments: 1024,
+      ...c.documents
+    }, paths);
     if (files) {
       const validators: DeclarationValidator[] = [tables?.declarationValidator, media?.declarationValidator, r?.declarationValidator].filter((v): v is DeclarationValidator => !!v);
       this.files = new files.Files(root, projectId, only(files.fileLimits, c.resources), validators, paths);

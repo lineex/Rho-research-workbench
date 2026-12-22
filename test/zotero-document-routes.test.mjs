@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import{tmpdir}from'node:os';
+import{RhoService}from'../dist/server.js';
+import{ZoteroDocuments}from'../dist/zotero-documents.js';
+import{CheckedClient}from'./checked-client.mjs';
+import{BrowserClient}from'../dist/browser.js';
+import{fixtureDocx}from'./support/docx-fixture.mjs';
+
+test('Zotero DOCX routes enforce local-person, origin, document and lease scope without starting a Host',async t=>{
+ const root=await fs.mkdtemp(path.join(tmpdir(),'rho-zotero-routes-'));
+ const service=await new RhoService({root,stateDir:path.join(root,'.state'),plugins:['documents','files'],coreBinary:'/missing',rscript:'/missing',example:false}).start();
+ t.after(async()=>{await service.close();assert.equal(path.dirname(root),path.resolve(tmpdir()));await fs.rm(root,{recursive:true,force:true});});
+ service.bridge.ensureOwnedHost=async()=>{throw Error('route must not start a Host');};
+ const client=new CheckedClient({url:service.url,token:service.adminToken});const p=await client.call('project.create',{name:'route QA'});await fs.writeFile(path.join(p.root,'draft.docx'),fixtureDocx());await fs.writeFile(path.join(p.root,'text.md'),'text');
+ let writes=0;service.zoteroDocuments.close();service.zoteroDocuments=new ZoteroDocuments(async()=>{writes++;return Response.json({command:'Document.complete',arguments:[]});});
+ const body={projectId:p.id,path:'draft.docx',id:crypto.randomUUID(),docId:crypto.randomUUID(),command:'refresh'};
+ const post=(action,value=body,headers={})=>fetch(service.url+'/api/rho/zotero-document/'+action,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(value)});
+ const err=async(response,kind)=>{assert.equal(response.ok,false);const result=await response.json();assert.equal(result.error.kind,kind);};
+ await err(await post('start',body,{origin:'https://other.test'}),'origin');
+ await err(await post('start',body,{'sec-fetch-site':'cross-site'}),'origin');
+ await err(await post('start',body,{authorization:'Bearer wrong'}),'unauthorized');
+ await err(await post('start',{...body,path:'../draft.docx'}),'scope');
+ await err(await post('start',{...body,path:'text.md'}),'invalid');
+ const pair=await service.browser.createPairing();const grant=await BrowserClient.pair(service.url,pair.code,(url,init)=>fetch(url,{...init,headers:{...init.headers,origin:service.url}}));
+ await err(await post('start',body,{authorization:'Bearer '+grant.token}),'scope');
+ assert.equal(writes,0);
+ const local=new BrowserClient({url:service.url});const started=await local.zoteroDocument('start',body);assert.equal(started.id,body.id);
+ await new Promise(r=>setTimeout(r,20));assert.equal((await local.zoteroDocument('poll',body)).done,true);assert.equal(writes,1);
+ assert.equal((await post('start',body)).ok,true);assert.equal(writes,1,'retry preserves native command identity');
+ await err(await post('start',{...body,command:'setDocPrefs'}),'conflict');
+ await fs.writeFile(path.join(p.root,'other.docx'),fixtureDocx());await err(await post('poll',{...body,path:'other.docx'}),'scope');
+ assert.deepEqual(await fs.readFile(path.join(p.root,'draft.docx')),fixtureDocx(),'citation control routes never save the document implicitly');
+});

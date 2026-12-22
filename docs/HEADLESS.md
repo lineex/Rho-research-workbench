@@ -572,7 +572,7 @@ Configure scalar service/request limits and nested `documents`, `resources`,
 | R script snapshots | `r.maxScriptBytes` 1 MiB, independent of Documents | Reject planning for oversized disk/buffer code before dispatch. |
 | Logs/events | `maxLogPageBytes` 64 KiB; `eventRetention` 256; `maxSubscriptions` 8; `maxEventBytes` 64 KiB | Reject oversized pages/subscriptions; slow or old observers receive a gap. |
 | Context/Agent | `maxContexts` 128; `maxContextBytes` 1 MiB; `maxBindings` 64; `maxActivities` 256 | Reject new context/bindings; evict oldest receipts with cursor facts. |
-| Documents | 1024 retained buffers by default (`documents.maxDocuments` is configurable); 1 MiB each; 8 MiB total and undo per buffer | Reject over-budget changes; preserve acknowledged content/undo. |
+| Documents | 1024 retained buffers by default (`documents.maxDocuments` is configurable); 4 MiB each; 8 MiB total and undo per buffer | Reject over-budget changes; preserve acknowledged content/undo. |
 | Artifacts/rows | 64 MiB/file; 1024 resources; 512 MiB retained bytes; 100,000 rows | Reject over-budget reads/registration; preserve prior bytes. |
 | Pages/previews | 1000 rows/page; 20,000 chart points; 64 KiB byte/object/completion reads | Reject oversized requests; declare chart sampling. |
 | Retained owner metadata | `maxRetainedMetadataBytes` 32 MiB and `documents.maxDocuments` (default 1024) | Reject oversized observations; keep owner files. |

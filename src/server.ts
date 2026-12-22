@@ -24,6 +24,7 @@ import { DocxState, docxLimits } from './docx-state.js';
 import { handleProjectDoctor, handleProjectEntries, handleProjectOpenFile } from './routes/project-inspection.js';
 import { readManuscript } from './manuscript.js';
 import { zoteroSearch, zoteroStyles, zoteroCitation } from './zotero.js';
+import { ZoteroDocuments } from './zotero-documents.js';
 import { handleNotesAppend } from './routes/notes-append.js';
 import { handleWorkspaceRestore } from './routes/workspace-restore.js';
 import { handleCaptureExport } from './routes/capture-export.js';
@@ -229,6 +230,7 @@ const extraReadOnlyMethods = new Set([
 ]);
 const isReadOnlyApiMethod = (method: string) => applicationEffects[method] === 'read' || extraReadOnlyMethods.has(method);
 export class RhoService {
+  private readonly zoteroDocuments = new ZoteroDocuments();
   extensions: Extensions; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
   // What the start did about the project Rho ships, if anything.
   example: ExampleSeed | null = null;
@@ -790,6 +792,23 @@ export class RhoService {
       requireThat(!this.closing, 'unavailable', 'The service is closing; preserve original identities and reconnect to observe.');
       const url = new URL(req.url ?? '/', this.url);
       requireThat(req.headers.host === new URL(this.url).host && (!req.headers.origin || req.headers.origin === this.url), 'origin', 'Host or Origin is not authorized for this local service.');
+      if (url.pathname.startsWith('/api/rho/zotero-document/')) {
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Zotero document requests use JSON POST without query parameters.');
+        const principal = this.authenticate(req, 'document.read');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Zotero document dialogs belong to the local person.');
+        const body = await this.readBody(req, 2 * 1024 * 1024);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body) && typeof body.projectId === 'string' && typeof body.path === 'string', 'invalid', 'A project and DOCX path are required.');
+        const project = await this.state.project(body.projectId, principal);
+        const status = await this.docxState.status(project, body.path);
+        const owner = { principalId: principal.id, projectId: project.id, path: status.path };
+        const action = url.pathname.slice('/api/rho/zotero-document/'.length);
+        const value = action === 'start' ? this.zoteroDocuments.start(owner, body.id, body.command, body.docId)
+          : action === 'poll' ? this.zoteroDocuments.poll(owner, body.id)
+          : action === 'respond' ? this.zoteroDocuments.respond(owner, body.id, body.sequence, body.value)
+          : action === 'cancel' ? this.zoteroDocuments.cancel(owner, body.id) : undefined;
+        requireThat(value, 'not_found', 'Unknown Zotero document operation.');
+        this.json(res, 200, { apiVersion, ok: true, value }); return;
+      }
       if (url.pathname.startsWith('/api/rho/docx/')) {
         requireThat(!url.search || url.pathname === '/api/rho/docx/save', 'invalid', 'DOCX requests do not accept extra query parameters.');
         const action = url.pathname.slice('/api/rho/docx/'.length);
@@ -2039,6 +2058,7 @@ export class RhoService {
     return this.state.principals.some(p => p.id === id && p.tokenHash === tokenHash && p.methods.includes('observation.snapshot') && (!p.expiresAt || Date.parse(p.expiresAt) > Date.now()));
   }
   async close(options: { stopSessions?: boolean } = {}) {
+    this.zoteroDocuments.close();
     this.extensions.close();
     this.closing = true;
     this.folderPicker.close();
