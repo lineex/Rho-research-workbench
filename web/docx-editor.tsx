@@ -4,6 +4,7 @@ import type { TrackChangesItem, TrackChangesSlice } from 'superdoc/ui';
 import 'superdoc/style.css';
 import type { BrowserClient, DocxSaveResult, DocxVersionRef } from '../src/browser.js';
 import './docx-editor.css';
+import { ZoteroDocxAdapter, runZoteroDocx } from './docx-zotero.js';
 import { applyDocxReviewDisplay, createDocxReviewState, docxReviewExport, selectDocxMode, type DocxMode as Mode } from './docx-review.js';
 
 type Pending = { bytes: Uint8Array; expectedDigest: string; contentDigest: string; changeId: string };
@@ -11,6 +12,7 @@ type Session = {
   key: string; frame: HTMLDivElement; toolbar: HTMLDivElement; canvas: HTMLDivElement; editor?: SuperDoc;
   client: BrowserClient; projectId: string; path: string; principalId?: string; digest: string;
   ready: boolean; busy: boolean; dirty: boolean; conflict: boolean; mode: Mode; markup: boolean;
+  citing?: AbortController; citationFields?: { id: string; text: string }[];
   error: string; message: string; history: DocxVersionRef[]; review?: TrackChangesSlice; pending?: Pending;
   listeners: Set<() => void>; touched: number; dead: boolean; suppressUpdates: number; opening?: Promise<void>; stopReview?: () => void; stopMode?: () => void; applyingMode: boolean;
 };
@@ -30,7 +32,7 @@ function setMode(s: Session, mode = s.mode) {
   s.frame.dataset.mode = s.mode;
   s.frame.dataset.markup = String(s.markup);
 }
-function dispose(s: Session) { s.dead = true; s.stopReview?.(); s.stopMode?.(); s.editor?.destroy(); s.editor = undefined; s.frame.remove(); sessions.delete(s.key); }
+function dispose(s: Session) { s.citing?.abort(); s.dead = true; s.stopReview?.(); s.stopMode?.(); s.editor?.destroy(); s.editor = undefined; s.frame.remove(); sessions.delete(s.key); }
 function download(bytes: Uint8Array, name: string) {
   const url = URL.createObjectURL(new Blob([bytes.slice().buffer], { type: mime }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click();
@@ -153,6 +155,38 @@ async function decide(s: Session, item: TrackChangesItem, action: 'accept' | 're
     s.applyingMode = false; s.busy = false; setMode(s); notify(s);
   }
 }
+async function citationFields(s: Session) {
+  if (!s.editor?.activeEditor?.doc) return;
+  const fields = await s.editor.activeEditor.doc.fields.list({ limit: 1001 });
+  s.citationFields = fields.items.filter(f => /^\s*ADDIN\s+ZOTERO_ITEM\s/.test(f.instruction)).map(f => ({ id: f.address.fieldId ?? '', text: f.resolvedText }));
+  notify(s);
+}
+async function cite(s: Session, command: 'addEditCitation' | 'addEditBibliography' | 'refresh' | 'setDocPrefs', selectedField?: string) {
+  if (!s.ready || !s.editor?.activeEditor?.doc || s.busy || s.mode === 'viewing' || s.pending) return;
+  const previousDirty = s.dirty;
+  s.busy = true; s.error = ''; s.message = label('Complete the citation or style dialog in Zotero. Keep this view open.', '请在 Zotero 中完成文献或格式选择，并保持此窗口打开。');
+  s.citing = new AbortController(); notify(s);
+  let adapter: ZoteroDocxAdapter | undefined, completed = false;
+  try {
+    const cursor = await s.editor.activeEditor.doc.selection.current();
+    // Public field/history mutations require an editable engine. Lock only human
+    // input while Zotero runs; viewing mode would reject every native callback.
+    s.canvas.inert = true; s.toolbar.inert = true;
+    s.editor.setDocumentMode('editing');
+    adapter = new ZoteroDocxAdapter(s.editor, cursor, selectedField); await adapter.begin();
+    await runZoteroDocx(s.client, s.projectId, s.path, adapter, command, s.citing.signal);
+    s.dirty = previousDirty || adapter.mutations > 0; completed = true;
+    s.message = label('Zotero citations updated in the current draft. Save to write the DOCX.', 'Zotero 引用已更新到当前草稿，请保存 DOCX。');
+  } catch (error) {
+    try { await adapter?.finish(false); } catch (rollback) { s.dirty = true; s.error = detail(rollback); }
+    s.error ||= detail(error); s.message = '';
+    if (!s.error.includes('rollback')) s.dirty = previousDirty;
+  } finally {
+    s.canvas.inert = false; s.toolbar.inert = false;
+    s.citing = undefined; s.busy = false; setMode(s); notify(s);
+    if (completed) await citationFields(s);
+  }
+}
 function revisionLabel(type: string) {
   return ({ insertion: label('Insertion', '新增'), deletion: label('Deletion', '删除'), replacement: label('Replacement', '替换'), formatting: label('Formatting', '格式修改') } as Record<string, string>)[type] ?? type;
 }
@@ -174,7 +208,7 @@ function RevisionPanel({ session: s, run }: { session: Session; run: (action: ()
 }
 function keyHash(value: string) { let hash = 2166136261; for (let i=0;i<value.length;i++) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619); return (hash >>> 0).toString(36); }
 export function DocxEditor({ client, projectId, path, principalId }: { client: BrowserClient; projectId: string; path: string; principalId?: string }) {
-  const [session, setSession] = useState<Session>(), [problem, setProblem] = useState(''), [showHistory, setShowHistory] = useState(false), [showRevisions, setShowRevisions] = useState(false), [selectedVersion, setSelectedVersion] = useState(''), [, render] = useState(0);
+  const [session, setSession] = useState<Session>(), [problem, setProblem] = useState(''), [showHistory, setShowHistory] = useState(false), [showRevisions, setShowRevisions] = useState(false), [showCitations, setShowCitations] = useState(false), [selectedVersion, setSelectedVersion] = useState(''), [, render] = useState(0);
   const cleanup = useRef<(() => void) | null>(null);
   const key = useMemo(() => JSON.stringify([projectId, principalId ?? '', path]), [projectId, principalId, path]);
   useEffect(() => {
@@ -227,7 +261,8 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
       </div>
       <button aria-pressed={!!s?.markup} disabled={!s?.ready || s.busy} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
       <button aria-pressed={showRevisions} onClick={() => setShowRevisions(value => !value)}>{showRevisions ? label('Hide review list', '隐藏修订列表') : label('Review list', '修订列表')}</button>
-      <button className="rho-docx-save" disabled={!s?.ready || s.busy || s.conflict || !s.dirty && !s.pending} onClick={() => s && void save(s)}>{s?.busy ? label('Saving…', '保存中…') : s?.pending ? label('Retry save', '重试保存') : label('Save', '保存')}</button>
+      <button aria-expanded={showCitations} disabled={!s?.ready} onMouseDown={event => event.preventDefault()} onClick={() => { setShowCitations(value => !value); if (s) run(() => citationFields(s)); }}>Zotero {label('Citations', '文献引用')}</button>
+      <button className="rho-docx-save" disabled={!s?.ready || s.busy || s.conflict || !s.dirty && !s.pending} onClick={() => s && void save(s)}>{s?.citing ? label('Zotero…', 'Zotero 处理中…') : s?.busy ? label('Saving…', '保存中…') : s?.pending ? label('Retry save', '重试保存') : label('Save', '保存')}</button>
       <button disabled={!s?.ready || s.busy} onClick={() => s && run(async () => { if (s.pending) download(s.pending.bytes, name); else { const blob = await s.editor!.export(docxReviewExport); if (!blob) throw new Error('SuperDoc did not export the document.'); download(new Uint8Array(await blob.arrayBuffer()), name); } })}>{label('Download copy', '下载副本')}</button>
       <button disabled={!s || s.busy} onClick={() => s && void reload(s)}>{label('Reopen', '重新打开')}</button>
       <button aria-expanded={showHistory} disabled={!s?.ready} onClick={() => { setShowHistory(value => !value); if (s) void refreshHistory(s); }}>{label('History', '历史版本')} {s?.history.length ? '(' + s.history.length + ')' : ''}</button>
@@ -240,6 +275,16 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
     {(problem || s?.error) && <p className="rho-docx-alert" role="alert">{problem || s?.error}{s?.pending && <span> {label('The same save is retained for retry.', '当前保存请求已保留，可重试。')}</span>}</p>}
     {s?.conflict && <p className="rho-docx-alert" role="alert">{label('This file changed on disk. Your edited bytes are retained; download a copy or reopen the latest file.', '磁盘文件已变更。编辑内容仍保留；请下载副本或重新打开最新版。')}</p>}
     {s?.message && <p className="rho-docx-message" role="status">{s.message}</p>}
+    {showCitations && s && <section className="rho-docx-citations" aria-label={label('Zotero citations', 'Zotero 文献引用')}>
+      <div className="rho-docx-citation-actions">
+        <strong>Zotero</strong>
+        {([['addEditCitation', 'Add / edit citation', '添加 / 编辑引用'], ['addEditBibliography', 'Bibliography', '参考文献列表'], ['refresh', 'Refresh citations', '刷新引用'], ['setDocPrefs', 'Citation style', '引用格式']] as const).map(([command, en, cn]) => <button key={command} disabled={!s.ready || s.busy || s.mode === 'viewing' || !!s.pending} onMouseDown={event => event.preventDefault()} onClick={() => run(() => cite(s, command))}>{label(en, cn)}</button>)}
+        {s.citing && <button onClick={() => s.citing?.abort()}>{label('Cancel Zotero operation', '取消 Zotero 操作')}</button>}
+      </div>
+      <p>{label('Open Zotero desktop on this machine. Place the cursor in the document body, then add a citation. Uses Zotero’s native chooser and CSL styles; no MCP plugin required. Generated fields update directly; ordinary typing still follows the selected track-changes mode. Rho uses Zotero’s loopback HTTP port 23119 by default; set RHO_ZOTERO_HTTP_PORT when Zotero is configured for another local port.', '请在本机打开 Zotero 桌面端，将光标放在正文中后添加引用。使用 Zotero 原生选文献窗口及 CSL 格式，无需 MCP 插件。自动生成的引用域直接更新，普通正文输入仍遵循所选修订模式。Rho 默认使用 Zotero 本地回环 HTTP 端口 23119；如果 Zotero 使用其他端口，请将 RHO_ZOTERO_HTTP_PORT 设置为同一端口。')}</p>
+      <p>{label('In-text citation styles are supported. Footnotes, cross-paragraph imported fields and exact bibliography paragraph layout are not supported. Rho preserves structured fields and preferences in DOCX; Word/Zotero round-trip interoperability is not certified.', '支持正文内引用格式；暂未接入脚注引用、跨段导入域及参考文献精确段落排版。结构化引用与设置保存在 DOCX 中，尚未认证 Word/Zotero 往返兼容性。')}</p>
+      {!!s.citationFields?.length && <ul>{s.citationFields.map(field => <li key={field.id}><button disabled={s.busy || s.mode === 'viewing' || !!s.pending} onMouseDown={event => event.preventDefault()} onClick={() => run(() => cite(s, 'addEditCitation', field.id))}>{label('Edit citation: ', '编辑引用：')}{field.text || '(Zotero)'}</button></li>)}</ul>}
+    </section>}
     {showHistory && s && <section className="rho-docx-history" aria-label={label('DOCX history', 'DOCX 历史版本')}>
       <strong>{label('Retained versions', '已保留版本')}</strong>
       {!s.history.length ? <span>{label('No saved history yet. The first save creates a retained version.', '暂无历史版本；首次保存时将先保留当前文件。')}</span> : <>

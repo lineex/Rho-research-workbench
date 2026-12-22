@@ -209,6 +209,9 @@ export class BrowserClient {
     const result = await response.json().catch(() => ({ error: { kind: 'storage', message: `Rho returned HTTP ${response.status}.` } }));
     throw new BrowserApiError(result.error);
   }
+  async zoteroDocument(action: 'start' | 'poll' | 'respond' | 'cancel', input: Record<string, unknown>): Promise<{ id: string; sequence: number; pending: boolean; done: boolean; cancelled: boolean; error?: string; request?: { command: string; arguments: unknown[] } }> {
+    return this.browserPost('/api/rho/zotero-document/' + action, input);
+  }
   async docxStatus(projectId: string, path: string, signal?: AbortSignal): Promise<DocxStatus> {
     const fetcher = this.fetcher;
     const response = await fetcher(new URL('/api/rho/docx/status', this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/json'), body: JSON.stringify({ projectId, path }), signal: signal ?? AbortSignal.timeout(30000) });
