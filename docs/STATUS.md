@@ -1,8 +1,10 @@
 # Rho status
 
-Updated: 2026-12-20.
+Updated: 2026-12-22.
 
 ## Current focus
+
+- **Automatic DOCX revision recording** (2026-12-22, local installation): [the follow-up episode](records/DOCX-REVIEW-DISPLAY.md#automatic-recording-follow-up) changes fresh DOCX sessions from preview to suggesting, with markup visible. New edits track without a separate opt-in; direct editing is explicitly labeled untracked in both mode controls. Thirteen focused tests, web typecheck/build and documentation checks passed. Live checks covered automatic insertion/replacement/deletion, further input while markup is hidden, save/reopen, accept/reject followed by more input, per-document independence and a cold browser reload. Exported OOXML retained revision authors and dates; the formal manuscript hash stayed unchanged. Assets were deployed without restarting user sessions. This is Rho editor recording, not tracking of external disk writes or an assertion of desktop Word round-trip compatibility.
 
 - **DOCX tracked-change display** (2026-12-20, local installation): [the review episode](records/DOCX-REVIEW-DISPLAY.md) reproduces and repairs markup state drift in SuperDoc 2.41.1 editing/suggesting modes. All three modes now honor show/hide, track-changes mode reveals marks, and native toolbar controls stay synchronized. Ten focused regressions and web typecheck/build passed. Real browser checks covered insertion/replacement, hiding markup, save/reopen, download, accept/reject and continued tracking; OOXML checks confirmed preserved revisions. A read-only check found no embedded revision records in the user's current manuscript; no historical edits were inferred. Web assets are deployed locally without restarting the service or user sessions. The startup fingerprint differs after the asset-only deployment; new asset loading was verified separately. Desktop Word round-trip, formatting/comment regressions and a full application suite were not run for this fix.
 

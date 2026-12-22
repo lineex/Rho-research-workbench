@@ -3,6 +3,12 @@
  * is still needed for the mounted editing/suggesting render projection. */
 export type DocxMode = 'viewing' | 'editing' | 'suggesting';
 export interface DocxReviewState { mode: DocxMode; markup: boolean }
+// Each fresh document records new edits without requiring a separate opt-in.
+// Keep this per-session: hiding markup or choosing direct editing in one file
+// must not disable recording in the next file.
+export function createDocxReviewState(): DocxReviewState {
+  return { mode: 'suggesting', markup: true };
+}
 export interface DocxReviewEditor {
   setDocumentMode(mode: DocxMode): void;
   setViewingOptions(options: { trackedChanges: 'markup' | 'final'; comments: boolean }): void;
