@@ -5,11 +5,35 @@ import ts from 'typescript';
 
 const source = await fs.readFile(new URL('../web/docx-review.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText;
-const { applyDocxReviewDisplay, selectDocxMode, docxReviewExport } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
+const { applyDocxReviewDisplay, createDocxReviewState, selectDocxMode, docxReviewExport } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 function fakeEditor() {
   const calls = [];
   return { calls, setViewingOptions: value => calls.push(['viewing', value]), setDocumentMode: value => calls.push(['mode', value]), setTrackedChangesPreferences: value => calls.push(['projection', value]) };
 }
+test('fresh DOCX sessions automatically record edits and reveal markup', () => {
+  const state = createDocxReviewState(), editor = fakeEditor();
+  assert.deepEqual(state, { mode: 'suggesting', markup: true });
+  applyDocxReviewDisplay(editor, state);
+  assert.deepEqual(editor.calls[1], ['mode', 'suggesting']);
+});
+test('direct editing and hidden markup in one session do not leak into another', () => {
+  const first = createDocxReviewState();
+  selectDocxMode(first, 'editing'); first.markup = false;
+  const next = createDocxReviewState();
+  assert.notEqual(first, next);
+  assert.deepEqual(next, { mode: 'suggesting', markup: true });
+});
+test('hiding markup after automatic start keeps recording through repeated locks', () => {
+  const state = createDocxReviewState(), editor = fakeEditor();
+  state.markup = false;
+  for (let i = 0; i < 3; i++) {
+    applyDocxReviewDisplay(editor, state, true);
+    applyDocxReviewDisplay(editor, state);
+    assert.deepEqual(state, { mode: 'suggesting', markup: false });
+    assert.deepEqual(editor.calls.at(-2), ['mode', 'suggesting']);
+    assert.deepEqual(editor.calls.at(-1), ['projection', { mode: 'final', enabled: true }]);
+  }
+});
 for (const mode of ['viewing', 'editing', 'suggesting']) for (const markup of [true, false]) {
   test(`DOCX ${mode}: ${markup ? 'markup' : 'final'} is applied after mode changes without disabling tracking`, () => {
     const editor = fakeEditor();

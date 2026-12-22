@@ -4,7 +4,7 @@ import type { TrackChangesItem, TrackChangesSlice } from 'superdoc/ui';
 import 'superdoc/style.css';
 import type { BrowserClient, DocxSaveResult, DocxVersionRef } from '../src/browser.js';
 import './docx-editor.css';
-import { applyDocxReviewDisplay, docxReviewExport, selectDocxMode, type DocxMode as Mode } from './docx-review.js';
+import { applyDocxReviewDisplay, createDocxReviewState, docxReviewExport, selectDocxMode, type DocxMode as Mode } from './docx-review.js';
 
 type Pending = { bytes: Uint8Array; expectedDigest: string; contentDigest: string; changeId: string };
 type Session = {
@@ -42,12 +42,12 @@ function createSession(client: BrowserClient, projectId: string, path: string, p
   const toolbar = document.createElement('div'); toolbar.className = 'rho-docx-native-toolbar';
   const scroller = document.createElement('div'); scroller.className = 'rho-docx-scroll';
   const canvas = document.createElement('div'); canvas.className = 'rho-docx-canvas'; scroller.append(canvas); frame.append(toolbar, scroller);
-  const s: Session = { key, frame, toolbar, canvas, client, projectId, path, principalId, digest: '', ready: false, busy: false, dirty: false, conflict: false, mode: 'viewing', markup: true, error: '', message: '', history: [], listeners: new Set(), touched: Date.now(), dead: false, suppressUpdates: 0, applyingMode: false };
+  const s: Session = { key, frame, toolbar, canvas, client, projectId, path, principalId, digest: '', ready: false, busy: false, dirty: false, conflict: false, ...createDocxReviewState(), error: '', message: '', history: [], listeners: new Set(), touched: Date.now(), dead: false, suppressUpdates: 0, applyingMode: false };
   sessions.set(key, s); return s;
 }
 function translations() {
-  return { 'zh-CN': {
-    'toolbar.toolbarAriaLabel':'格式工具栏','toolbar.bold':'加粗','toolbar.italic':'斜体','toolbar.underline':'下划线','toolbar.strikethrough':'删除线','toolbar.fontFamily':'字体','toolbar.fontSize':'字号','toolbar.highlight':'高亮颜色','toolbar.color':'文字颜色','toolbar.search':'查找','toolbar.link':'链接','toolbar.image':'插入图片','toolbar.table':'插入表格','toolbar.undo':'撤销','toolbar.redo':'重做','toolbar.trackChanges':'修订','toolbar.trackChangesAccept':'接受所选修订','toolbar.trackChangesReject':'拒绝所选修订','toolbar.trackChangesOriginal':'显示原始版本','toolbar.trackChangesFinal':'显示最终版本','toolbar.documentEditingMode':'编辑','toolbar.documentSuggestingMode':'修订','toolbar.documentViewingMode':'预览','toolbar.formattingMarks':'显示或隐藏格式标记','toolbar.zoom':'缩放','toolbar.measurementUnit':'度量单位',
+  return { en: { 'toolbar.documentEditingMode': 'Direct edit (untracked)', 'toolbar.documentSuggestingMode': 'Track changes (automatic)' }, 'zh-CN': {
+    'toolbar.toolbarAriaLabel':'格式工具栏','toolbar.bold':'加粗','toolbar.italic':'斜体','toolbar.underline':'下划线','toolbar.strikethrough':'删除线','toolbar.fontFamily':'字体','toolbar.fontSize':'字号','toolbar.highlight':'高亮颜色','toolbar.color':'文字颜色','toolbar.search':'查找','toolbar.link':'链接','toolbar.image':'插入图片','toolbar.table':'插入表格','toolbar.undo':'撤销','toolbar.redo':'重做','toolbar.trackChanges':'修订','toolbar.trackChangesAccept':'接受所选修订','toolbar.trackChangesReject':'拒绝所选修订','toolbar.trackChangesOriginal':'显示原始版本','toolbar.trackChangesFinal':'显示最终版本','toolbar.documentEditingMode':'直接编辑（不留痕）','toolbar.documentSuggestingMode':'修订（自动留痕）','toolbar.documentViewingMode':'预览','toolbar.formattingMarks':'显示或隐藏格式标记','toolbar.zoom':'缩放','toolbar.measurementUnit':'度量单位',
     'contextMenu.acceptChange':'接受修订','contextMenu.rejectChange':'拒绝修订','contextMenu.comment':'批注','contextMenu.cut':'剪切','contextMenu.copy':'复制','contextMenu.undo':'撤销','contextMenu.redo':'重做','search.findPlaceholder':'查找','search.replacePlaceholder':'替换','search.noResultsLabel':'无匹配结果',
     'loading.title':'正在打开文档','loading.openingMessage':'正在读取文档…','loading.preparingMessage':'正在准备页面…','loading.almostReadyMessage':'即将完成…','loading.failureTitle':'文档打开失败','loading.failureDefault':'打开文档时出错。','comments.addComment':'批注','comments.addReply':'回复','comments.cancel':'取消','comments.update':'更新','comments.retry':'重试','comments.showMore':'展开','comments.showLess':'收起','comments.inputPlaceholder':'添加批注','comments.acceptChange':'接受修订','comments.rejectChange':'拒绝修订'
   } };
@@ -63,8 +63,8 @@ async function openSession(s: Session, initial = false) {
     s.editor = new SuperDoc({
       selector: s.canvas,
       document: new File([current.bytes.slice().buffer], s.path.split('/').at(-1)!, { type: mime }),
-      documentMode: 'viewing', viewing: { trackedChanges: 'markup', comments: true }, trackChanges: { enabled: true }, allowSelectionInViewMode: true, locale: isChinese() ? 'zh-CN' : 'en',
-      telemetry: { enabled: false }, user: { name: 'Rho' }, translations: isChinese() ? translations() : undefined,
+      documentMode: s.mode, viewing: { trackedChanges: s.markup ? 'markup' : 'final', comments: true }, trackChanges: { enabled: true }, allowSelectionInViewMode: true, locale: isChinese() ? 'zh-CN' : 'en',
+      telemetry: { enabled: false }, user: { name: 'Rho' }, translations: translations(),
       ui: { toolbar: { container: s.toolbar, responsiveTo: 'container' }, search: true },
       onReady: ({ superdoc }) => {
         if (s.dead) return;
@@ -160,7 +160,7 @@ function RevisionPanel({ session: s, run }: { session: Session; run: (action: ()
   const changes = s.review?.items ?? [];
   return <aside className="rho-docx-revisions" aria-label={label('Tracked changes', '修订留痕')}>
     <header><strong>{label('Tracked changes', '修订记录')}</strong><span>{s.review?.total ?? changes.length}</span></header>
-    {!changes.length ? <p>{s.review?.status === 'pending' ? label('Loading revisions…', '正在读取修订…') : label('No tracked changes. Edits made outside Track changes mode are not recorded retroactively.', '此文档暂无修订记录。请在“修订”模式下修改；普通编辑不会补记为留痕。')}</p>
+    {!changes.length ? <p>{s.review?.status === 'pending' ? label('Loading revisions…', '正在读取修订…') : label('No tracked changes yet. Track changes is on by default for new edits in this editor. Earlier direct or external edits are not recorded retroactively.', '此文档暂无修订记录。在本编辑器内新修改默认自动留痕；此前直接编辑或外部修改不会补记。')}</p>
       : <ol>{changes.map(item => {
         const text = item.excerpt || item.insertedText || item.deletedText || item.formattingDeltaSummary || item.listLabel || item.subtype || item.type;
         return <li key={item.id} className={item.id === s.review?.activeId ? 'active' : ''}>
@@ -222,8 +222,8 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
     <div className="rho-docx-controls">
       <div className="rho-docx-modes" role="group" aria-label={label('Document mode', '文档模式')}>
         <button aria-pressed={s?.mode === 'viewing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'viewing'), notify(s))}>{label('Preview', '预览')}</button>
-        <button aria-pressed={s?.mode === 'editing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'editing'), notify(s))}>{label('Edit', '编辑')}</button>
-        <button aria-pressed={s?.mode === 'suggesting'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'suggesting'), notify(s))}>{label('Track changes', '修订')}</button>
+        <button aria-pressed={s?.mode === 'editing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'editing'), notify(s))}>{label('Direct edit (untracked)', '直接编辑（不留痕）')}</button>
+        <button aria-pressed={s?.mode === 'suggesting'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'suggesting'), notify(s))}>{label('Track changes (automatic)', '修订（自动留痕）')}</button>
       </div>
       <button aria-pressed={!!s?.markup} disabled={!s?.ready || s.busy} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
       <button aria-pressed={showRevisions} onClick={() => setShowRevisions(value => !value)}>{showRevisions ? label('Hide review list', '隐藏修订列表') : label('Review list', '修订列表')}</button>
@@ -234,7 +234,7 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
       {s?.dirty && <span className="rho-docx-dirty" role="status">{label('Unsaved edits', '有未保存修改')}</span>}
     </div>
     {s?.ready && <div className="rho-docx-review-status" role="status">
-      <span>{s.mode === 'suggesting' ? label('Recording revisions', '正在记录修订') : s.mode === 'editing' ? label('Direct editing — new edits are not tracked', '普通编辑：新修改不记录留痕') : label('Read-only preview', '只读预览')}</span>
+      <span>{s.mode === 'suggesting' ? label('Automatic tracking on — new edits are recorded even when markup is hidden', '自动留痕已开启：新修改会记录修订，隐藏留痕仍继续记录') : s.mode === 'editing' ? label('Direct editing — new edits are not tracked', '普通编辑：新修改不记录留痕') : label('Read-only preview', '只读预览')}</span>
       <span>{s.markup ? label('Markup shown: ', '留痕已显示：') : label('Final text shown; revisions retained', '当前显示终稿；修订记录仍保留')}{s.markup && <><ins>{label('insertions', '新增下划线')}</ins> · <del>{label('deletions', '删除线')}</del></>}</span>
     </div>}
     {(problem || s?.error) && <p className="rho-docx-alert" role="alert">{problem || s?.error}{s?.pending && <span> {label('The same save is retained for retry.', '当前保存请求已保留，可重试。')}</span>}</p>}
