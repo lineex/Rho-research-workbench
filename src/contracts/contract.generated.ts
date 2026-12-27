@@ -2794,6 +2794,16 @@ export interface RhoSharedAddOutput {
   describe?: {
     enabled: boolean;
   };
+  detected?: {
+    acpCommand?: string[];
+    configured: boolean;
+    directConnect?: ('claude-code' | 'codex') | null;
+    hasRhoSkill?: boolean;
+    id: string;
+    kind: 'desktop' | 'cli' | 'both';
+    name: string;
+    panelBackend?: string | null;
+  }[];
   installed?: {
     command: string[];
     id: string;

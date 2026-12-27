@@ -18,7 +18,7 @@ test('Studio keeps More tools open until selection and exposes clickable convers
     await service.start();
     const client = new CheckedClient({ url: service.url, token: service.adminToken });
     const [project] = await client.call('project.list', {});
-    const page = await browser.newPage({ viewport: { width: 1440, height: 870 } });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 870 } });
     page.setDefaultTimeout(10000);
     await page.goto(service.url + '/#project=' + project.id + '&page=studio&workspace=workspace&panel=none');
     await page.getByText('Views', { exact: true }).first().click();
@@ -92,7 +92,7 @@ test('Views scrolls once and Files opens the original text of tables beyond the 
     await service.start();
     const client = new CheckedClient({ url: service.url, token: service.adminToken });
     const project = await client.call('project.open', { path: 'Tables' });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 760 } });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 760 } });
     page.setDefaultTimeout(10000);
     await page.goto(service.url + '/#project=' + project.id + '&page=studio&workspace=workspace&panel=none');
     await page.getByText('Views', { exact: true }).first().click();

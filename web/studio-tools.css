@@ -72,7 +72,7 @@
 .manuscript-status { display:grid; gap:5px; min-width:0; padding-top:2px; }
 .manuscript-status-labels { display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--color-muted); font-size:11.5px; }
 .manuscript-state { padding:2px 7px; border-radius:999px; background:var(--color-selected); color:var(--color-accent-strong); font-weight:600; }
-.manuscript-state.state-missing,.manuscript-state.state-unavailable { background:var(--color-well); color:var(--color-danger); }
+.manuscript-state.state-missing,.manuscript-state.state-unavailable { background:var(--color-well); color:var(--color-failed); }
 .manuscript-path { overflow:hidden; color:var(--color-ink); font:11.5px/1.4 var(--font-mono,ui-monospace,Consolas,monospace); text-overflow:ellipsis; white-space:nowrap; }
 .manuscript-meta { color:var(--color-meta); font-size:11px; }
 .manuscript-actions { display:flex; flex-wrap:wrap; gap:6px; }

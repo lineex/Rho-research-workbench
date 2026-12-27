@@ -84,6 +84,14 @@ async function callTool(name: string, args: Record<string, unknown>) {
 
 const cleanText = (value: unknown, maximum = 2000) => typeof value === 'string' ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, maximum) : '';
 
+function creatorNames(value: unknown) {
+  if (!Array.isArray(value)) return cleanText(value, 1500);
+  return cleanText(value.map(person => {
+    if (typeof person === 'string') return person;
+    return cleanText(person?.name) || [cleanText(person?.firstName), cleanText(person?.lastName)].filter(Boolean).join(' ');
+  }).filter(Boolean).join(', '), 1500);
+}
+
 export async function zoteroSearch(q: string, limit: number, offset: number, libraryID?: number) {
   const raw = await callTool('search_library', { q: q.trim(), limit, offset, mode: 'minimal', ...(libraryID ? { libraryID } : {}) });
   const value = raw;
@@ -92,7 +100,7 @@ export async function zoteroSearch(q: string, limit: number, offset: number, lib
   return {
     results: rows.slice(0, limit).map((item: any) => ({
       key: cleanText(item?.key ?? item?.itemKey, 128), title: cleanText(item?.title, 1000),
-      creators: cleanText(item?.creators ?? (Array.isArray(item?.authors) ? item.authors.map((author: any) => typeof author === 'string' ? author : [author?.firstName, author?.lastName].filter(Boolean).join(' ')).join(', ') : ''), 1500),
+      creators: creatorNames(item?.creators) || creatorNames(item?.authors),
       date: cleanText(item?.date ?? item?.year, 80), publicationTitle: cleanText(item?.publicationTitle ?? item?.journal, 500), doi: cleanText(item?.DOI ?? item?.doi, 200), itemType: cleanText(item?.itemType, 100),
     })).filter((item: any) => /^[A-Z0-9]{8}$/.test(item.key) && item.title),
     pagination: {

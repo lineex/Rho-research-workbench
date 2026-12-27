@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 359330,
-    "sha256": "f86509bb7bb06f7ef0970272f89b72880ad521fa82e039e8171e3f1e910b4930"
+    "bytes": 361067,
+    "sha256": "a5b84d6f4408281a9fc8ffa7a3e686c915baadedcedb35da199b58ea0bdd671e"
   },
   "operations": {
     "action.cancel": {
@@ -337,13 +337,13 @@
       "summary": "Person at this machine only: add an ACP Agent for new conversations in every project, given its program (on PATH or a path) and arguments, such as [\"hermes\", \"acp\"]. Rho starts it once in this project to read what it offers, then removes that session and ends the process; no message is sent. It is kept only when it answered. Adding the same command again checks it again.",
       "path": "operations/conversation.agents.add.json",
       "bytes": 1003,
-      "sha256": "89d7d469f4eae7cdbd9dbd8252ca35712bf5a37d29029700379c31694f0d590e"
+      "sha256": "076dc009f21cd6407661d582ca2dd26eec66e42607fa81d78352293220ef1c0b"
     },
     "conversation.agents.remove": {
       "summary": "Person at this machine only: remove an added ACP Agent from the Agents new conversations can use. Its conversations stay and continue with the command they started with.",
       "path": "operations/conversation.agents.remove.json",
       "bytes": 692,
-      "sha256": "74e3b39dead4a0996d9f9cc2ca4affc23bad243bcbd1c9993e78b76396707332"
+      "sha256": "618ffda0ebaf74f77892ffb6dc11c9a29268692dc0c6f4de37eeaf11e0446f8d"
     },
     "conversation.branch.read": {
       "summary": "Read a conversation parent, child tree, source-message anchors, inherited-context preview and result handoffs. This cold read starts no Agent or Notebook.",
@@ -421,19 +421,19 @@
       "summary": "Person at this machine only: start the chosen Agent in this project to read the settings it offers, then remove that session and end the process. No message is sent; one check per Agent runs at a time.",
       "path": "operations/conversation.settings.check.json",
       "bytes": 752,
-      "sha256": "e9a7aaee359b13b4cf87db94fe89954c305d023cb0951fc288215a106766bda0"
+      "sha256": "3e14ab4fb846923728a84f1eae310831af2cfbf9ec4810a43ec03bd9676df4f2"
     },
     "conversation.settings.read": {
       "summary": "Person at this machine only: read the Agent and settings chosen for new conversations and what each Agent last offered. Reading starts nothing.",
       "path": "operations/conversation.settings.read.json",
       "bytes": 374,
-      "sha256": "12f93e01f8cedf3552684ca45330222818635d0f564edac193ab4730873530c6"
+      "sha256": "83a416f9da8335edabedd4ca5b74659c48ccc5a90a1ba70e33767770b7537fc9"
     },
     "conversation.settings.update": {
       "summary": "Person at this machine only: choose the Agent and its settings for new conversations, among the values that Agent last offered, and whether a model describes the files a message writes. A stale expectedVersion is refused.",
       "path": "operations/conversation.settings.update.json",
       "bytes": 1564,
-      "sha256": "dde5ec0bea7e122c5ef437af12d9cef5c0e57ff207c9c5bf7348cd8c65fadfd9"
+      "sha256": "0d63ace17b4f49961af65827942dbecc334f75475096f362d3509138dd0bdef8"
     },
     "conversation.start": {
       "summary": "Person at this machine only: start a conversation with the selected Claude Code or Codex Agent in this project. Rho selects the Agent plugin backend, attaches this project's MCP grant and records the message before sending it. Without backend or config, the person's saved Agent and settings are used and recorded with the conversation. A repeated changeId with the same text returns the original conversation and starts nothing. With continue, the message continues an Agent session listed by agent.sessions.list (one started in a terminal, an editor or the Agent's own app) through that same session, or through a copy of it with copy; a session another live window holds open is refused unless copied.",
@@ -1170,8 +1170,8 @@
     "zotero.search": {
       "summary": "Person at this machine only: search the local Zotero library through its loopback MCP endpoint. Returns bounded bibliographic metadata.",
       "path": "operations/zotero.search.json",
-      "bytes": 2482,
-      "sha256": "4933af1a2b9c619049701715199cee0a77fcdfece7dcb1942da5347127162b5c"
+      "bytes": 2452,
+      "sha256": "884aa54cdc8df30f105bf3a5b265e17f964fc95b7e9cdcb0c341be1ebb364594"
     },
     "zotero.styles": {
       "summary": "Person at this machine only: list installed CSL citation styles from local Zotero.",

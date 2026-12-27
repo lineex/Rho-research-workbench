@@ -8,7 +8,9 @@ import { chromium } from 'playwright-core';
 import { digest } from '@rho-workspace/plugin-contracts';
 import { RhoService } from '../dist/server.js';
 import { RhoClient } from '../dist/client.js';
+import { BrowserClient } from '../dist/browser.js';
 import { executable, runtime } from '../dist/runtime.js';
+import { fixtureDocx } from './support/docx-fixture.mjs';
 
 async function launchBrowser() {
   const configured = process.env.RHO_UI_CHROME;
@@ -20,6 +22,57 @@ async function launchBrowser() {
   }
   return null;
 }
+
+test('Research preserves a Chinese draft across language changes and opens the selected DOCX without rewriting it', { timeout: 90000 }, async t => {
+  const browser = await launchBrowser();
+  if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the Research browser check');
+  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-research-language-'));
+  const service = await new RhoService({ root, stateDir: path.join(root, '.state'), example: false,
+    coreBinary: '/missing', rscript: '/missing', port: 0 }).start();
+  try {
+    const operator = new RhoClient({ url: service.url, token: service.adminToken });
+    const project = await operator.call('project.create', { name: '中文研究项目' });
+    const file = '稿件.docx', bytes = Buffer.from(fixtureDocx());
+    await fs.writeFile(path.join(project.root, file), bytes);
+    const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 940 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    const capture = async name => {
+      if (process.env.RHO_LANGUAGE_CAPTURE) await page.screenshot({ animations: 'disabled', path: path.join(process.env.RHO_LANGUAGE_CAPTURE, name + '.png') });
+    };
+    await page.goto(service.url + '/#project=' + project.id);
+    await page.getByRole('button', { name: '研究工作台', exact: true }).click();
+    await page.getByRole('heading', { name: '研究工作台', exact: true }).waitFor();
+    await page.getByRole('tab', { name: '想法' }).click();
+    const draft = '比较两个模型的结果 · Open';
+    await page.getByLabel('标题', { exact: true }).fill(draft);
+    for (const [language, label] of [['en', 'Title'], ['zh-CN', '标题']]) {
+      await page.locator('.nav-tools-trigger').click();
+      await page.locator(`.nav-tools-pop button[lang="${language}"]`).click();
+      await page.locator(`html[lang="${language}"]`).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), draft);
+    }
+    await capture('research-ideas-zh');
+    await page.locator('.nav-row').getByText('稿件', { exact: true }).click();
+    await page.getByLabel('选择终稿').selectOption(file);
+    await page.getByText('磁盘上可用', { exact: true }).waitFor();
+    const person = new BrowserClient({ url: service.url });
+    assert.equal((await person.call('project.manuscript.read', { projectId: project.id })).path, file);
+    await capture('research-manuscript-zh');
+    await page.getByRole('button', { name: '在工作区打开', exact: true }).click();
+    const editor = page.locator('.rho-docx[data-docx-state="ready"]');
+    await editor.getByRole('button', { name: 'Zotero 文献引用' }).click();
+    await editor.getByRole('button', { name: '添加 / 编辑引用' }).waitFor();
+    await capture('research-docx-zh');
+    assert.deepEqual(await fs.readFile(path.join(project.root, file)), bytes);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    await service.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
 
 test('Research notes, task map, partial results, Studio and Review work in a paired browser', { timeout: 120000 }, async t => {
   const native = await runtime(process.env.RHO_CORE_BINARY, process.env.RHO_RSCRIPT);

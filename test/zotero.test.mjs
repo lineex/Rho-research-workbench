@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { zoteroSearch, zoteroStyles, zoteroCitation } from '../dist/zotero.js';
 import { browserMethods, localBrowserPrincipal } from '../dist/browser-access.js';
 import { operationRules } from '../dist/operations/definitions.js';
+import { validateResponse, responseProblems } from '../dist/contract-runtime.js';
 
 const packet = value => ({ jsonrpc: '2.0', id: 'fixture', result: { content: [{ type: 'text', text: JSON.stringify(value) }] } });
 const withFetch = async (fetcher, work) => {
@@ -23,6 +24,19 @@ test('Zotero search retains pagination and metadata from the MCP text response',
     assert.equal(result.results[0].title, 'Unicode 中文 title');
     assert.equal(result.results[0].doi, '10.1000/example');
     assert.deepEqual(result.pagination, { limit: 20, offset: 20, total: 54, hasMore: true });
+  });
+});
+
+test('Zotero search preserves structured and missing creators in one valid response', async () => {
+  const results = [
+    { key: 'ABCD1234', title: 'Joint report', creators: [{ firstName: 'A', lastName: 'Lee' }, { name: '研究组' }] },
+    { key: 'ABCD1235', title: 'Anonymous' },
+    { key: 'ABCD1236', title: 'Other source', authors: ['B Jones'] },
+  ];
+  await withFetch(async () => Response.json(packet({ results })), async () => {
+    const response = await zoteroSearch('report', 20, 0);
+    assert.ok(validateResponse('zotero.search', response), JSON.stringify(responseProblems('zotero.search')));
+    assert.deepEqual(response.results.map(row => row.creators), ['A Lee, 研究组', '', 'B Jones']);
   });
 });
 

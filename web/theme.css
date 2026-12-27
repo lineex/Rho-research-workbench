@@ -799,7 +799,8 @@ body[data-resizing] iframe, body[data-dragging-layout] iframe { pointer-events: 
 .branch-context pre, .branch-preview pre { max-height: 220px; overflow: auto; padding: 9px; border-radius: 8px; background: var(--color-well); color: var(--color-muted); font: 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .branch-refresh { padding-top: 8px; }
 .branch-tree-node { min-width: 0; }
-.branch-tree-children { margin: 2px 0 2px var(--branch-indent, 9px); padding-left: var(--branch-indent, 9px); border-left: 1px solid var(--color-divider); }
+.branch-tree-node { --branch-indent: 9px; }
+.branch-tree-children { margin: 2px 0 2px var(--branch-indent); padding-left: var(--branch-indent); border-left: 1px solid var(--color-divider); }
 .branch-tree-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 10px; width: 100%; padding: 8px 9px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--color-ink); text-align: left; cursor: pointer; }
 .branch-tree-row:hover { background: var(--color-hover); }
 .branch-tree-row.is-current { border-color: var(--color-accent-line); background: var(--color-accent-soft); }

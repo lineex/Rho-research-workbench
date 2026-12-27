@@ -33,11 +33,12 @@ message automatically.
 
 ## Explicit source selection
 
-The normal component pin remains unchanged. The application carries a
-[reviewed owner patch](../../patches/rho-plugins-codex-writer-lock.patch) and
-[hash manifest](../../patches/rho-plugins-codex-writer-lock.json), based on Plugins
-commit `6ff060c4acf1906e80d037491a56ea32baf5ed37`. The source correction was committed
-locally in the component owner; that commit is not claimed as an upstream release.
+The original correction was based on Plugins `6ff060c4acf1906e80d037491a56ea32baf5ed37`.
+For the [current workbench](../RESEARCH-WORKBENCH.md#local-source-selection),
+the application carries an opt-in patch and hash manifest under
+`patches/rho-plugins-codex-writer-lock.{patch,json}`, rebased onto Plugins
+`9e24173f48a789f34be34f2608381882b136138a`. Applying this local correction
+does not change the upstream component pin or imply an upstream release.
 The patch includes the Agent reader and its three Windows regressions, and
 excludes the independent Markdown/Zotero override.
 

@@ -286,7 +286,7 @@ export class Conversations {
     const children = index.conversations.filter(item => !item.trashedAt && item.branch?.parentId === conversation.id).map(item => this.listed(project, item));
     const anchors = conversation.turns.map(turn => this.view(project, conversation, turn)).filter(turn => ['completed', 'failed', 'stopped'].includes(turn.state)).map(turn => ({ turnId: turn.id, text: utf8Clip(turn.text, 240), state: turn.state }));
     const anchor = input.turnId ?? anchors.at(-1)?.turnId;
-    const preview = anchor ? await this.branchSnapshot(project, conversation, anchor, 'preview', 'preview', '') : null;
+    const preview = anchor ? await this.branchSnapshot(project, conversation, anchor, 'preview', 'preview', digest(canonical(input))) : null;
     const incoming = [];
     const outgoing = [];
     for (const handoff of conversation.handoffs ?? []) incoming.push(await this.handoffView(project, handoff));

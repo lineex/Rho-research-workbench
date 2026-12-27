@@ -49,7 +49,9 @@ test('DOCX citation controls use scoped Rho routes, save/reopen structured field
   });
   const vite=await createServer({root:process.cwd(),server:{port:0,proxy:{'/api':{target:service.url,changeOrigin:true,headers:{origin:service.url}}}},plugins:[{name:'docx-controls-fixture',configureServer(s){s.middlewares.use('/citation-controls',async(_,res)=>{res.setHeader('content-type','text/html');res.end(await s.transformIndexHtml('/citation-controls',`<html lang="en"><style>html,body,#root{margin:0;height:100%;font-family:Arial}*{box-sizing:border-box}button{cursor:pointer}</style><div id="root"></div><script type="module">
 import React from 'react';import{createRoot}from'react-dom/client';import{DocxEditor}from'/web/docx-editor.tsx';import{BrowserClient}from'/src/browser.ts';
-createRoot(document.getElementById('root')).render(React.createElement(DocxEditor,{client:new BrowserClient({url:location.origin,token:${JSON.stringify(service.adminToken)}}),projectId:${JSON.stringify(project.id)},path:'draft.docx'}));
+const root=createRoot(document.getElementById('root')),client=new BrowserClient({url:location.origin,token:${JSON.stringify(service.adminToken)}});
+window.showDraft=visible=>root.render(visible?React.createElement(DocxEditor,{client,projectId:${JSON.stringify(project.id)},path:'draft.docx'}):null);
+window.showDraft(true);
 </script></html>`));});}}]});
   await vite.listen();t.after(()=>vite.close());
   const browser=await chromium.launch({headless:true,...(process.env.RHO_UI_CHROME?{executablePath:process.env.RHO_UI_CHROME}:{channel:process.platform==='win32'?'msedge':'chrome'})});t.after(()=>browser.close());
@@ -73,8 +75,51 @@ createRoot(document.getElementById('root')).render(React.createElement(DocxEdito
   await success();
   await page.getByRole('button',{name:'Refresh citations',exact:true}).click();
   await success();
+  // Commit the first save but lose the acknowledgement in transit. Retrying
+  // must replay the identical changeId, precondition, content digest and bytes.
+  const saves=[];
+  await page.route(/\/api\/rho\/docx\/save\?/,async route=>{
+    const request=route.request();
+    saves.push({url:request.url(),bytes:request.postDataBuffer()});
+    if(saves.length===1){
+      const response=await route.fetch();
+      assert.equal(response.ok(),true);
+      return route.abort('failed');
+    }
+    return route.continue();
+  });
+  const button=name=>page.getByRole('button',{name,exact:true}).first();
+  const protectedDraft=()=>page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
   await page.getByRole('button',{name:'Save',exact:true}).click();
+  await button('Retry save').waitFor();
+  assert.equal(await page.locator('.rho-docx-frame').evaluate(frame=>frame.inert),true);
+  await button('Review list').click();
+  await button('Accept').waitFor();
+  for(const name of ['Direct edit (untracked)','Track changes (automatic)','Accept','Reject','Refresh citations']){
+    assert.equal(await button(name).isDisabled(),true,name);
+  }
+  const download=page.waitForEvent('download');
+  await button('Download copy').click();
+  assert.deepEqual(await fs.readFile(await (await download).path()),saves[0].bytes);
+  page.once('dialog',dialog=>dialog.dismiss());
+  await button('Reopen').click();
+  await button('Retry save').waitFor();
+  await page.evaluate(()=>window.showDraft(false));
+  await page.locator('.rho-docx').waitFor({state:'detached'});
+  assert.equal(await protectedDraft(),true,'the detached pending draft still guards unload');
+  await page.evaluate(()=>window.showDraft(true));
+  await button('Retry save').waitFor();
+  await page.waitForResponse(response=>response.url().endsWith('/api/rho/docx/status'));
+  assert.equal(await button('Retry save').isEnabled(),true,'our committed bytes are not an external change');
+  const replay=page.waitForResponse(response=>response.url().includes('/api/rho/docx/save?'));
+  await button('Retry save').click();
   await page.getByText('Saved. Previous version retained.',{exact:true}).waitFor({timeout:30000});
+  assert.equal((await (await replay).json()).value.idempotent,true);
+  assert.equal(saves.length,2);assert.deepEqual(saves[1],saves[0]);
+  assert.equal(await protectedDraft(),false);
+  assert.equal(await page.locator('.rho-docx-frame').evaluate(frame=>frame.inert),false);
+  assert.equal(await button('Direct edit (untracked)').isEnabled(),true);
+  await cite.click();
   const saved=readDocxZip(await fs.readFile(path.join(project.root,'draft.docx')));
   assert.match(saved['word/document.xml'],/ZOTERO_ITEM CSL_CITATION/);assert.match(saved['word/document.xml'],/ZOTERO_BIBL/);assert.match(saved['word/document.xml'],/\[1\]/);assert.match(saved['word/document.xml'],/Second article/);assert.match(saved['word/document.xml'],/<w:br\b/);assert.match(saved['word/document.xml'],/w:ins/);
   fail=true;await page.getByRole('button',{name:'Refresh citations',exact:true}).click();await page.getByText('Unsupported Zotero document command:',{exact:false}).waitFor({timeout:30000});

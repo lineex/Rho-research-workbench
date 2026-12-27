@@ -48,6 +48,8 @@ A document can have a revised filename or retained file versions without contain
 
 Before a save, Rho compares the current file digest with the version loaded in the editor. If another process has changed the file, the editor retains the unsaved draft and reports the conflict. A successful save retains the replaced file in project state; up to 32 versions are available in the history panel. A historical version is loaded as a draft, so it is written to the manuscript only when the user saves it.
 
+If the connection drops during a save, the file may already have been written. Rho pauses editing, revision decisions and citation changes until the outcome is resolved. **Retry save** sends the same request and document bytes. **Download copy** keeps those bytes separately. **Reopen** asks before discarding the pending draft. Switching views keeps the draft in this browser window; closing the window can still lose unsaved data.
+
 DOCX files are limited to 64 MiB; expanded content is limited to 256 MiB, XML parts to 32 MiB and ZIP package entries to 4,096. The SuperDoc editor handles <code>.docx</code>; other Word, spreadsheet and presentation formats continue through their existing preview or native application flow. Notes and Markdown citations remain plain text, while the DOCX Zotero path above writes structured cached Zotero fields.
 
 ## Recursive work and writing

@@ -6,9 +6,9 @@
 .rho-docx-modes { display:flex; gap:2px; padding:2px; border:1px solid var(--color-hairline); border-radius:8px; }
 .rho-docx-modes button[aria-pressed=true] { background:var(--color-accent-soft); color:var(--color-accent-strong); border-color:transparent; }
 .rho-docx-controls .rho-docx-save { background:var(--color-accent); color:white; border-color:var(--color-accent); }
-.rho-docx-dirty { color:var(--color-warning, #9a5d00); font-size:12px; margin-inline-start:auto; }
+.rho-docx-dirty { color:var(--color-amber-text, #9a5d00); font-size:12px; margin-inline-start:auto; }
 .rho-docx-alert, .rho-docx-message { flex:none; margin:0; padding:8px 12px; font-size:12px; }
-.rho-docx-alert { background:var(--color-danger-soft, #fff1ef); color:var(--color-danger-strong, #9c3028); }
+.rho-docx-alert { background:var(--color-failed-soft, #fff1ef); color:var(--color-failed-strong, #9c3028); }
 .rho-docx-message { background:var(--color-accent-soft); color:var(--color-accent-strong); }
 .rho-docx-history { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--color-hairline); font-size:12px; }
 .rho-docx-history select { min-height:30px; max-width:min(620px, 70vw); padding:4px 8px; border:1px solid var(--color-hairline); border-radius:7px; background:var(--color-surface); color:var(--color-ink); }

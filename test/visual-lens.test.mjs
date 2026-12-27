@@ -301,8 +301,13 @@ test('Agent Visual Lens end-to-end: headless warm render, Shadow-DOM + sandboxed
     humanBrowser = launched.browser;
     const humanContext = await humanBrowser.newContext({ viewport: { width: 1360, height: 860 } });
     const humanPage = await humanContext.newPage();
+    const pageErrors = [];
+    humanPage.on('pageerror', error => pageErrors.push(error.message));
     await humanPage.goto(`${service.url}/#project=${encodeURIComponent(project.id)}&page=graph`, { waitUntil: 'domcontentloaded' });
     await humanPage.waitForSelector('.application[data-rho-phase="live"][data-rho-page="graph"]', { timeout: 15000 });
+    // The shell can be live while the graph is still loading. This project has no recorded turns.
+    await humanPage.waitForSelector('.graph-page .studio-empty', { timeout: 15000 });
+    assert.deepEqual(pageErrors, [], 'the graph must stay mounted when loading resolves to empty history');
 
     // Inject an open ShadowRoot widget into the live human tab and trigger a focus/click event to exercise live Shadow-DOM sync.
     await humanPage.evaluate(() => {
@@ -342,6 +347,7 @@ test('Agent Visual Lens end-to-end: headless warm render, Shadow-DOM + sandboxed
     assert.equal(liveBothJson.value.source, 'live-session');
     assert.equal(liveBothJson.value.pixelSource, 'headless-hydrated');
     assert.equal(liveBothJson.value.address.page, 'graph');
+    assert.deepEqual(pageErrors, []);
 
     // 5. CLI `rho visual` and `rho tool visual_read` verification.
     const cliLive = await runRho(['visual', 'live', projectDir, '--state-dir', stateDir, '--json']);

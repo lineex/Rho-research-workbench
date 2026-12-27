@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { RhoService } from '../dist/server.js';
 import { CheckedClient as RhoClient } from './checked-client.mjs';
 import { BrowserClient } from '../dist/browser.js';
+import { validateResponse, responseProblems } from '../dist/contract-runtime.js';
 import { standIn } from './support/stand-in.mjs';
 
 const fakeClaude = log => [
@@ -57,6 +58,7 @@ test('recursive conversations freeze context, synchronize explicitly and return 
     const rootRead = await f.settled(rootId, 1);
     const beforeReadCount = (await f.starts()).length;
     const rootBranches = await person.call('conversation.branch.read', { projectId: project.id, conversationId: rootId });
+    assert.ok(validateResponse('conversation.branch.read', rootBranches), JSON.stringify(responseProblems('conversation.branch.read')));
     assert.equal((await f.starts()).length, beforeReadCount, 'branch reads start no Agent');
     assert.deepEqual(rootBranches.anchors.map(x => x.turnId), ['t1']);
     assert.match(rootBranches.preview.context, /Root goal: reproduce the phosphate study/);
@@ -74,6 +76,7 @@ test('recursive conversations freeze context, synchronize explicitly and return 
 
     const childRead = await person.call('conversation.read', { projectId: project.id, conversationId: childId });
     const childTree = await person.call('conversation.branch.read', { projectId: project.id, conversationId: childId });
+    assert.ok(validateResponse('conversation.branch.read', childTree), JSON.stringify(responseProblems('conversation.branch.read')));
     assert.equal(childTree.branch.depth, 1); assert.equal(childTree.branch.rootId, rootId); assert.equal(childTree.parent.conversationId, rootId);
     const grandchildStart = await person.call('conversation.start', { projectId: project.id, changeId: 'branch-grandchild', text: 'Check the primary analysis model independently.', branch: { conversationId: childId, turnId: 't1', expectedVersion: childRead.conversation.version } });
     await f.settled(grandchildStart.conversation.conversationId, 1);
@@ -109,6 +112,7 @@ test('recursive conversations freeze context, synchronize explicitly and return 
     assert.equal(repeatedHandoff.handoff.id, firstHandoff.handoff.id, 'handoff retry returns its original record');
     assert.equal(firstHandoff.handoff.freshness, 'current');
     const parentInbox = await person.call('conversation.branch.read', { projectId: project.id, conversationId: rootId });
+    assert.ok(validateResponse('conversation.branch.read', parentInbox), JSON.stringify(responseProblems('conversation.branch.read')));
     assert.equal(parentInbox.incoming.length, 1); assert.equal(parentInbox.incoming[0].status, 'pending');
     const noAutoStartCount = (await f.starts()).length;
     await person.call('conversation.handoff.review', { projectId: project.id, conversationId: rootId, handoffId: firstHandoff.handoff.id, changeId: 'review-needs-work', expectedVersion: parentInbox.conversation.version, decision: 'needs-changes', note: 'Include the exact eligibility exclusions and rerun the denominator check.' });

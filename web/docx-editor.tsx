@@ -21,13 +21,24 @@ const mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.doc
 const isChinese = () => /^zh/i.test(document.documentElement.lang);
 const label = (en: string, cn: string) => isChinese() ? cn : en;
 const detail = (error: unknown) => String((error as any)?.error?.message ?? (error as any)?.message ?? error);
-const notify = (session: Session) => { session.touched = Date.now(); for (const listener of session.listeners) listener(); };
+// Cached drafts outlive their mounted frame. Protect them until all are clean.
+function beforeUnload(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = ''; }
+function notify(session: Session) {
+  session.touched = Date.now();
+  if ([...sessions.values()].some(s => s.dirty || s.pending)) window.addEventListener('beforeunload', beforeUnload);
+  else window.removeEventListener('beforeunload', beforeUnload);
+  for (const listener of session.listeners) listener();
+}
 const formatBytes = (bytes: number) => bytes < 1024 ? bytes + ' B' : bytes < 1024 * 1024 ? (bytes / 1024).toFixed(1) + ' KB' : (bytes / 1024 / 1024).toFixed(1) + ' MB';
 const sha = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.slice().buffer)), n => n.toString(16).padStart(2, '0')).join('');
 function setMode(s: Session, mode = s.mode) {
   selectDocxMode(s, mode);
   s.applyingMode = true;
-  try { if (s.editor) applyDocxReviewDisplay(s.editor, s, s.busy); }
+  // The server may already have committed the save. Keep both the request
+  // and the corresponding editor contents unchanged until retry or reopen.
+  const frozen = s.busy || !!s.pending;
+  s.frame.inert = frozen;
+  try { if (s.editor) applyDocxReviewDisplay(s.editor, s, frozen); }
   finally { s.applyingMode = false; }
   s.frame.dataset.mode = s.mode;
   s.frame.dataset.markup = String(s.markup);
@@ -73,7 +84,7 @@ async function openSession(s: Session, initial = false) {
         s.editor = superdoc; s.stopReview?.(); s.stopMode?.();
         s.stopReview = superdoc.ui.trackChanges.observe(review => { s.review = review; notify(s); });
         s.stopMode = superdoc.ui.document.observe(state => {
-          if (s.dead || !s.ready || s.busy || s.applyingMode || !state.mode || state.mode === s.mode) return;
+          if (s.dead || !s.ready || s.busy || s.pending || s.applyingMode || !state.mode || state.mode === s.mode) return;
           // The native toolbar and Rho controls own the same mode, not two toggles.
           setMode(s, state.mode); notify(s);
         });
@@ -122,14 +133,14 @@ async function save(s: Session) {
   } finally { s.busy = false; setMode(s); notify(s); }
 }
 async function reload(s: Session) {
-  if (s.dirty && !confirm(label('Discard unsaved edits and reopen the current file from disk?', '放弃未保存的修改并从磁盘重新打开当前文件？'))) return;
+  if ((s.dirty || s.pending) && !confirm(label('Discard unsaved edits and reopen the current file from disk?', '放弃未保存的修改并从磁盘重新打开当前文件？'))) return;
   s.busy = true; setMode(s); notify(s);
   try { await openSession(s); s.message = label('Reopened the current file from disk.', '已从磁盘重新打开当前文件。'); }
   catch (error) { s.error = detail(error); }
   finally { s.busy = false; setMode(s); notify(s); }
 }
 async function restoreVersion(s: Session, version: DocxVersionRef) {
-  if (!s.editor) return;
+  if (!s.editor || s.busy || s.pending) return;
   const date = new Date(version.createdAt).toLocaleString();
   if (!confirm(label('Load the ' + date + ' version as a draft? Saving will replace the current file and retain it first.', '载入 ' + date + ' 的版本作为草稿？保存前会先保留当前文件。'))) return;
   s.busy = true; setMode(s); notify(s);
@@ -143,7 +154,7 @@ async function restoreVersion(s: Session, version: DocxVersionRef) {
   finally { s.suppressUpdates = Math.max(0, s.suppressUpdates - 1); s.busy = false; setMode(s); notify(s); }
 }
 async function decide(s: Session, item: TrackChangesItem, action: 'accept' | 'reject') {
-  if (!s.editor || !s.ready || s.busy) return;
+  if (!s.editor || !s.ready || s.busy || s.pending) return;
   s.busy = true; s.applyingMode = true; notify(s);
   try {
     s.editor.setDocumentMode('editing');
@@ -201,7 +212,7 @@ function RevisionPanel({ session: s, run }: { session: Session; run: (action: ()
           <button className="rho-docx-revision-target" onClick={() => run(async () => { await s.editor?.ui.trackChanges.scrollTo(item.id); })}>
             <span>{revisionLabel(item.type)}</span><small>{item.author || label('Unknown author', '未知作者')}{item.date ? ' · ' + new Date(item.date).toLocaleString() : ''}</small>{item.deletedText && <p className="rho-docx-deleted">{label('Deleted: ', '删除：')}<del>{item.deletedText}</del></p>}{item.insertedText && <p className="rho-docx-inserted">{label('Inserted: ', '新增：')}<ins>{item.insertedText}</ins></p>}{!item.deletedText && !item.insertedText && <p>{text}</p>}
           </button>
-          <div><button disabled={s.busy} onClick={() => run(() => decide(s, item, 'accept'))}>{label('Accept', '接受')}</button><button disabled={s.busy} onClick={() => run(() => decide(s, item, 'reject'))}>{label('Reject', '拒绝')}</button></div>
+          <div><button disabled={s.busy || !!s.pending} onClick={() => run(() => decide(s, item, 'accept'))}>{label('Accept', '接受')}</button><button disabled={s.busy || !!s.pending} onClick={() => run(() => decide(s, item, 'reject'))}>{label('Reject', '拒绝')}</button></div>
         </li>;
       })}</ol>}
   </aside>;
@@ -235,14 +246,15 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
         const host = document.getElementById('rho-docx-host-' + keyHash(key));
         if (host && !host.contains(s.frame)) host.append(s.frame);
         const timer = window.setInterval(() => {
+          if (s.busy) return;
+          const observed = s.digest;
           void s.client.docxStatus(s.projectId, s.path).then(status => {
-            if (s.dead || status.digest === s.digest) return;
+            // A lost acknowledgement may leave our exact save on disk.
+            if (s.dead || s.busy || observed !== s.digest || status.digest === s.digest || status.digest === s.pending?.contentDigest) return;
             s.conflict = true; s.message = label('The file changed outside SuperDoc. Save is paused; reopen the current file or download your draft.', '文件已在 SuperDoc 外部修改。保存已暂停；请重新打开当前文件或下载草稿。'); notify(s);
           }).catch(error => { if (!s.dead) { s.error = detail(error); notify(s); } });
         }, 4000);
-        const beforeUnload = (event: BeforeUnloadEvent) => { if (s.dirty || s.pending) { event.preventDefault(); event.returnValue = ''; } };
-        window.addEventListener('beforeunload', beforeUnload);
-        cleanup.current = () => { s.listeners.delete(listener); window.clearInterval(timer); window.removeEventListener('beforeunload', beforeUnload); s.frame.remove(); };
+        cleanup.current = () => { s.listeners.delete(listener); window.clearInterval(timer); s.frame.remove(); };
       } catch (error) {
         if (active && !active.ready && sessions.get(key) === active) dispose(active);
         if (live) setProblem(detail(error));
@@ -252,14 +264,15 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
   }, [client, key, projectId, path, principalId]);
   const run = (action: () => Promise<unknown>) => void action().catch(error => { if (session) { session.error = detail(error); notify(session); } });
   const s = session?.key === key ? session : undefined, name = path.split('/').at(-1) ?? path;
+  const frozen = !s?.ready || s.busy || !!s.pending;
   return <div className="rho-docx" data-docx-state={s?.conflict ? 'conflict' : s?.error || problem ? 'error' : s?.ready ? 'ready' : 'loading'}>
     <div className="rho-docx-controls">
       <div className="rho-docx-modes" role="group" aria-label={label('Document mode', '文档模式')}>
-        <button aria-pressed={s?.mode === 'viewing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'viewing'), notify(s))}>{label('Preview', '预览')}</button>
-        <button aria-pressed={s?.mode === 'editing'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'editing'), notify(s))}>{label('Direct edit (untracked)', '直接编辑（不留痕）')}</button>
-        <button aria-pressed={s?.mode === 'suggesting'} disabled={!s?.ready || s.busy} onClick={() => s && (setMode(s, 'suggesting'), notify(s))}>{label('Track changes (automatic)', '修订（自动留痕）')}</button>
+        <button aria-pressed={s?.mode === 'viewing'} disabled={frozen} onClick={() => s && (setMode(s, 'viewing'), notify(s))}>{label('Preview', '预览')}</button>
+        <button aria-pressed={s?.mode === 'editing'} disabled={frozen} onClick={() => s && (setMode(s, 'editing'), notify(s))}>{label('Direct edit (untracked)', '直接编辑（不留痕）')}</button>
+        <button aria-pressed={s?.mode === 'suggesting'} disabled={frozen} onClick={() => s && (setMode(s, 'suggesting'), notify(s))}>{label('Track changes (automatic)', '修订（自动留痕）')}</button>
       </div>
-      <button aria-pressed={!!s?.markup} disabled={!s?.ready || s.busy} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
+      <button aria-pressed={!!s?.markup} disabled={frozen} onClick={() => s && (s.markup = !s.markup, setMode(s), notify(s))}>{s?.markup ? label('Hide changes', '隐藏留痕') : label('Show changes', '显示留痕')}{(s?.review?.total ?? 0) ? ' (' + s!.review!.total + ')' : ''}</button>
       <button aria-pressed={showRevisions} onClick={() => setShowRevisions(value => !value)}>{showRevisions ? label('Hide review list', '隐藏修订列表') : label('Review list', '修订列表')}</button>
       <button aria-expanded={showCitations} disabled={!s?.ready} onMouseDown={event => event.preventDefault()} onClick={() => { setShowCitations(value => !value); if (s) run(() => citationFields(s)); }}>Zotero {label('Citations', '文献引用')}</button>
       <button className="rho-docx-save" disabled={!s?.ready || s.busy || s.conflict || !s.dirty && !s.pending} onClick={() => s && void save(s)}>{s?.citing ? label('Zotero…', 'Zotero 处理中…') : s?.busy ? label('Saving…', '保存中…') : s?.pending ? label('Retry save', '重试保存') : label('Save', '保存')}</button>
@@ -269,7 +282,7 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
       {s?.dirty && <span className="rho-docx-dirty" role="status">{label('Unsaved edits', '有未保存修改')}</span>}
     </div>
     {s?.ready && <div className="rho-docx-review-status" role="status">
-      <span>{s.mode === 'suggesting' ? label('Automatic tracking on — new edits are recorded even when markup is hidden', '自动留痕已开启：新修改会记录修订，隐藏留痕仍继续记录') : s.mode === 'editing' ? label('Direct editing — new edits are not tracked', '普通编辑：新修改不记录留痕') : label('Read-only preview', '只读预览')}</span>
+      <span>{s.pending ? label('Editing paused until save completes or you reopen the file.', '编辑已暂停，请完成保存或重新打开文件。') : s.mode === 'suggesting' ? label('Automatic tracking on — new edits are recorded even when markup is hidden', '自动留痕已开启：新修改会记录修订，隐藏留痕仍继续记录') : s.mode === 'editing' ? label('Direct editing — new edits are not tracked', '普通编辑：新修改不记录留痕') : label('Read-only preview', '只读预览')}</span>
       <span>{s.markup ? label('Markup shown: ', '留痕已显示：') : label('Final text shown; revisions retained', '当前显示终稿；修订记录仍保留')}{s.markup && <><ins>{label('insertions', '新增下划线')}</ins> · <del>{label('deletions', '删除线')}</del></>}</span>
     </div>}
     {(problem || s?.error) && <p className="rho-docx-alert" role="alert">{problem || s?.error}{s?.pending && <span> {label('The same save is retained for retry.', '当前保存请求已保留，可重试。')}</span>}</p>}
@@ -289,7 +302,7 @@ export function DocxEditor({ client, projectId, path, principalId }: { client: B
       <strong>{label('Retained versions', '已保留版本')}</strong>
       {!s.history.length ? <span>{label('No saved history yet. The first save creates a retained version.', '暂无历史版本；首次保存时将先保留当前文件。')}</span> : <>
         <select aria-label={label('Historical version', '历史版本')} value={selectedVersion} onChange={event => setSelectedVersion(event.target.value)}><option value="">{label('Choose a version', '选择版本')}</option>{s.history.map(version => <option key={version.version} value={version.version}>{new Date(version.createdAt).toLocaleString()} · {formatBytes(version.bytes)} · {version.version.slice(0,10)}</option>)}</select>
-        <button disabled={!selectedVersion || s.busy} onClick={() => { const version = s.history.find(item => item.version === selectedVersion); if (version) void restoreVersion(s, version); }}>{label('Load as draft', '载入为草稿')}</button>
+        <button disabled={!selectedVersion || frozen} onClick={() => { const version = s.history.find(item => item.version === selectedVersion); if (version) void restoreVersion(s, version); }}>{label('Load as draft', '载入为草稿')}</button>
       </>}
     </section>}
     <div className="rho-docx-main"><div id={'rho-docx-host-' + keyHash(key)} className="rho-docx-host" aria-busy={!s?.ready} />{showRevisions && s && <RevisionPanel session={s} run={run} />}</div>
