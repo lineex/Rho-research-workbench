@@ -1,67 +1,94 @@
-// Local preview only. Keep Rho's npm installation intact outside Electron's ASAR.
+// Package locally without publishing. Keep the service outside Electron's ASAR.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, symlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, Platform, Arch } from 'electron-builder';
+import { digest, record, scope } from './composition.mjs';
+import { host, target } from './platform.cjs';
+import { read, root } from '../scripts/release/versions.mjs';
 
-if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new Error('Build on Apple Silicon with arm64 Node.js.');
-process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-const manifest = file => JSON.parse(readFileSync(file, 'utf8'));
-const scope = 'node_modules/@rho-workspace';
-const rho = manifest(scope + '/rho/package.json');
-const composition = manifest(scope + '/rho/vendor/composition.json');
-const core = composition.core.artifacts['darwin-arm64'];
-const digest = file => createHash('sha256').update(readFileSync(file)).digest('hex');
-if (rho.version !== manifest('package.json').version || digest(scope + '/core-darwin-arm64/rho-core') !== core.sha256)
-  throw new Error('Check the desktop Rho and Core selection. Install the lockfile with optional dependencies.');
-
-const node = process.execPath;
-const license = join(dirname(node), '../LICENSE');
+const desktop = join(root, 'desktop');
 const run = (command, ...args) => execFileSync(command, args, { stdio: 'inherit' });
-run('codesign', '--verify', node);
-if (!readFileSync(license, 'utf8').includes('Node.js')) throw new Error('Use an official Node.js macOS tarball with its LICENSE.');
-mkdirSync('dist', { recursive: true });
-run('sips', '-s', 'format', 'png', 'icon.svg', '--out', 'dist/icon.png');
+function preview() {
+  const name = '@rho-workspace/rho';
+  const version = read(join(desktop, 'package.json')).devDependencies[name];
+  const { integrity } = read(join(desktop, 'package-lock.json')).packages['node_modules/' + name];
+  return { install: desktop, selection: { name, version, integrity } };
+}
 
-await build({
-  targets: Platform.MAC.createTarget('dir', Arch.arm64),
-  publish: 'never',
-  config: {
-    appId: 'org.yulab.rho.desktop',
-    electronDist: 'node_modules/electron/dist',
-    files: ['main.cjs', 'service.cjs'],
-    npmRebuild: false,
-    mac: {
-      category: 'public.app-category.productivity',
-      icon: 'dist/icon.png',
-      identity: '-',
-      hardenedRuntime: false,
-      notarize: false,
-      signIgnore: ['/Contents/Resources/service/'],
-    },
-    afterPack({ appOutDir }) {
-      const resources = join(appOutDir, 'Rho.app/Contents/Resources');
-      const service = join(resources, 'service');
-      cpSync('node_modules/electron/dist/LICENSE', join(resources, 'ELECTRON-LICENSE'));
-      cpSync('node_modules/electron/dist/LICENSES.chromium.html', join(resources, 'LICENSES.chromium.html'));
-      mkdirSync(join(service, 'bin'), { recursive: true });
-      cpSync(node, join(service, 'bin/node'));
-      cpSync(license, join(service, 'NODE-LICENSE'));
-      // Preserve the distribution's bundled modules, hidden example data and relative links.
-      for (const name of ['rho', 'core-darwin-arm64']) {
-        const pkg = join(scope, name);
-        cpSync(pkg, join(service, pkg), { recursive: true, verbatimSymlinks: true });
-      }
-      symlinkSync('../' + scope + '/rho/dist/cli.js', join(service, 'bin/rho'));
-    },
-  },
-});
+function macRuntime() {
+  assert.equal(host, 'darwin-arm64', 'Build the Mac app on Apple Silicon');
+  const node = process.execPath;
+  const license = join(dirname(node), '../LICENSE');
+  run('codesign', '--verify', node);
+  if (!readFileSync(license, 'utf8').includes('Node.js')) throw new Error('Use an official Node.js macOS tarball with its LICENSE.');
+  mkdirSync(join(desktop, 'dist'), { recursive: true });
+  run('sips', '-s', 'format', 'png', join(desktop, 'icon.svg'), '--out', join(desktop, 'dist/icon.png'));
+  return { node, license, version: process.version, electronDist: join(desktop, 'node_modules/electron/dist') };
+}
 
-const app = 'dist/mac-arm64/Rho.app';
-const service = app + '/Contents/Resources/service';
-run('codesign', '--verify', '--deep', '--strict', app);
-if (digest(service + '/bin/node') !== digest(node) || digest(join(service, scope, 'core-darwin-arm64/rho-core')) !== core.sha256)
-  throw new Error('Packaging changed the Node.js or Core executable.');
-run(service + '/bin/node', service + '/bin/rho', '--version');
+export function desktopBuild(feed, output = 'dist', { install, selection } = preview(), platform = host, runtime) {
+  const spec = target(platform), windows = spec.os === 'win32';
+  if (windows) {
+    assert.ok(runtime?.electronArchiveSha256, 'Select verified Windows inputs through release:local');
+    assert.ok(!feed, 'Unsigned Windows previews cannot have an update provider');
+  } else runtime = macRuntime();
+  return {
+    projectDir: desktop,
+    targets: windows ? Platform.WINDOWS.createTarget(['nsis', 'zip'], Arch.x64) : Platform.MAC.createTarget(feed ? 'zip' : 'dir', Arch.arm64),
+    publish: 'never',
+    config: {
+      appId: 'org.yulab.rho.desktop',
+      electronDist: runtime.electronDist,
+      directories: { output },
+      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'updates.cjs', 'compatibility.cjs'],
+      publish: feed ? { provider: 'generic', url: feed, channel: 'latest' } : null,
+      artifactName: windows ? 'Rho-${version}-win32-x64.${ext}' : 'Rho-${version}-${arch}.${ext}',
+      npmRebuild: false,
+      win: { icon: 'icon.svg', signExecutable: false },
+      nsis: { oneClick: true, perMachine: false, runAfterFinish: false, differentialPackage: true },
+      mac: {
+        extendInfo: { CFBundleLocalizations: ['en', 'zh-Hans'] },
+        category: 'public.app-category.productivity',
+        icon: 'dist/icon.png',
+        identity: '-',
+        hardenedRuntime: false,
+        notarize: false,
+        signIgnore: ['/Contents/Resources/service/'],
+      },
+      afterPack({ appOutDir, packager }) {
+        const resources = join(appOutDir, windows ? 'resources' : 'Rho.app/Contents/Resources');
+        const service = join(resources, 'service');
+        for (const name of ['LICENSE', 'LICENSES.chromium.html'])
+          cpSync(join(runtime.electronDist, name), join(resources, name === 'LICENSE' ? 'ELECTRON-LICENSE' : name));
+        mkdirSync(join(service, 'bin'), { recursive: true });
+        cpSync(runtime.node, join(service, 'bin', spec.node));
+        cpSync(runtime.license, join(service, 'NODE-LICENSE'));
+        for (const name of ['rho', 'core-' + platform]) {
+          cpSync(join(install, scope, name), join(service, scope, name), { recursive: true, verbatimSymlinks: true });
+        }
+        if (!windows) symlinkSync('../' + scope + '/rho/dist/cli.js', join(service, 'bin/rho'));
+        record(resources, packager.appInfo.version, install, selection, platform, runtime);
+      },
+    },
+  };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const feed = process.env.RHO_DESKTOP_UPDATE_URL;
+  if (feed) {
+    const url = new URL(feed);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash || !url.pathname.endsWith('/'))
+      throw new Error('Use a public HTTPS directory for the update feed.');
+  }
+  await build(desktopBuild(feed));
+  const app = join(desktop, 'dist/mac-arm64/Rho.app');
+  const service = join(app, 'Contents/Resources/service');
+  run('codesign', '--verify', '--deep', '--strict', app);
+  const { rho: { core } } = read(join(app, 'Contents/Resources/desktop-composition.json'));
+  assert.equal(digest(join(service, 'bin/node')), digest(process.execPath));
+  assert.equal(digest(join(service, scope, 'core-' + host, target().core)), core.sha256);
+  run(join(service, 'bin/node'), join(service, 'bin/rho'), '--version');
+}

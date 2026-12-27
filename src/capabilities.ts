@@ -9,6 +9,7 @@ import { screenCheckSkill } from './screen-check-skill.js';
 import { studioLayoutSkill } from './studio-layout-skill.js';
 import { captureSkill } from './capture-skill.js';
 import { visualLensSkill } from './visual-skill.js';
+import { clearWritingSkill } from './clear-writing-skill.js';
 import { servedOperationSkill } from './skill-registry.js';
 import type { PluginId, Plugins } from './plugins.js';
 import type { Principal, Project } from './state.js';
@@ -161,13 +162,14 @@ export const workGraphSkill = {
  * them, so a layered Agent receives the relevant workflow at the point of use.
  */
 export function rhoSkillsForOperation(method: string): SkillDeclaration[] {
-  if (['task.map.read', 'task.map.declare', 'project.runs', 'notes.append'].includes(method)) return [researchWorkbenchSkill, ...(method.startsWith('task.map.') ? [taskMapSkill] : [])];
+  if (method === 'project.runs') return [researchWorkbenchSkill];
   if (method === 'graph.read') return [workGraphSkill];
   if (method === 'project.entries' || method === 'project.paths' || method === 'project.openFile') return [personFilesSkill];
   if (method.startsWith('composition.') || method === 'view.close' || method === 'view.protection.set') return [studioLayoutSkill];
-  if (method.startsWith('task.map.')) return [taskMapSkill];
+  if (method.startsWith('task.map.')) return [taskMapSkill, researchWorkbenchSkill];
   if (method === 'capture.export') return [captureSkill];
   if (method === 'visual.read') return [visualLensSkill];
+  if (method === 'notes.append') return [clearWritingSkill, researchWorkbenchSkill];
   if (['kernel.run', 'kernel.read', 'kernel.inspect', 'kernel.events', 'kernel.complete', 'kernel.plot', 'kernel.interrupt', 'kernel.checkpoint'].includes(method)) return [analysisRunSkill];
   return [];
 }
@@ -285,7 +287,7 @@ export class Capabilities {
 
   async skills(principal: Principal) {
     const state = await this.state();
-    const result = [rhoWorkspaceSkill, personFilesSkill, taskMapSkill, researchWorkbenchSkill, analysisRunSkill, workGraphSkill, screenCheckSkill, studioLayoutSkill, captureSkill, visualLensSkill].map(skill => servedOperationSkill(skill, 'rho'));
+    const result = [rhoWorkspaceSkill, personFilesSkill, taskMapSkill, researchWorkbenchSkill, analysisRunSkill, workGraphSkill, screenCheckSkill, studioLayoutSkill, captureSkill, visualLensSkill, clearWritingSkill].map(skill => servedOperationSkill(skill, 'rho'));
     for (const descriptor of this.plugins.descriptors()) {
       const status = this.pluginStatus(descriptor.id as PluginId, state);
       for (const skill of descriptor.skills ?? []) {

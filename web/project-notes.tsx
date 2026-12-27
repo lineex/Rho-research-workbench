@@ -1,14 +1,18 @@
+import { uiLocale, uiText } from './i18n/messages.js';
 import { refreshKey, graphEvents } from '../src/observation.js';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BrowserClient, WorkspaceSnapshot } from '../src/browser.js';
 import { OwnerView } from './shell/owner.js';
+import { ShellContext } from './shell-services.js';
 import { Icon } from './icons.js';
+import { AnchoredPopover } from './ui/index.js';
+import { staleTable } from './table-compare-link.js';
 import type { ProjectNotes } from './use-project-notes.js';
 import { NoteBranches } from './note-branches.js';
 import './notes.css';
 
 export { notesTiming, useProjectNotes, type NotesSave, type ProjectNotes } from './use-project-notes.js';
-const clock = (ms: number) => new Date(ms).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(uiLocale(), { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 import type { ServerClaimSummary } from './use-graph-projection.js';
 
@@ -19,7 +23,10 @@ export function NotesPanel({ notes, snapshot, client, principalId, section, onCl
   notes: ProjectNotes; snapshot: WorkspaceSnapshot; client: BrowserClient; principalId?: string;
   section: string | null; onClose: () => void; onAbout: (pluginId: string) => void;
 }) {
+  const shell = useContext(ShellContext);
   const [header, setHeader] = useState<HTMLElement | null>(null), body = useRef<HTMLDivElement>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const historyBtnRef = useRef<HTMLButtonElement>(null);
   const [staleClaims, setStaleClaims] = useState<ServerClaimSummary[]>([]);
   const graphRevision = useRef<{ id: string; revision: string } | null>(null);
   const graphSupported = snapshot.catalog.operations.some(o => o.method === 'project.graph.read' && o.state === 'available' && o.authorized);
@@ -46,7 +53,7 @@ export function NotesPanel({ notes, snapshot, client, principalId, section, onCl
           id: 'project-notes',
           component: reader.id,
           version: reader.version,
-          props: { title: 'Project notes', ...(staleClaims.length ? { staleClaims } : {}) },
+          props: { title: uiText("Project notes"), ...(staleClaims.length ? { staleClaims } : {}) },
           bindings: { document: { kind: 'live-document' as const, documentId: notes.documentId } },
         }
       : null,
@@ -65,29 +72,79 @@ export function NotesPanel({ notes, snapshot, client, principalId, section, onCl
     return () => clearInterval(timer);
   }, [section, notes.documentId]);
   const save = notes.save;
-  const staleFileNames = [...new Set(staleClaims.flatMap(c => c.staleFiles.map(f => f.path.split('/').at(-1) || f.path)))];
-  return <aside className="notes-panel" aria-label="Project notes">
+  const changedFileNames = [...new Set(staleClaims.flatMap(c => c.staleFiles.map(f => f.path.split('/').at(-1) || f.path)))];
+  return <aside className="notes-panel" aria-label={uiText("Project notes")}>
     <header className="notes-head">
       <Icon name="document" size={15} />
-      <span className="notes-title"><strong>Project notes</strong>
+      <span className="notes-title"><strong>{uiText("Project notes")}</strong>
         <span className="notes-subtitle">
-          {save && <small className={'notes-save ' + save.state} role="status" title={save.note}>{save.state === 'saved' ? 'Saved ' + clock(save.at!) : save.state === 'saving' ? 'Saving…' : save.state === 'unsaved' ? 'Unsaved' : 'Not saved'}</small>}
+          {save && <small className={'notes-save ' + save.state} role="status" title={save.note}>{save.state === 'saved' ? (uiText("Saved") + " ") + clock(save.at!) : save.state === 'saving' ? uiText("Saving…") : save.state === 'unsaved' ? uiText("Unsaved") : uiText("Not saved")}</small>}
           {staleClaims.length > 0 && (
-            <span className="notes-stale-pill" role="status" title={staleFileNames.length ? `Underlying files changed: ${staleFileNames.join(', ')}` : 'Underlying result files changed'}>
-              {staleClaims.length} outdated
-            </span>
+            <>
+              <button
+                ref={historyBtnRef}
+                type="button"
+                className="notes-history-pill"
+                aria-haspopup="dialog"
+                aria-expanded={historyOpen}
+                title={changedFileNames.length ? uiText("Inspect version history for: {0}", changedFileNames.join(', ')) : uiText("Inspect file version history")}
+                onClick={() => setHistoryOpen(v => !v)}
+              >
+                <Icon name="restore" size={11} />
+                <span>{uiText("History")} · {staleClaims.length}</span>
+              </button>
+              <AnchoredPopover
+                open={historyOpen}
+                anchor={historyBtnRef.current}
+                placement="bottom-start"
+                sideOffset={6}
+                onClose={() => setHistoryOpen(false)}
+                className="overview-history-pop"
+                role="dialog"
+                label={uiText("File history")}
+              >
+                <div className="overview-history-head">
+                  <strong>{uiText("File history")}</strong>
+                  <span>{staleClaims.length} {staleClaims.length === 1 ? uiText("entry") : uiText("entries")}</span>
+                </div>
+                <ul className="overview-history-list">
+                  {staleClaims.slice(0, 6).map(claim => {
+                    const names = [...new Set(claim.staleFiles.map(f => f.path.split('/').at(-1) || f.path))];
+                    const firstPath = claim.staleFiles[0]?.path;
+                    const table = staleTable(claim, snapshot);
+                    return (
+                      <li key={claim.id} className="overview-history-item">
+                        <div className="overview-history-copy">
+                          <small className="overview-history-files">{names.join(', ')}</small>
+                          <p>{claim.text}</p>
+                          {table?.problem && <small className="overview-history-note">{table.problem}</small>}
+                        </div>
+                        <div className="overview-history-actions">
+                          {table && !table.problem && shell?.compareStaleClaim && (
+                            <button type="button" className="text-button" onClick={() => { setHistoryOpen(false); shell.compareStaleClaim!(claim); }}>{uiText("Compare changes")}</button>
+                          )}
+                          {firstPath && shell?.openFileHistory && (
+                            <button type="button" className="text-button" onClick={() => { setHistoryOpen(false); shell.openFileHistory!(firstPath); }}>{uiText("View history")}</button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </AnchoredPopover>
+            </>
           )}
         </span>
       </span>
       <span ref={setHeader} className="notes-modes" />
-      <button className="icon-button" aria-label="Hide notes" title="Hide notes" onClick={onClose}><Icon name="close" size={15} /></button>
+      <button className="icon-button" aria-label={uiText("Hide notes")} title={uiText("Hide notes")} onClick={onClose}><Icon name="close" size={15} /></button>
     </header>
     <NoteBranches key={snapshot.project.id} snapshot={snapshot} client={client} />
     <div ref={body} className="notes-body">
       {notes.problem ? <p className="notes-note" role="alert">{notes.problem}</p>
-        : !view ? <p className="notes-note">Opening the notes…</p>
+        : !view ? <p className="notes-note">{uiText("Opening the notes…")}</p>
         : <>
-          {!notes.text.trim() && <p className="notes-note">Each session started in Rho keeps a section here: its question, data and method, key results and what is left to do. You can write here too.</p>}
+          {!notes.text.trim() && <p className="notes-note">{uiText("Each session started in Rho keeps a section here: its question, data and method, key results and what is left to do. You can write here too.")}</p>}
           <OwnerView active params={{ view, snapshot, client, principalId, compositionId: 'project-notes', compositionVersion: 0, contextTarget: null, headerTarget: header, renderAllowed: true, onAbout }} />
         </>}
     </div>

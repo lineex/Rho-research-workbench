@@ -1,9 +1,11 @@
+import { uiText } from './i18n/messages.js';
 import { walkLimits } from '../src/project-walk.js';
 export { walkLimits };
 import { useEffect, useRef, useState } from 'react';
 import type { BrowserClient } from '../src/browser.js';
 import type { Entry } from './project.js';
-import { mediaMimeTypeForPath } from './media-formats.js';
+import { isActivityCapturePath } from '@rho-workspace/plugin-agent/activity-formats';
+import { mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
 
 // What a project holds, by the kind of file a person looks for. Kinds come from the file
 // name only; nothing is opened or parsed to decide them.
@@ -24,9 +26,7 @@ export function kindOf(path: string): SourceKind | null {
 }
 // Files the canvas can show in their own owner view; anything else that is text opens as a document.
 export const tablePath = (path: string) => /\.(csv|tsv|tab)$/i.test(path);
-// Keep this in step with the Agent plugin's activity.capture declaration:
-// Tables accept CSV/TSV/TAB; Media accepts PNG/JPEG/SVG/PDF.
-export const capturable = (path: string) => /\.(?:csv|tsv|tab|png|jpe?g|svg|pdf)$/i.test(path);
+export const capturable = isActivityCapturePath;
 
 export interface ProjectFile extends Entry { category: SourceKind | null }
 export interface ProjectFiles { files: ProjectFile[]; truncated: boolean; reading: boolean; problem: string; readAt: number; refresh(): void }
@@ -91,10 +91,11 @@ export function useProjectFiles(client: BrowserClient, projectId: string | undef
     setState(s => ({ ...s, reading: true }));
     walk(client, projectId, abort.signal).then(
       result => {
+        if (abort.signal.aborted) return;
         truncatedRef.current = result.truncated;
         setState({ ...result, reading: false, problem: '', readAt: Date.now() });
       },
-      error => { if (!abort.signal.aborted) setState(s => ({ ...s, reading: false, problem: error instanceof Error ? error.message : 'The project folder could not be read.' })); });
+      error => { if (!abort.signal.aborted) setState(s => ({ ...s, reading: false, problem: error instanceof Error ? error.message : uiText("Rho couldn't read this project folder.") })); });
     return () => abort.abort();
   }, [client, projectId, due]);
   return { ...state, refresh: () => { last.current = 0; setRequest(r => r + 1); } };

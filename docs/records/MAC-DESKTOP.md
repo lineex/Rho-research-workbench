@@ -88,3 +88,144 @@ Developer ID signature, notarization, installer or updater. It does not
 establish other-platform support, full window layout restoration or
 independent user testing. [Official distribution](../RELEASE.md#official-distribution)
 remains separate.
+
+## Testing desktop updates
+
+Later on 2026-12-26 we tested updates on the same Mac with two isolated
+application bundles. The installed Finder preview stayed in place. It has no
+update feed and will need a separate first installation to join a channel.
+
+### Keeping the service available
+
+We started the service from a disposable copy of the first preview and moved
+its app bundle. The same process that had returned HTTP 200 for both the home
+page and its script now returned 503 and 404. Restoring the path fixed both.
+
+An update-enabled app now [retains the service](../../desktop/runtime.cjs) in
+`Rho Desktop/runtimes` under Application Support. It keys each copy by content,
+checks the copy before using it and leaves earlier copies in place. Moving the
+bundle in the same experiment now gave two 200 responses throughout. The
+[updater](../../desktop/updates.cjs) also checks service status before download
+and defers if a known service still uses the replaceable bundle.
+
+The menu shows the desktop and service versions separately. Relaunching the
+desktop reconnects to the existing service. Its current WebUI, Core and
+sessions can therefore outlive a desktop update. The new bundled service
+takes effect when the desktop next starts a service. CLI installation and
+`rho upgrade` remain separate.
+
+### From the feed to the Mac
+
+The [build](../../desktop/build.mjs) publishes nothing. By default it produces
+the local preview. Setting `RHO_DESKTOP_UPDATE_URL` to an HTTPS directory
+at build time selects a generic feed and produces a ZIP and
+`latest-mac.yml`. An ad hoc app cannot enable this channel. For a future
+[signed distribution](../RELEASE.md#promote-without-rebuilding), the manifest
+must describe the **final signed ZIP**. Make that versioned file available
+and verify it before advancing the manifest. No public feed was selected.
+
+The app polls the manifest after 15 seconds and every 30 minutes thereafter.
+**Updates → Check for Updates** runs the same check. The background download
+uses a full Apple Silicon ZIP. Only after macOS verifies it does **Update
+Ready** offer **Restart to Update…**. Choosing **Later** leaves the update
+for a normal quit. There is no idle restart. Setting `RHO_NO_UPDATE_CHECK=1`
+before launch disables the desktop checks.
+
+### Local replay
+
+We used the clean install and preview commands above, then ran these
+[isolated checks](../../desktop/test/update-mac.mjs) with Python available
+and `rcodesign` 0.29.0 on PATH or selected by `RCODESIGN`. Each run uses
+a temporary home, bundle ID, loopback feed and disposable signing identity.
+The application uses the same native updater in both paths.
+
+```sh
+npm --prefix desktop run test:update
+npm --prefix desktop run test:update -- --quit
+```
+
+The first test build omitted its isolated entry file. Selecting the file
+from its directory fixed packaging. The replay used desktop versions
+0.5.38 and 0.5.39 with the same published 0.5.38 service and distinct
+test markers in their service directories. The 0.5.39 number belongs only
+to the test. We supplied dialog responses programmatically.
+
+- The first check rejected a corrupt ZIP. The scheduled check downloaded
+  the intact archive. A native restart replaced the bundle and the new
+  window connected to the same service process.
+- With a correct SHA-512 and a different signer, macOS rejected the
+  replacement. The scheduled check then obtained the correctly signed
+  update. After **Later** and a normal quit the on-disk version changed
+  without a relaunch during observation.
+- In both paths a Python cell set a variable to 42 before installation,
+  waited for a file and wrote one result after installation. The next
+  cell printed 43 in the same interpreter. Neither the service PID nor
+  the Python PID changed. The relaunched window showed the new Study
+  project and the green **Connected** indicator.
+
+These exercises used local test certificates. Developer ID distribution,
+notarization, an external update host and migration between different
+service versions remain untested. The app retains earlier runtime copies.
+It does not yet reclaim their disk space or download incremental updates.
+
+## Independent and paired releases
+
+On 2026-12-26 the [local release commands](../RELEASE.md#local-rho-and-desktop-releases)
+ran in a disposable checkout on Apple Silicon. The installed Finder app and
+the two checked-in versions stayed at 0.5.38. All higher numbers below were
+local test values. No tags, packages or updates were published.
+
+| Batch | Rho channel | Desktop channel | Bundled Rho |
+| --- | --- | --- | --- |
+| Rho alone | 0.5.39 | Empty | — |
+| Desktop alone | 0.5.39 | 0.5.40 | 0.5.39 |
+| Failed pair | 0.5.39 | 0.5.40 | 0.5.39 |
+| Retried pair | 0.5.40 | 0.5.41 | 0.5.40 |
+| Desktop in a fresh store | Empty | 0.5.42 | 0.5.38 |
+
+The first two batches shared the Rho archive with SHA-256
+`28134ecf359af6c3c96a56a6965d4f468a09115f367bd0a3281396ada3325627`.
+The fresh store used both published archives pinned by the desktop lockfile.
+The paired attempt deliberately identified the disposable Electron distribution
+as 0.0.0. The build rejected it after the npm checks. The channel file stayed
+byte-for-byte unchanged. Restoring the 45.8.2 marker and retrying the same
+Rho candidate advanced both pointers together.
+
+The pair's Rho archive and the desktop's recorded input had the same SHA-256,
+`5b372b539aff6ae99b7a6610e9d4ab7b0812a4e0dd5e00362082cd243cf72037`.
+The ad hoc Mac ZIP had SHA-256
+`a95f8800d14e5d262159d7f0ed5562ae9296b07cb160c6358def602224c44f56`.
+The [composition check](../../desktop/composition.mjs) recorded the desktop
+source and tools, Node, Rho, API, Core `19b7ed7`, fourteen plugin packages
+including Contracts from `95f1278`, the catalog and WebUI. It checked the
+individual assets and the installed Core binary. npm chose the expected Core
+archive for all four target selections on loopback. Only macOS arm64 ran
+natively. The workflow passed local actionlint checks. Remote CI was not run.
+
+### Connecting across versions
+
+The 0.5.37 and 0.5.38 services both described the project operations over API
+2.0 and schema 2. The [compatibility check](../../desktop/compatibility.cjs)
+compares the required inputs and outputs of `project.list` and `project.open`
+at build time and on connection. The service supplies its own WebUI. Other
+method revisions can change. A simulated incompatible service received no
+folder registration, stop or replacement. Correcting the contract allowed
+the next connection.
+
+Three release tests and nine desktop tests passed. The expanded 0.5.41 ZIP
+showed the example project, opened a table in a second window, restored a
+folder with a Chinese name and reconnected after a test service stop. Its
+**Versions** menu distinguished bundled 0.5.40 from connected 0.5.38.
+The independent CLI process stayed in place through app quit. After we
+explicitly stopped that test CLI, reopening started 0.5.40 and found the
+same registered project.
+
+For both native update tests we set `RHO_TEST_RELEASE_STORE` to the absolute
+path of the paired store and used the two `test:update` commands above. The
+tests built separately signed, isolated fixtures from the selected Rho bytes.
+The 0.5.38 client rejected a damaged download in one run and a different
+signer in the other. The next check succeeded. Restart and normal quit each
+installed Desktop 0.5.41 with Rho 0.5.40. The running 0.5.38 service and
+Python interpreter kept their PIDs. Each waiting cell produced one result.
+This tests continued work on the existing service. Live migration of a
+running interpreter to another service remains untested.

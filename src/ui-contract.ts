@@ -124,7 +124,7 @@ export interface ShellServices {
   // Runs code from a view (a script's line) as the person's cell in the live session of its
   // language, on a page that shows the Notebook; absent where the person cannot run code there.
   runCode?(run: { viewId: string; language: 'r' | 'python'; code: string; purpose: string }): Promise<void>;
-  // Opens a comparison for a stale claim surfaced inside Project notes.
+  // Opens a comparison for a recorded file change surfaced inside Project notes.
   compareStaleClaim?(claim: {
     id: string;
     text: string;
@@ -132,6 +132,8 @@ export interface ShellServices {
     fileVersions?: readonly import('./notes-meaning.js').ClaimFileVersion[];
     staleFiles: ReadonlyArray<{ path: string; boundResourceUri?: string | null; latestResourceUri?: string | null }>;
   }): void;
+  // Opens a file's version history and provenance inspector in Graph.
+  openFileHistory?(path: string): void;
   // Project files currently known to the browser shell (read-only snapshot for sibling table/script lookup).
   projectNotes?(): string;
   // A tab-local viewport position, never document content or persistent state.
@@ -143,10 +145,11 @@ export interface ShellServices {
   // the bytes shown; a file no cell saved with those bytes keeps its picture without a note.
   figure?(slot: {
     onMarkSurface?: (surface: { svg: SVGSVGElement; elements: ReadonlyArray<{ el: Element; marks: string[] }> } | null) => void;
+    onResolved?: (meta: { revision: string; occurrenceId?: string; page?: number; pages?: number; cellId?: string; sha256?: string; path?: string }) => void;
     renderPinAction?: (pin: () => void) => ReactNode;
-    client: { call(method: string, input: any, signal?: AbortSignal): Promise<any> }; projectId: string; cellId?: string; plot?: number; file?: { path?: string; sha256: string; page?: number }; width?: number; height?: number; label: string;
+    client: { call(method: string, input: any, signal?: AbortSignal): Promise<any> }; projectId: string; revision?: string; cellId?: string; plot?: number; file?: { path?: string; sha256: string; page?: number; revision?: string }; width?: number; height?: number; label: string;
     name?: string; fit?: boolean; cursor?: number; fallback: ReactNode; author?: (by: string) => { name: string; mine: boolean };
-    onPinNote?: (target: { figure: { cellId?: string; plot?: number; path?: string; sha256?: string }; layer?: number; marks: string[]; entities?: { keyColumn: string; values: string[] }; label: string }) => void;
+    onPinNote?: (target: { figure: { revision?: string; occurrenceId?: string; cellId?: string; plot?: number; path?: string; sha256?: string; page?: number }; layer?: number; marks: string[]; entities?: { keyColumn: string; values: string[] }; label: string }) => void;
     focusNote?: { marks: string[]; seq: number } | null;
   }): ReactNode;
 }

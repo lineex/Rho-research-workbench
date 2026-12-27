@@ -1,24 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { processConversation } from './canvas.js';
 import { conversationAncestors, conversationTree, type ConversationTreeNode } from './conversation-tree.js';
-import { ProviderMark } from './brand-marks.js';
 import { Icon } from './icons.js';
-import { when } from './home.js';
-import { useImeGuard } from './platform.js';
+import { uiText } from './i18n/messages.js';
 import type { SessionRow } from './project.js';
 import './conversation-navigation.css';
-
-// Limit main conversation groups; descendants stay with their parents.
-export const sessionRows = 8;
-// How long ago a task last moved, short enough to sit beside its title: 11m, 3h, 2d, then the
-// date. The row's tooltip has the time whole.
-export function shortWhen(iso: string, now = new Date()) {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return '';
-  const minutes = Math.max(0, Math.round((now.getTime() - at.getTime()) / 60000));
-  return minutes < 1 ? 'now' : minutes < 60 ? minutes + 'm' : minutes < 24 * 60 ? Math.round(minutes / 60) + 'h' : minutes < 7 * 24 * 60 ? Math.round(minutes / 1440) + 'd'
-    : at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(at.getFullYear() === now.getFullYear() ? {} : { year: '2-digit' }) });
-}
 
 function readIds(key: string): string[] {
   try { const value = JSON.parse(sessionStorage.getItem(key) ?? '[]'); return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : []; }
@@ -26,27 +12,28 @@ function readIds(key: string): string[] {
 }
 function saveIds(key: string, ids: string[]) { try { sessionStorage.setItem(key, JSON.stringify(ids)); } catch {} }
 
-// Native nested lists and disclosure buttons keep keyboard access without imposing a custom ARIA tree.
-export function ConversationNavigation({ projectId, sessions, current, talking, onOpen, onRename, onClose, onAll }: {
-  projectId: string; sessions: SessionRow[]; current: string; talking: string | null;
-  onOpen: (id: string) => void; onClose?: (id: string) => void; onRename?: (conversationId: string, title: string) => void; onAll: () => void;
-}) {
+// The workspace browser uses the same visible row order for rendering, keyboard
+// focus and Shift-click selection. Folded or closed entries never join a batch.
+export function useConversationNavigation(projectId: string, sessions: SessionRow[], current: string, talking: string | null, limit: number, onClose?: (id: string) => void) {
   const storageKey = 'rho.conversations.collapsed.v1:' + projectId;
   const closedKey = 'rho.conversations.closed.v1:' + projectId;
   const [closed, setClosed] = useState(() => ({ key: closedKey, ids: readIds(closedKey) }));
   const closedIds = closed.key === closedKey ? closed.ids : readIds(closedKey);
   const [folded, setFolded] = useState(() => ({ key: storageKey, ids: readIds(storageKey) }));
-  const [editing, setEditing] = useState<{ id: string; draft: string } | null>(null);
-  const input = useRef<HTMLInputElement | null>(null), cancelled = useRef(false), finishing = useRef(false);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const ime = useImeGuard();
   const roots = useMemo(() => conversationTree(sessions, new Set(closedIds)), [sessions, closedIds]);
   const allButton = useRef<HTMLButtonElement | null>(null);
   const relationships = sessions.map(s => s.id + ':' + (s.parentId ?? '')).sort().join('|');
   const currentId = current.startsWith('studio:') ? current.slice('studio:'.length) : '';
   const containsCurrent = (node: ConversationTreeNode<SessionRow>): boolean => node.item.id === currentId || node.item.id === talking || node.children.some(containsCurrent);
-  const shown = roots.filter((node, index) => index < sessionRows || containsCurrent(node));
+  const shown = roots.filter((node, index) => index < limit || containsCurrent(node));
   const collapsed = folded.key === storageKey ? folded.ids : readIds(storageKey);
+  const shownSessions: SessionRow[] = [];
+  function collect(node: ConversationTreeNode<SessionRow>) {
+    shownSessions.push(node.item);
+    if (!collapsed.includes(node.item.id)) node.children.forEach(collect);
+  }
+  shown.forEach(collect);
   useEffect(() => {
     const activeAncestors = conversationAncestors(sessions, [currentId, talking ?? '']);
     // Reopening one conversation restores that entry; closed ancestors stay closed.
@@ -62,7 +49,6 @@ export function ConversationNavigation({ projectId, sessions, current, talking, 
       return { key: storageKey, ids };
     });
   }, [storageKey, closedKey, currentId, talking, relationships]);
-  useEffect(() => { setEditing(null); input.current = null; }, [projectId]);
   function toggle(id: string) {
     const ids = collapsed.includes(id) ? collapsed.filter(item => item !== id) : [...collapsed, id];
     setFolded({ key: storageKey, ids }); saveIds(storageKey, ids);
@@ -70,61 +56,44 @@ export function ConversationNavigation({ projectId, sessions, current, talking, 
   function closeEntry(id: string) {
     const ids = [...closedIds.filter(item => item !== id), id];
     setClosed({ key: closedKey, ids }); saveIds(closedKey, ids);
-    const visible = [...buttons.current.keys()], index = visible.indexOf(id);
-    const next = visible[index + 1] ?? visible[index - 1];
+    const index = shownSessions.findIndex(s => s.id === id);
+    const next = shownSessions[index + 1]?.id ?? shownSessions[index - 1]?.id;
     onClose?.(id);
-    requestAnimationFrame(() => (buttons.current.get(next) ?? allButton.current)?.focus({ preventScroll: true }));
+    focusEntry(next);
   }
-  function startEdit(session: SessionRow) { cancelled.current = false; finishing.current = false; input.current = null; setEditing({ id: session.id, draft: session.title }); }
-  function finishEdit(save: boolean, refocus = false) {
-    if (!editing || finishing.current) return;
-    finishing.current = true;
-    const draft = editing.draft.trim();
-    if (save && draft) onRename?.(processConversation(editing.id) ?? editing.id, draft);
-    const id = editing.id;
-    setEditing(null); input.current = null;
-    if (refocus) requestAnimationFrame(() => buttons.current.get(id)?.focus({ preventScroll: true }));
+  function focusEntry(id?: string) {
+    requestAnimationFrame(() => ((id ? buttons.current.get(id) : null) ?? allButton.current)?.focus({ preventScroll: true }));
   }
+  function registerButton(id: string, button: HTMLButtonElement | null) {
+    if (button) buttons.current.set(id, button); else buttons.current.delete(id);
+  }
+  return { shown, shownSessions, collapsed, toggle, closeEntry, registerButton, focusEntry, allButton };
+}
+
+// Native nested lists and disclosures keep standard keyboard access. The row itself
+// belongs to the workspace browser, including edit, selection and menu actions.
+export function ConversationNavigation({ tree, renderRow }: {
+  tree: ReturnType<typeof useConversationNavigation>;
+  renderRow: (session: SessionRow, lineage: ReactNode) => ReactNode;
+}) {
   function renderNode(node: ConversationTreeNode<SessionRow>, level = 0): ReactNode {
     const s = node.item, isBranch = !!s.parentId || (s.depth ?? 0) > 0;
-    const depth = isBranch ? Math.max(1, s.depth ?? level) : 0, isEditing = editing?.id === s.id;
-    const closed = collapsed.includes(s.id), childId = 'nav-conversation-children-' + s.id;
-    const crossOrigin = s.originAgent && s.originAgent !== s.agent ? s.originAgent : null;
-    const fullWhen = when(s.when).full;
+    const depth = isBranch ? Math.max(1, s.depth ?? level) : 0;
+    const folded = tree.collapsed.includes(s.id), childId = 'nav-conversation-children-' + s.id;
+    const label = folded ? uiText("Expand branches: {0}", s.title) : uiText("Collapse branches: {0}", s.title);
+    const lineage = <>
+      <span className={'nav-conversation-lineage ' + (isBranch ? 'is-branch' : 'is-main')}>{isBranch ? uiText("Branch {0}", depth) : uiText("Main")}</span>
+      {node.parentUnavailable && <span className="nav-conversation-orphan">{uiText("Parent unavailable")}</span>}
+      {node.parentClosed && <span className="nav-conversation-parent-closed">{uiText("Parent closed")}</span>}
+      {folded && node.size > 1 && <span className="nav-conversation-count">{uiText("{0} descendants", node.size - 1)}</span>}
+    </>;
     return <li key={s.id} className={'nav-conversation-node' + (isBranch ? ' is-branch' : ' is-main')} data-conversation-id={processConversation(s.id) ?? s.id} data-branch-depth={depth}>
-      <div className={'nav-conversation-row nav-closing' + (isEditing ? ' is-editing' : ' closable')}>
-        {node.children.length > 0 ? <button type="button" className="nav-conversation-fold" aria-label={(closed ? 'Expand branches: ' : 'Collapse branches: ') + s.title} title={(closed ? 'Expand branches: ' : 'Collapse branches: ') + s.title} aria-expanded={!closed} aria-controls={childId} onClick={() => toggle(s.id)}><Icon name="chevron" size={12} stroke={2} /></button> : <span className="nav-conversation-spacer" aria-hidden="true" />}
-        {isEditing ? <div className="nav-row nav-session nav-editing">
-          <input ref={el => { if (el && input.current !== el) { input.current = el; el.focus(); el.select(); } }} className="nav-rename-input" maxLength={80} aria-label="Conversation title" value={editing.draft}
-            onChange={e => setEditing(value => value && { ...value, draft: e.target.value })}
-            onCompositionStart={ime.onCompositionStart} onCompositionEnd={ime.onCompositionEnd}
-            onBlur={() => { ime.onBlur(); finishEdit(!cancelled.current); cancelled.current = false; }}
-            onKeyDown={e => {
-              e.stopPropagation();
-              if (ime.isBlocked(e)) return;
-              if (e.key === 'Enter') { e.preventDefault(); if (editing.draft.trim()) finishEdit(true, true); }
-              else if (ime.isEscape(e)) { e.preventDefault(); cancelled.current = true; finishEdit(false, true); }
-            }} />
-        </div> : <button type="button" ref={el => { if (el) buttons.current.set(s.id, el); else buttons.current.delete(s.id); }} className={'nav-row nav-session' + (talking === s.id ? ' talking' : '')} title={s.title + '\n' + (crossOrigin ? 'Continued in ' + s.agent + ' from ' + crossOrigin : s.agent) + (fullWhen ? ' · ' + fullWhen : '') + (onRename ? '\nDouble-click or F2 to rename' : '')} aria-current={current === 'studio:' + s.id ? 'page' : talking === s.id ? 'true' : undefined} onClick={() => onOpen(s.id)} onDoubleClick={onRename ? e => { e.preventDefault(); e.stopPropagation(); startEdit(s); } : undefined} onKeyDown={onRename ? e => { if (e.key === 'F2') { e.preventDefault(); startEdit(s); } } : undefined}>
-          <span className="nav-session-mark" aria-hidden="true"><ProviderMark name={s.agent} size={15} />{crossOrigin && <span className="nav-session-origin"><ProviderMark name={crossOrigin} size={9} /></span>}</span>
-          <span className="nav-conversation-text">
-            <span className="nav-row-name" translate="no">{s.title}</span>
-            <span className="nav-conversation-meta">
-              <span className={'nav-conversation-lineage ' + (isBranch ? 'is-branch' : 'is-main')}>{isBranch ? <><span>Branch</span> <span>{depth}</span></> : 'Main'}</span>
-              {node.parentUnavailable && <span className="nav-conversation-orphan">Parent unavailable</span>}
-              {node.parentClosed && <span className="nav-conversation-parent-closed">Parent closed</span>}
-              {closed && node.size > 1 && <span className="nav-conversation-count">{node.size - 1} <span>descendants</span></span>}
-              <span className={'nav-conversation-state' + (s.waiting ? ' waiting' : '')}>{s.waiting ? 'Needs you' : s.running ? <><span className="pulse-dot" aria-hidden="true" /><span>Working</span></> : <time dateTime={s.when}>{shortWhen(s.when)}</time>}</span>
-            </span>
-          </span>
-        </button>}
-        {!isEditing && <button type="button" className="icon-button nav-close" aria-label={'Close conversation: ' + s.title} title="Close conversation. Reopen it from All conversations." onClick={e => { e.stopPropagation(); closeEntry(s.id); }}><Icon name="close" size={13} stroke={2} /></button>}
+      <div className="nav-conversation-row">
+        {node.children.length > 0 ? <button type="button" className="nav-conversation-fold" aria-label={label} title={label} aria-expanded={!folded} aria-controls={childId} onClick={() => tree.toggle(s.id)}><Icon name="chevron" size={12} stroke={2} /></button> : <span className="nav-conversation-spacer" aria-hidden="true" />}
+        {renderRow(s, lineage)}
       </div>
-      {node.children.length > 0 && <ul id={childId} className={'nav-conversation-children' + (level >= 5 ? ' compact' : '')} aria-label={'Branches under: ' + s.title} hidden={closed}>{!closed && node.children.map(child => renderNode(child, level + 1))}</ul>}
+      {node.children.length > 0 && <ul id={childId} className={'nav-conversation-children' + (level >= 5 ? ' compact' : '')} aria-label={uiText("Branches under: {0}", s.title)} hidden={folded}>{!folded && node.children.map(child => renderNode(child, level + 1))}</ul>}
     </li>;
   }
-  return <div className="nav-conversations">
-    <ul className="nav-conversation-tree" aria-label="Research work tree">{shown.map(node => renderNode(node))}</ul>
-    {(roots.length > shown.length || sessions.some(s => closedIds.includes(s.id))) && <button ref={allButton} className="nav-more" aria-label={'All ' + sessions.length + ' conversations'} title="Every conversation: search, usage and the trash" onClick={onAll}>All {sessions.length}<Icon name="chevron" size={11} stroke={2} /></button>}
-  </div>;
+  return tree.shown.length ? <ul className="nav-conversation-tree" aria-label={uiText("Research work tree")}>{tree.shown.map(node => renderNode(node))}</ul> : null;
 }

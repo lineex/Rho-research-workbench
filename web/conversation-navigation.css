@@ -1,10 +1,14 @@
 /* Conversation trees share the sidebar's type, colors and selection states. */
-.nav-conversations { min-width: 0; }
 .nav-conversation-tree, .nav-conversation-children { list-style: none; margin: 0; padding: 0; }
-.nav-conversation-tree { max-height: min(44vh, 420px); overflow-y: auto; overflow-x: hidden; padding: 2px; scrollbar-width: thin; overscroll-behavior: contain; }
+.nav-conversation-tree { flex: none; min-width: 0; }
 .nav-conversation-node { min-width: 0; }
 .nav-conversation-row { display: flex; align-items: center; gap: 1px; min-width: 0; position: relative; margin-bottom: 2px; }
-.nav-conversation-row > .nav-session { flex: 1; min-width: 0; width: auto; min-height: 48px; padding: 6px 4px; gap: 6px; align-items: flex-start; }
+.nav-conversation-row > .nav-ws-row, .nav-conversation-row > .nav-editing { flex: 1; min-width: 0; }
+.nav-conversation-row .nav-session { width: auto; min-height: 48px; padding: 6px 4px; gap: 6px; align-items: flex-start; }
+/* Keep rows still when focus moves from a long branch label to the next
+   action or All conversations. Hover-only padding would reflow the tree. */
+.nav-conversation-row .nav-ws-row.has-one-action > .nav-row { padding-right: 30px; }
+.nav-conversation-row .nav-ws-row.has-two-actions > .nav-row { padding-right: 54px; }
 .nav-conversation-row .nav-session-mark { margin-top: 2px; }
 .nav-conversation-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; }
 .nav-conversation-text .nav-row-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; font-size: 12.5px; }
@@ -23,18 +27,14 @@
 .nav-conversation-children { margin-left: 8px; padding-left: 9px; border-left: 1px solid var(--color-hairline-strong); }
 .nav-conversation-children[hidden] { display: none; }
 .nav-conversation-children > .nav-conversation-node > .nav-conversation-row::before { content: ''; position: absolute; top: 24px; left: -10px; width: 9px; height: 1px; background: var(--color-hairline-strong); pointer-events: none; }
-.nav-conversation-children.compact { margin-left: 1px; padding-left: 2px; }
-.nav-conversation-children.compact > .nav-conversation-node > .nav-conversation-row::before { left: -3px; width: 2px; }
-.nav-conversation-row.is-editing { padding-right: 2px; }
+.nav-conversation-children.compact { margin-left: 0; padding-left: 0; border-left: 0; }
+.nav-conversation-children.compact > .nav-conversation-node > .nav-conversation-row::before { display: none; }
 .nav-conversation-row > .nav-editing { align-items: center; padding: 6px; }
 .nav-conversation-row .nav-rename-input { width: 100%; font-size: 12.5px; }
 @media (max-width: 767px) {
   .nav-conversation-fold, .nav-conversation-spacer { width: 22px; }
 }
 
-/* Reuse the native workspace close control, revealed on hover, keyboard focus or touch. */
-.nav-conversation-row.closable > .nav-session { padding-right: 29px; }
-.nav-conversation-row > .nav-close { pointer-events: none; }
-.nav-conversation-row.closable:is(:hover, :focus-within) > .nav-close { pointer-events: auto; }
+/* Reveal the close action together with the upstream workspace menu. */
+.nav-ws-actions > .nav-close { position: static; transform: none; opacity: 1; }
 .nav-conversation-parent-closed { color: var(--color-muted); }
-@media (hover: none) { .nav-conversation-row > .nav-close { pointer-events: auto; } }

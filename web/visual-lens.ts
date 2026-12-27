@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import type { BrowserClient } from '../src/browser.js';
-import { extractVisualTreeInBrowser } from '../src/visual/dom-probe.js';
 import type { VisualChrome, VisualPage, VisualPanel, VisualSessionAddress, VisualWindowRole } from '../src/visual/types.js';
 import { installVisualBridgeGlobals } from './visual-bridge.js';
 import { visibleInterval } from './visible-interval.js';
@@ -81,7 +80,10 @@ export function useVisualLensSync(opts: VisualLensSyncOptions): void {
       const visible = visibleOverride ?? (document.visibilityState === 'visible');
       inflightRef.current = true;
       try {
-        const tree = visible ? await extractVisualTreeInBrowser({ maxNodes: 160, maxFrames: 4, frameProbeTimeoutMs: 150 }) : undefined;
+        // Home and hidden tabs do not need to download the DOM inspection code.
+        const probe = visible ? await import('../src/visual/dom-probe.js') : undefined;
+        if (disposed) return;
+        const tree = await probe?.extractVisualTreeInBrowser({ maxNodes: 160, maxFrames: 4, frameProbeTimeoutMs: 150 });
         if (disposed) return;
 
         const address: VisualSessionAddress = {

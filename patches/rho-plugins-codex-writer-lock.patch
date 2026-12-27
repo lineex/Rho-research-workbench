@@ -1,18 +1,10 @@
 diff --git a/plugins/agent/src/native-sessions.ts b/plugins/agent/src/native-sessions.ts
-index 2ad2bac..4f1fe87 100644
+index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..7eb8355602ff50f3696ec398fa0639a075a7e90d 100644
 --- a/plugins/agent/src/native-sessions.ts
 +++ b/plugins/agent/src/native-sessions.ts
-@@ -1,5 +1,6 @@
- import fs, { constants } from 'node:fs';
- import { createRequire } from 'node:module';
+@@ -2,0 +3 @@ import { nodeSqlite } from './sqlite.js';
 +import { spawnSync } from 'node:child_process';
- import os from 'node:os';
- import path from 'node:path';
- import readline from 'node:readline';
-@@ -270,9 +271,42 @@ function codexReader(lastWrite: number, now: number): TurnReader {
-     }
-   } };
- }
+@@ -274,3 +275,36 @@ function codexReader(lastWrite: number, now: number): TurnReader {
 -// Codex holds thread-writer-locks/<id>.lock while a thread is open for writing.
 -function codexOpen(codexHome: string, sessionId: string) {
 -  try { return fs.statSync(path.join(codexHome, 'thread-writer-locks', sessionId.toLowerCase() + '.lock')).isFile(); } catch { return false; }
@@ -52,25 +44,15 @@ index 2ad2bac..4f1fe87 100644
 +    }
 +  } catch { /* An incomplete probe keeps every candidate held. */ }
 +  return held;
- }
- function* codexFiles(codexHome: string) {
-   // Newest days first; each day's rollouts newest first.
-@@ -1093,9 +1127,11 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
-   let scanned = 0;
-   for (const file of codexFiles(sources.codexHome)) {
-     if (++scanned > nativeSessionLimits.maxScanFiles) { omitted++; break; }
+@@ -1255 +1289 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
 -    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, value && codexOpen(sources.codexHome, value.sessionId) ? { where: 'Codex' } : null); }
 +    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, null); }
-     catch { omitted++; }
-   }
+@@ -1257,0 +1292,2 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
 +  const codexHeld = codexOpenSessions(sources.codexHome, found.filter(f => f.producer === 'codex').map(f => f.sessionId));
 +  for (const hit of found) if (hit.producer === 'codex' && codexHeld.has(hit.sessionId)) hit.summary.open = { where: 'Codex' };
-   for (const meta of antigravityIndex(sources.antigravityDir)) {
-     if (!meta.folders.some(f => sameFolder(f, root))) continue;
-     const file = antigravityTranscriptFile(sources.antigravityDir, meta.sessionId);
 diff --git a/test/codex-writer-lock.test.mjs b/test/codex-writer-lock.test.mjs
 new file mode 100644
-index 0000000..ef08586
+index 0000000000000000000000000000000000000000..ef08586debafce9dadeb83a02e9f94fe4b5bdf7b
 --- /dev/null
 +++ b/test/codex-writer-lock.test.mjs
 @@ -0,0 +1,83 @@

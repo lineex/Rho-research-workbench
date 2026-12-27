@@ -8,9 +8,14 @@ import { execFileSync } from 'node:child_process';
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const plugins = path.resolve(repo, '../Rho-plugins');
 const manifest = JSON.parse(fs.readFileSync(path.join(repo, 'patches/rho-plugins-codex-writer-lock.json'), 'utf8'));
-const patch = path.join(repo, 'patches', manifest.patch);
+const selected = JSON.parse(fs.readFileSync(path.join(repo, 'components.json'), 'utf8')).plugins.commit;
+if (!fs.existsSync(path.join(plugins, '.git'))) throw new Error('Expected the sibling Rho-plugins checkout at ' + plugins);
+if (selected !== manifest.upstream.commit) throw new Error('The Agent patch base differs from components.json; review and regenerate the patch.');
+const patch = path.resolve(repo, 'patches', manifest.patch);
+if (!patch.startsWith(path.join(repo, 'patches') + path.sep)) throw new Error('Agent patch path leaves the reviewed patch directory.');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 if (sha(fs.readFileSync(patch)) !== manifest.sha256) throw new Error('Agent patch hash mismatch.');
+if (!Array.isArray(manifest.files) || !manifest.files.length) throw new Error('Agent patch has no reviewed file manifest.');
 const hashes = () => manifest.files.map(entry => {
   const file = path.resolve(plugins, entry.path);
   if (!file.startsWith(plugins + path.sep)) throw new Error('Agent patch path leaves the selected owner.');
@@ -21,11 +26,14 @@ if (manifest.files.every((entry, i) => entry.afterSha256 === current[i])) {
   console.log('Codex writer ownership patch is already selected and verified.');
   process.exit(0);
 }
+if (execFileSync('git', ['-C', plugins, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim() !== selected) {
+  throw new Error('Rho-plugins HEAD must match components.json at ' + selected + '.');
+}
 if (!manifest.files.every((entry, i) => entry.beforeSha256 === current[i])) {
   throw new Error('Agent owner inputs differ from the reviewed patch base; preserve and review the targeted files before applying.');
 }
-execFileSync('git', ['-C', plugins, 'apply', '--check', patch], {stdio: 'inherit'});
-execFileSync('git', ['-C', plugins, 'apply', patch], {stdio: 'inherit'});
+execFileSync('git', ['-C', plugins, 'apply', '--check', '--index', '--unidiff-zero', patch], {stdio: 'inherit'});
+execFileSync('git', ['-C', plugins, 'apply', '--index', '--unidiff-zero', patch], {stdio: 'inherit'});
 const after = hashes();
 if (!manifest.files.every((entry, i) => entry.afterSha256 === after[i])) throw new Error('Patched Agent source hash mismatch.');
 console.log('Applied and verified the native Codex writer ownership patch. Build Rho-plugins before checking the application.');

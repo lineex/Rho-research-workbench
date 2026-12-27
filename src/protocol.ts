@@ -71,6 +71,7 @@ export const operations: Record<string, any> = { ...base.operations, ...extensio
   'project.source.pick': obj({ purpose: { enum: ['project', 'source'] } }, []),
   'project.source.add': obj(project),
   'project.remove': obj({ ...project, stop: { type: 'boolean' } }, ['projectId']),
+  'project.reveal': obj(project),
   'project.restore': obj(project),
   'project.createWorkspace': obj({ name: { type: 'string', minLength: 1, maxLength: 80, pattern: '\\S' }, selectionIds: { type: 'array', items: text, minItems: 1, maxItems: 32, uniqueItems: true }, changeId: text }),
   'project.create': obj({
@@ -95,6 +96,13 @@ export const operations: Record<string, any> = { ...base.operations, ...extensio
   'project.runs': obj({ ...project, limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['projectId']),
   'project.work.read': obj({ ...project, limit: { type: 'integer', minimum: 1, maximum: 8 } }, ['projectId']),
   'project.graph.read': obj({ ...project, knownRevision: text, claimsOnly: { type: 'boolean' }, knownTurns: { type: 'array', maxItems: 4096, items: { type: 'string', maxLength: 80 } } }, ['projectId']),
+  'project.graph.synthesize': obj({
+    ...project,
+    force: { type: 'boolean' },
+    statusOnly: { type: 'boolean' },
+    wait: { type: 'boolean' },
+    language: { type: 'string', enum: ['en', 'zh-CN'] },
+  }, ['projectId']),
   'project.tableSnapshot': obj({ ...project, resource: ref }),
   'graph.read': obj({
     ...project,
@@ -102,6 +110,14 @@ export const operations: Record<string, any> = { ...base.operations, ...extensio
     nodeId: { type: 'string', minLength: 1, maxLength: 256 },
     claimId: { type: 'string', minLength: 1, maxLength: 256 },
     path: { type: 'string', minLength: 1, maxLength: 1024 },
+    figureRevision: { type: 'string', pattern: '^fr-[a-f0-9]{32}$' },
+    entity: obj({
+      resource: ref,
+      namespace: { type: 'string', minLength: 1, maxLength: 128 },
+      keyColumn: { type: 'string', minLength: 1, maxLength: 256 },
+      keys: { ...array(text), minItems: 1, maxItems: 500, uniqueItems: true },
+    }, ['keys']),
+    inputResource: ref,
     query: { type: 'string', minLength: 1, maxLength: 200 },
     before: { type: 'string', minLength: 1, maxLength: 64 },
     limit: { type: 'integer', minimum: 1, maximum: 200 },
@@ -224,7 +240,13 @@ operations['view.close'] = obj({ ...operations['view.close'].properties, changeI
 const selectionScope = { oneOf: [obj({ kind: { const: 'caller' } }), obj({ kind: { enum: ['view', 'shared'] }, id: changeId })] };
 const documentRange = obj({ documentId: text, version: positive, from: integer, to: integer });
 operations['interaction.selection.read'] = obj({ ...project, scope: selectionScope });
-operations['interaction.selection.set'] = obj({ ...project, scope: selectionScope, expectedVersion: integer, changeId, selection: { oneOf: [obj({ document: documentRange }), obj({ resource: ref, entities: { ...array(text), minItems: 1, maxItems: 1024, uniqueItems: true } }), { type: 'null' }] } });
+const figureSelectionOrigin = obj({
+  kind: { const: 'figure' },
+  revision: { type: 'string', pattern: '^fr-[a-f0-9]{32}$' },
+  selectionId: { type: 'string', pattern: '^f-[a-f0-9]{16}$' },
+  page: positive,
+}, ['kind', 'revision', 'selectionId']);
+operations['interaction.selection.set'] = obj({ ...project, scope: selectionScope, expectedVersion: integer, changeId, selection: { oneOf: [obj({ document: documentRange }), obj({ resource: ref, entities: { ...array(text), minItems: 1, maxItems: 1024, uniqueItems: true }, origin: figureSelectionOrigin }, ['resource', 'entities']), { type: 'null' }] } });
 // Task map: the words are the Agent's. Kinds, states, tones, roles and form names
 // are open identifiers; schemas bound only their shape and size.
 // The Agent's words may be any script; prototype keys are refused.
@@ -530,6 +552,7 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
   'project.createWorkspace': contract.projectSummarySchema,
   'project.create': contract.projectSummarySchema,
   'project.remove': response({ project: contract.projectSummarySchema, stopped: response({ conversations: integer, sessions: integer, terminals: integer, commands: integer }) }),
+  'project.reveal': response({ revealed: { type: 'boolean' }, path: text }),
   'project.restore': contract.projectSummarySchema,
   'project.list': array(contract.projectSummarySchema),
   'action.export': response({ destination: text, state: { const: 'complete' }, partial: { type: 'boolean' }, exported: integer, provenanceDigest: digest,
@@ -648,6 +671,7 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
     savedToDisk: { type: 'boolean' },
     bufferDirty: { type: 'boolean' },
     replies: array(response({ annotationId: text, version: positive, messageId: text }, ['annotationId', 'version'])),
+    warnings: array(text),
     continuity: response({ openStickyNotes: integer, pendingManagedOps: integer, sessionNotesRecorded: { type: 'boolean' } }, ['openStickyNotes', 'pendingManagedOps', 'sessionNotesRecorded']),
   }, ['path', 'sessionId', 'action', 'version', 'lines', 'savedToDisk', 'bufferDirty']),
   'project.tableSnapshot': resourceSchema,
@@ -666,6 +690,16 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
     notesModifiedAt: { anyOf: [{ type: 'number' }, { type: 'null' }] },
     claims: array(record),
   }, ['revision', 'turns', 'files', 'cells', 'scriptAst', 'notesText', 'notesModifiedAt', 'claims'])] },
+  'project.graph.synthesize': response({
+    state: { type: 'string', enum: ['idle', 'running', 'ready', 'empty', 'unavailable', 'failed'] },
+    fingerprint: { type: 'string' },
+    synthesizedFingerprint: { type: ['string', 'null'] },
+    synthesizedLanguage: { anyOf: [{ type: 'string', enum: ['en', 'zh-CN'] }, { type: 'null' }] },
+    agent: { type: ['string', 'null'] },
+    model: { type: ['string', 'null'] },
+    updatedAt: { type: ['string', 'null'] },
+    error: { type: ['string', 'null'] },
+  }, ['state', 'fingerprint', 'synthesizedFingerprint', 'synthesizedLanguage', 'agent', 'model', 'updatedAt', 'error']),
   'protocol.describe': response({ apiVersion: { const: '2.0' }, schemaVersion: { const: 2 }, revision: digest, entries: array(response({ method: text, summary: text })), next: { type: ['string', 'null'] }, complete: { type: 'boolean' }, contract: response({ method: text, inputSchema: { type: 'object' }, outputSchema: { type: 'object' }, definitions: { type: 'object' }, description: text }) }, ['apiVersion', 'schemaVersion', 'revision', 'entries', 'next', 'complete']),
   'capability.list': { ...catalog, properties: { ...catalog.properties, host: contract.cliSchema }, required: [...(catalog.required ?? []), 'host'] },
   'capability.configure': response({ version: positive, enabled: array(text), receipt: response({ changeId: text, author: text, version: positive, enabled: array(text), at: text }) }),
@@ -894,6 +928,7 @@ export const descriptions = {
   'project.tableSnapshot': 'Person at this machine only. Open an exact saved CSV or TSV file as a separate lexical table snapshot. The original file, declaration and producer evidence are unchanged.',
   'observation.snapshot': 'Read the full project by default. Select parts or use after with a knownCatalogDigest to cover all visible changes since a cursor. A gap requires the full project. With knownCatalogDigest, a matching catalog can be reused (refresh=workspace). Also supply activityAfter to accept an activity-only update when the retained interval contains only document reads. Set includeHost to check the Host on such an update. Omit both after a gap.',
   'project.graph.read': 'Person at this machine only: read the unified server-computed work graph projection (optionally claimsOnly, unchanged for a matching knownRevision, or knownTurns for ordered reuse by content digest with only unmatched turns in order) across Rho conversations, external sessions, live/persisted Notebook cells, terminal commands, static R/Python script AST lineage and the shared notes claim ledger in one request. Starts no Agent, kernel or Host.',
+  'project.graph.synthesize': 'Person at this machine or operator only: check statusOnly or schedule an asynchronous background sub-agent to distill completed project work into the causal Inquiry Web and branch notes in graph-notes.json without creating a foreground chat workspace or touching raw records.',
   'graph.read': 'Read the project\'s layered work graph across Rho conversations, external Claude Code/Codex/ACP sessions, Notebook cells, terminal commands, static script lineage and project-notes.md claims: overview (lines, flows, stale claims, open to-dos), node (drill-down with cursor pagination), support (backward multi-hop provenance and staleness attribution for a claimId or path), or search (Chinese/English/symbol BM25 + substring index). Starts no runtime.',
   'graph.digest': 'Read the bounded cold `<rho_work_state_digest>` orientation summary for this project (active work lines, open sticky notes, unconfirmed managed operations, derived-table cohort subset warnings, and multi-workbook manifests). Starts no runtime.',
   'notes.propose': 'Submit a branch of saved project-notes.md without editing it. Use version, revision and diskDigest (baseDigest) from document.open, one-based nonblank line replacements and optional captured sources. Use the same changeId only for the identical proposal.',
@@ -902,6 +937,7 @@ export const descriptions = {
   'notes.append': 'Update your own session in project-notes.md without a full read. Omit sessionId. By default replace your generated section, preserving later notes. Use mode="extend" with a new title and body to add a subsection without restating earlier work. Use a fresh changeId per update and reuse it only for an exact retry. Optional replies are preflighted and partial completion is reported.',
   'resource.register': 'Declare scoped existing bytes and their type/schema at the supplied digest. This read and registration starts no runtime.',
   'project.remove': 'Person at this machine or operator only: take a project off Rho\'s list. Its folder, its files and the records Rho keeps in it are not touched, and opening the folder again lists it as it was. Rho leaves nothing of its own running in a folder it no longer lists: while an Agent answers there, or a live session, terminal or command of the person runs there, the request is refused with their counts, and with stop: true each is stopped by its owner\'s own stop, as the person\'s, before the project is removed; an Agent\'s idle connection to the project ends with it. No file of the project is read, so one whose folder is gone from disk is removed too. Managed runs belong to Core and are not stopped.',
+  'project.reveal': 'Person at this machine only: reveal a listed project\'s folder in the operating system file manager (Finder on macOS, File Explorer on Windows, default file manager on Linux). Starts no runtime and accepts only an existing projectId.',
   'project.restore': 'Person at this machine or operator only: list a project removed during this run of the service again, as it was, with the access each tab had to it. It starts nothing; what was stopped stays stopped.',
   'project.runs': 'Report what this project has run and what it is running: one bounded summary per operation with its execution state, accepted time, author kind, the artifact paths its plan declared, whether each of those files is on disk now, whether the producer wrote a completion inventory, and the recorded integrity and domain states. A declaration, a file on disk and a verified artifact are separate facts. It carries no request body, no code and no output text, and starts nothing.',
   'protocol.validate': 'Check one operation body against its versioned schema without executing it: the same checks the server applies, reported with the edit each problem needs. Use it before a write whose shape is uncertain; it changes nothing and starts nothing.',

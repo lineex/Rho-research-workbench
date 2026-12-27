@@ -15,6 +15,7 @@ import { peekDocument } from '@rho-workspace/plugin-documents';
 
 import { commandHistory } from './command-history.js';
 import { confined, Fault } from '@rho-workspace/plugin-contracts';
+import { findFiguresByEntityCold, readFigureIndexCold, type FigureAssetIndex } from '@rho-workspace/plugin-figures';
 import { ProjectPaths, readCapturedText } from '@rho-workspace/plugin-files';
 import { readKernelHistory } from '@rho-workspace/plugin-kernel';
 import { externalSessionId } from '@rho-workspace/plugin-agent/external-session';
@@ -86,6 +87,8 @@ export type GraphProjectRef = PathScope & {
 export interface LiveProjectPorts {
   metadata?: MetadataFiles;
   consoleMetadata?: MetadataFiles;
+  figuresMetadata?: MetadataFiles;
+  canReadFigures?: boolean;
   claims?: import('./claims-ledger.js').ClaimRecords;
   currentEpoch?: () => boolean;
   lease?: string;
@@ -104,10 +107,19 @@ export interface LiveProjectPorts {
   readTerminalCommands?: () => Promise<TerminalCommandRecord[] | null>;
   readConsoleCommands?: () => Promise<ConsoleCommandRecord[] | null>;
   readExternalHarness?: (ownedSourceIds: ReadonlySet<string>) => Promise<GraphTurn[]>;
+  readMcpSessions?: (input: {
+    ownedSourceIds: ReadonlySet<string>;
+    existingSessions: ReadonlyArray<{ id: string; producer: string; sessionId: string }>;
+    ownedConversationPrincipals: ReadonlySet<string>;
+    kernelCells: readonly any[];
+    notesText: string;
+  }) => Promise<GraphTurn[]>;
   readOpenNotes?: () => Promise<OpenAnnotationSummary[]>;
   readOpenNoteThread?: (annotationId: string) => Promise<ColdAnnotationThread | null>;
+  readFigureIndex?: () => Promise<FigureAssetIndex>;
   readCapturedNotesText?: (resource: { id: string; version: string }) => Promise<string | null>;
   readAgentLabels?: () => Promise<Record<string, string>>;
+  readProjectPrincipals?: () => Promise<Array<{ id: string; kind?: string; projectId?: string; label?: string; client?: unknown; conversationId?: string; added?: unknown }>>;
   notebookNames?: () => Promise<Record<string, string>>;
   readPersonPerspective?: () => PersonPerspectiveInput | null;
 }
@@ -777,6 +789,30 @@ export class WorkLayersService {
       .catch(() => null);
     const rawCells = cellsRead ?? [];
     const harnessTurns = ports.readExternalHarness ? await ports.readExternalHarness(ownedSourceIds) : [];
+    const ownedConversationPrincipals = new Set<string>(
+      ownedConvs.map(c => c.principal).filter((v): v is string => typeof v === 'string' && v.length > 0),
+    );
+    const existingForMcp: Array<{ id: string; producer: string; sessionId: string }> = [
+      ...nativeFiles.filter(nf => !ownedSourceIds.has(nf.summary.id)).map(nf => ({
+        id: nf.summary.id,
+        producer: nf.producer,
+        sessionId: nf.sessionId,
+      })),
+      ...harnessTurns.map(gt => ({
+        id: gt.conversationId,
+        producer: gt.turn.by,
+        sessionId: gt.sessionId ?? gt.conversationId,
+      })),
+    ];
+    const mcpTurns = ports.readMcpSessions
+      ? await ports.readMcpSessions({
+          ownedSourceIds,
+          existingSessions: existingForMcp,
+          ownedConversationPrincipals,
+          kernelCells: rawCells,
+          notesText,
+        }).catch(() => [])
+      : [];
     const agentLabels = ports.readAgentLabels ? await ports.readAgentLabels() : {};
     const principalName = (p: string) => p === 'browser:local' ? 'You' : p === 'operator' ? 'Operator' : (agentLabels[p] ?? p.replace(/^agent:/, 'Agent '));
     const history = await commandHistory(project.root, ports, principalName);
@@ -788,6 +824,10 @@ export class WorkLayersService {
     const openNotes = ports.readOpenNotes
       ? await ports.readOpenNotes()
       : await readOpenAnnotationSummaries(project.root);
+    const emptyFigureIndex: FigureAssetIndex = { schema: 'rho.figure-index/1', changeMarker: 0, entries: [] };
+    const figureIndex = ports.readFigureIndex
+      ? await ports.readFigureIndex().catch(() => emptyFigureIndex)
+      : await readFigureIndexCold(project.root, ports.figuresMetadata).catch(() => emptyFigureIndex);
     const pendingOperations = await readColdManagedOperations(project.root, observationIssues, ports.metadata);
 
     // Check fast L2 fingerprint before rebuilding graphology + MiniSearch!
@@ -805,13 +845,15 @@ export class WorkLayersService {
     const termSig = contentSignature(history.terminal);
     const consoleSig = contentSignature(history.commands);
     const harnessSig = contentSignature(harnessTurns);
+    const mcpSig = contentSignature(mcpTurns);
     const pathSig = contentSignature([!!project.workspace, ...(project.sources ?? [])]);
     const personPerspective = ports.readPersonPerspective ? ports.readPersonPerspective() : null;
     const notesSig = contentSignature(openNotes);
+    const figureSig = contentSignature([figureIndex.changeMarker, figureIndex.entries]);
     const personSig = contentSignature([personPerspective]);
     const opsSig = contentSignature(pendingOperations);
     const fingerprint = contentSignature([project.root, project.name ?? path.basename(project.root), notes ?? null, walk.filesTruncated, walk.truncatedDirs,
-      cursorSig, ownedSig, fileSig, cellSig, termSig, consoleSig, harnessSig, pathSig, notesSig, personSig, opsSig, ledger.token]);
+      cursorSig, ownedSig, fileSig, cellSig, termSig, consoleSig, harnessSig, mcpSig, pathSig, notesSig, figureSig, personSig, opsSig, ledger.token]);
 
     if (!observationIssues.length && entry.hot && entry.projection && entry.fingerprint === fingerprint && !store.rebuiltOnOpen) {
       return { hot: entry.hot, projection: entry.projection, store, l2Hit: true };
@@ -862,7 +904,7 @@ export class WorkLayersService {
       } catch { /* skip malformed cached row */ }
     }
 
-    const baseTurns = [...ownedTurns, ...nativeTurns, ...harnessTurns];
+    const baseTurns = [...ownedTurns, ...nativeTurns, ...harnessTurns, ...mcpTurns];
     const notebookTurns = notebookWork(rawCells as any, nbNames, {
       includeExternal: true,
       existingTurns: baseTurns,
@@ -1185,6 +1227,7 @@ export class WorkLayersService {
       },
       {
         openNotes,
+        figureRevisions: figureIndex.entries,
         notesTotalLines,
         pendingOperations,
         tableProfiles,
@@ -1240,17 +1283,34 @@ export class WorkLayersService {
     }
     const result: Record<string, unknown> = { ...hot.read(input, (q, lim) => store.searchColdTurns(q, lim), coldNote),
       ...(projection.observationIssues ? { observationIssues: projection.observationIssues } : {}) };
-    // This caller-specific overlay must never enter the shared hot graph.
+    // Caller-specific overlays must never enter the shared hot graph or search index.
+    const extras: Record<string, unknown> = {};
     if (ports.execution && result.mode === 'support' && !input.before) {
       const target = input.path?.replace(/^\.\//, '') ?? (result.claim as { consistency?: { table?: string } } | null)?.consistency?.table;
       if (target && projection.files.some(f => f.path === target)) {
         const { executionSupport, executionLimits } = await import('./execution.js');
-        const execution = await executionSupport(project, target, new Set(projection.files.map(f => f.path)),
+        extras.execution = await executionSupport(project, target, new Set(projection.files.map(f => f.path)),
           { ...executionLimits, ...ports.execution }, ports.metadata);
-        return { ...result, execution };
       }
     }
-    return result;
+    if (input.entity && result.mode === 'support') {
+      const beforeMs = input.before ? Date.parse(input.before) : Infinity;
+      const cutoff = Number.isFinite(beforeMs) ? beforeMs : Infinity;
+      if (ports.canReadFigures === false) {
+        extras.entityFigures = { authorized: false, hits: [], reason: 'Caller grant does not include figure.read.' };
+      } else {
+        const hits = await findFiguresByEntityCold(project.root, ports.figuresMetadata ?? fileMetadata, {
+          keys: input.entity.keys,
+          keyColumn: input.entity.keyColumn,
+          resource: input.entity.resource,
+          namespace: input.entity.namespace,
+          beforeMs: cutoff,
+        });
+        extras.entityFigures = { authorized: true, query: input.entity, hits };
+        if (hits.length > 0) result.found = true;
+      }
+    }
+    return Object.keys(extras).length ? { ...result, ...extras } : result;
   }
 
   async projection(

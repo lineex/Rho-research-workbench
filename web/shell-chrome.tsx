@@ -1,26 +1,32 @@
-import { lazy, Suspense, type ReactNode, type RefObject } from 'react';
-import { motion } from 'motion/react';
+import { getLanguage, useLanguage } from './i18n/index.js';
+import { uiText } from './i18n/messages.js';
+import { LanguageSwitcher } from './i18n/language-switcher.js';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import * as motion from 'motion/react-m';
 import type { BrowserClient, BrowserConnection, BrowserProcessReport, ProjectSummary, WorkspaceSnapshot } from '../src/browser.js';
-import type { buildStudioAgents } from '../src/studio-agents.js';
+import type { buildStudioAgents, StudioAgentItem } from '../src/studio-agents.js';
 import type { useAgentSessionsNow } from './agent-now.js';
 import type { AgentTab } from './agent-tab.js';
 import { ProviderMark } from './brand-marks.js';
-import { processComposition, renameComposition, renameConversationTitle } from './canvas.js';
+import { processComposition, renameComposition, renameConversationTitle, type ServerFileTarget } from './canvas.js';
 import { ConnectTrigger, ExternalAgentsSection, type useConnectSummary } from './connection-status.js';
 import type { Language } from './explore.js';
+import { projectName } from './home.js';
 import { Icon, type IconName } from './icons.js';
 import { shortcut } from './platform.js';
-import { ProjectNavigation, type PlaceRow, type Section, type SourceRow } from './project.js';
-import { ProjectList } from './project-list.js';
+import type { PlaceRow, Section, SourceRow } from './project.js';
+import { ProjectActionMenu, ProjectList } from './project-list.js';
 import { clock, until, type Phase } from './shell-address.js';
 import type { CaptureExportKind, CaptureExportState } from './shell-capture.js';
 import type { ShellConversationItem } from './shell-commands.js';
 import type { SourceItem } from './sources.js';
 import { AnchoredPopover, RollingNumber, springs } from './ui/index.js';
+import { StudioToolbarButtons } from './studio-toolbar.js';
 import type { useLiveValues } from '@rho-workspace/plugin-kernel/ui-light';
 import type { useServerSources } from './studio-tools-context.js';
 
 const PluginNavigation = lazy(() => import('./plugins.js').then(module => ({ default: module.PluginNavigation })));
+const ProjectNavigation = lazy(() => import('./project.js').then(module => ({ default: module.ProjectNavigation })));
 const ThemeSwitcher = lazy(() => import('./theme-switcher.js').then(module => ({ default: module.ThemeSwitcher })));
 
 export function ConnectionContextSections({
@@ -72,39 +78,40 @@ export function ConnectionContextSections({
   onCloseContext: () => void;
   onAskDisconnect: (trigger: HTMLElement | null) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <>
       <div ref={setContextSlot} className="context-slot" />
       {!feedbackContext && (
         <>
           <section className="context-section connect-section" aria-labelledby="connection-heading">
-            <h3 className="caption visually-hidden" id="connection-heading">Connection</h3>
+            <h3 className="caption visually-hidden" id="connection-heading">{t.connection}</h3>
             <div className={'connect-service-strip ' + phase}>
               <span className="connect-service-mark" aria-hidden="true">
                 <Icon name={phase === 'offline' ? 'offline' : phase === 'live' ? 'signal' : 'refresh'} size={15} />
               </span>
               <div className="connect-service-title">
-                <strong>{phase === 'live' ? 'Up to date' : phase === 'offline' ? "Can't reach Rho" : 'Connecting'}</strong>
+                <strong>{phase === 'live' ? t.updated : phase === 'offline' ? t.unreachable : t.connecting}</strong>
                 <small title={connectionNote}>
-                  {phase === 'live' ? (readAt ? 'Synced ' + clock(readAt) + ' · live' : 'Live updates on')
-                    : phase === 'offline' ? (offlineAt ? 'Offline since ' + clock(offlineAt) : 'Not reached yet')
-                    : 'Reading project…'}
+                  {phase === 'live' ? (readAt ? t.synced(clock(readAt)) : t.liveUpdates)
+                    : phase === 'offline' ? (offlineAt ? t.offlineSince(clock(offlineAt)) : t.notReached)
+                    : t.reading}
                 </small>
               </div>
               <div className="connect-service-actions">
                 <button
                   className={phase === 'offline' ? 'small-button primary' : 'icon-button'}
-                  aria-label={phase === 'offline' ? 'Reconnect' : 'Refresh'}
-                  title={phase === 'offline' ? 'Reconnect' : 'Refresh · ' + connectionNote}
+                  aria-label={phase === 'offline' ? t.reconnect : t.refresh}
+                  title={phase === 'offline' ? t.reconnect : t.refresh + ' · ' + connectionNote}
                   onClick={reread}
                 >
-                  {phase === 'offline' ? 'Reconnect' : <Icon name="refresh" size={14} />}
+                  {phase === 'offline' ? t.reconnect : <Icon name="refresh" size={14} />}
                 </button>
                 {!link && (
                   <button
                     className="icon-button"
-                    aria-label="Manage local processes"
-                    title="Manage local processes"
+                    aria-label={t.manageProcesses}
+                    title={t.manageProcesses}
                     onClick={() => { onCloseContext(); openProcesses(); }}
                   >
                     <Icon name="server" size={14} />
@@ -127,16 +134,16 @@ export function ConnectionContextSections({
             />
           )}
           <section className="context-section connect-section" aria-labelledby="tab-access-heading">
-            <h3 className="caption visually-hidden" id="tab-access-heading">This tab</h3>
+            <h3 className="caption visually-hidden" id="tab-access-heading">{t.thisTab}</h3>
             <details className="access-disclosure" open={!!link}>
               <summary>
                 <span className="access-mark" aria-hidden="true"><Icon name={link ? 'link' : 'monitor'} size={14} /></span>
                 <div className="access-title">
-                  <strong>{link ? 'Opened from a link' : 'This machine'}</strong>
+                  <strong>{link ? t.fromLink : t.machine}</strong>
                   <small>
                     {link
-                      ? (link.expiresAt ? 'Expires ' + until(link.expiresAt).replace(/^(Today|Tomorrow)/, word => word.toLowerCase()) : 'Scoped link')
-                      : 'Full local access · no link'}
+                      ? (link.expiresAt ? t.expires(until(link.expiresAt)) : t.scoped)
+                      : t.fullAccess}
                   </small>
                 </div>
                 <span className="access-disclosure-caret" aria-hidden="true"><Icon name="chevron" size={13} /></span>
@@ -146,22 +153,22 @@ export function ConnectionContextSections({
                   <Icon name="folder" size={14} />
                   <span>
                     {link
-                      ? (linkFolder ? <><strong>{linkFolder}</strong> and the folders in it</> : 'The folder whoever runs Rho chose')
-                      : 'Every project in the folder Rho serves'}
+                      ? (linkFolder ? <><strong>{linkFolder}</strong>{t.subfolders}</> : t.chosenFolder)
+                      : t.everyProject}
                   </span>
                 </p>
-                <ul className="access-can" aria-label="What this tab can do">
+                <ul className="access-can" aria-label={t.tabRights}>
                   {can.map(item => <li key={item}><Icon name="check" size={13} stroke={2.2} /><span>{item}</span></li>)}
                   {cannot.map(item => (
                     <li key={item} className="not">
                       <Icon name="minus" size={13} stroke={2.2} />
-                      <span>{item}<span className="visually-hidden">: not allowed</span></span>
+                      <span>{item}<span className="visually-hidden">{t.denied}</span></span>
                     </li>
                   ))}
                 </ul>
                 {link && (
                   <button ref={disconnectTrigger} className="access-leave" onClick={() => onAskDisconnect(disconnectTrigger.current)}>
-                    <Icon name="unlink" size={14} />Use this machine's access instead
+                    <Icon name="unlink" size={14} />{t.useLocalInstead}
                   </button>
                 )}
               </div>
@@ -184,6 +191,7 @@ export function DisconnectConfirmDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <dialog
       ref={dialogRef}
@@ -193,26 +201,137 @@ export function DisconnectConfirmDialog({
       onCancel={onCancel}
       onClose={onClose}
     >
-      <h2 id="disconnect-title">Use this machine's access?</h2>
+      <h2 id="disconnect-title">{t.useLocalQuestion}</h2>
       <p id="disconnect-body">
-        This tab stops using its link and keeps working as this machine. Open projects, unsaved edits and running work are unchanged.
+        {t.useLocalDetail}
       </p>
       <div className="dialog-actions">
-        <button onClick={onCancel}>Cancel</button>
-        <button className="danger" onClick={onConfirm}>Use this machine</button>
+        <button onClick={onCancel}>{t.cancel}</button>
+        <button className="danger" onClick={onConfirm}>{t.useLocal}</button>
       </div>
     </dialog>
   );
 }
 
+export function SettingsToolsPopover({
+  open,
+  anchorRef,
+  placement = 'top-start',
+  matchWidth = true,
+  inProject,
+  project,
+  projects,
+  screen,
+  overview,
+  section,
+  agentTab,
+  link,
+  processAttn,
+  processSummary,
+  projectVisible,
+  snapshot,
+  canExportCapture,
+  captureExport,
+  studioOpen,
+  shownProcess,
+  setToolsMenuOpen,
+  closeTools,
+  onShowSection,
+  onShowAgentPage,
+  onChooseProject,
+  onPlugins,
+  onOpenProcesses,
+  onRunCaptureExport,
+}: {
+  open: boolean;
+  anchorRef: RefObject<HTMLButtonElement | null>;
+  placement?: 'top-start' | 'right-end';
+  matchWidth?: boolean;
+  inProject: boolean;
+  project: ProjectSummary | null;
+  projects: ProjectSummary[];
+  screen: 'home' | 'project' | 'plugins' | 'processes';
+  overview: boolean;
+  section: Section;
+  agentTab: AgentTab;
+  link: BrowserConnection | null;
+  processAttn: number;
+  processSummary: BrowserProcessReport['summary'] | null;
+  projectVisible: boolean;
+  snapshot: WorkspaceSnapshot | null;
+  canExportCapture: boolean;
+  captureExport: CaptureExportState | null;
+  studioOpen: boolean;
+  shownProcess: string | null;
+  setToolsMenuOpen: (next: boolean | ((v: boolean) => boolean)) => void;
+  closeTools: (run: () => void) => () => void;
+  onShowSection: (section: Section) => void;
+  onShowAgentPage: (tab: AgentTab) => void;
+  onChooseProject: (next: ProjectSummary) => void;
+  onPlugins: () => void;
+  onOpenProcesses: () => void;
+  onRunCaptureExport: (kind: CaptureExportKind) => void;
+}) {
+  const { t } = useLanguage();
+  return (
+    <AnchoredPopover
+      open={open}
+      anchor={anchorRef.current}
+      placement={placement}
+      matchWidth={matchWidth}
+      role="menu"
+      label={getLanguage().t.settings}
+      className="nav-tools-pop"
+      onClose={refocus => { setToolsMenuOpen(false); if (refocus) anchorRef.current?.focus({ preventScroll: true }); }}
+    >
+      {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'settings' ? 'page' : undefined} onClick={closeTools(() => onShowSection('settings'))}><Icon name="context" size={15} /><span>{getLanguage().t.projectSettings}</span></button>}
+      {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'agent' && agentTab === 'agents' ? 'page' : undefined} onClick={closeTools(() => onShowAgentPage('agents'))}><Icon name="spark" size={15} /><span>{getLanguage().t.manageAgents}</span></button>}
+      {(inProject || projects.length > 0) && (
+        <>
+          <button role="menuitem" className="nav-tools-item" aria-current={screen === 'plugins' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onPlugins(); })}><Icon name="plugins" size={15} /><span>{getLanguage().t.plugins}</span></button>
+          <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && section === 'rho-skills' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onShowSection('rho-skills'); })}><Icon name="book" size={15} /><span>{getLanguage().t.builtinSkills}</span></button>
+        </>
+      )}
+      {!link && (
+        <button role="menuitem" className="nav-tools-item" aria-current={screen === 'processes' ? 'page' : undefined} onClick={closeTools(onOpenProcesses)}>
+          <Icon name="server" size={15} /><span>{getLanguage().t.localProcesses}</span>
+          {processAttn > 0 && <span className={'process-nav-badge ' + ((processSummary?.orphaned ?? 0) > 0 ? 'alert' : 'warn')}><RollingNumber value={processAttn} /></span>}
+        </button>
+      )}
+      {(inProject || projects.length > 0 || !link) && <div className="nav-tools-sep" role="separator" />}
+      <LanguageSwitcher />
+      <div className="nav-tools-sep" role="separator" />
+      <div className="nav-tools-label">{t.appearance}</div>
+      <Suspense fallback={null}><ThemeSwitcher /></Suspense>
+      {projectVisible && snapshot && canExportCapture && (
+        <>
+          <div className="nav-tools-sep" role="separator" />
+          <div className="nav-tools-label">{getLanguage().t.exportCapture}</div>
+          <button role="menuitem" className="nav-tools-item" title={getLanguage().t.snapshotHint} disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('shot')}><Icon name="image" size={15} /><span>{getLanguage().t.snapshot}</span></button>
+          <button role="menuitem" className="nav-tools-item" title={getLanguage().t.stageHint} disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('stage')}><Icon name="layout" size={15} /><span>{getLanguage().t.stage}</span></button>
+          {studioOpen && shownProcess && (
+            <>
+              <button role="menuitem" className="nav-tools-item" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('replay-gif')}><Icon name="run" size={15} /><span>{getLanguage().t.gif}</span></button>
+              <button role="menuitem" className="nav-tools-item" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('replay-mp4')}><Icon name="monitor" size={15} /><span>{getLanguage().t.mp4}</span></button>
+            </>
+          )}
+        </>
+      )}
+    </AnchoredPopover>
+  );
+}
+
 export function ShellNavigation({
+  railBeside = false,
   inProject,
   project,
   projects,
   projectList,
   projectStates,
+  pinnedProjectIds,
+  projectsCollapsed,
+  pickingProjectFolder,
   projectVisible,
-  projectSwitcher,
   screen,
   overview,
   section,
@@ -231,12 +350,14 @@ export function ShellNavigation({
   conversations,
   agentSessions,
   agentNow,
+  studioAgentItems,
   agentOpen,
   panelConversation,
   arrangeable,
   readsValues,
   values,
   link,
+  client,
   pluginId,
   installedExtensions,
   commandTrigger,
@@ -261,16 +382,28 @@ export function ShellNavigation({
   closeTools,
   onGoHome,
   onOpenCommands,
-  onHomeCreate,
+  onCreateProject,
+  onOpenProjectFolder,
+  onToggleProjectsCollapsed,
+  onTogglePinProject,
   onSwitchProject,
+  onProjectNewConversation,
+  onProjectSettings,
+  onRevealProject,
+  onCopyError,
   onRemoveProject,
   onShowOverview,
   onChoosePlugin,
   onShowRemoteFiles,
+  onOpenServerFile,
   onShowAgentPage,
   onTalk,
+  onOpenChatOnly,
+  onAskInWorkspace,
   onNewWorkspace,
   onCloseWorkspace,
+  onCloseSession,
+  onBatchRemoveWorkspaces,
   onShowProcess,
   onGo,
   onShowSources,
@@ -284,14 +417,21 @@ export function ShellNavigation({
   onOpenProcesses,
   onRunCaptureExport,
   onToggleConnect,
+  openReviewCount = 0,
+  latestReviewLabel,
+  onOpenReviews,
 }: {
+  railBeside?: boolean;
+  client?: BrowserClient;
   inProject: boolean;
   project: ProjectSummary | null;
   projects: ProjectSummary[];
   projectList: ProjectSummary[];
   projectStates: Record<string, 'working' | 'waiting'>;
+  pinnedProjectIds: readonly string[];
+  projectsCollapsed: boolean;
+  pickingProjectFolder: boolean;
   projectVisible: boolean;
-  projectSwitcher: ReactNode;
   screen: 'home' | 'project' | 'plugins' | 'processes';
   overview: boolean;
   section: Section;
@@ -310,6 +450,7 @@ export function ShellNavigation({
   conversations: ShellConversationItem[];
   agentSessions: ReturnType<typeof useAgentSessionsNow>;
   agentNow: ReturnType<typeof useAgentSessionsNow>['primary'];
+  studioAgentItems?: readonly StudioAgentItem[];
   agentOpen: boolean;
   panelConversation: string | null;
   arrangeable: boolean;
@@ -340,16 +481,28 @@ export function ShellNavigation({
   closeTools: (run: () => void) => () => void;
   onGoHome: () => void;
   onOpenCommands: () => void;
-  onHomeCreate: () => void;
+  onCreateProject: () => void;
+  onOpenProjectFolder?: () => void;
+  onToggleProjectsCollapsed: () => void;
+  onTogglePinProject: (target: ProjectSummary) => void;
   onSwitchProject: (next: ProjectSummary) => void;
+  onProjectNewConversation?: (target: ProjectSummary) => void;
+  onProjectSettings: (target: ProjectSummary) => void;
+  onRevealProject?: (target: ProjectSummary) => void;
+  onCopyError: (message: string) => void;
   onRemoveProject: (target: ProjectSummary) => void;
   onShowOverview: () => void;
   onChoosePlugin: (id: string) => void;
-  onShowRemoteFiles: (placeId: string) => void;
+  onShowRemoteFiles: (placeId: string, file?: string) => void;
+  onOpenServerFile?: (target: ServerFileTarget) => Promise<void>;
   onShowAgentPage: (tab: AgentTab) => void;
   onTalk: () => void;
+  onOpenChatOnly?: (conversationId: string) => void;
+  onAskInWorkspace?: (compositionId: string) => void;
   onNewWorkspace: () => void;
   onCloseWorkspace: (id: string) => void;
+  onCloseSession?: (id: string) => void;
+  onBatchRemoveWorkspaces?: (batch: { workspaceIds: string[]; conversations: Array<{ id: string; title: string }> }) => Promise<void> | void;
   onShowProcess: (id: string) => void;
   onGo: (next: Section) => void;
   onShowSources: (next: SourceRow) => void;
@@ -363,155 +516,261 @@ export function ShellNavigation({
   onOpenProcesses: () => void;
   onRunCaptureExport: (kind: CaptureExportKind) => void;
   onToggleConnect: () => void;
+  openReviewCount?: number;
+  latestReviewLabel?: string;
+  onOpenReviews?: () => void;
 }) {
+  const { t } = useLanguage();
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [projectCopied, setProjectCopied] = useState(false);
+  const projectMenuRef = useRef<HTMLButtonElement>(null);
+  const projectCopiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (projectCopiedTimer.current) clearTimeout(projectCopiedTimer.current); }, []);
+  useEffect(() => { setProjectMenuOpen(false); }, [project?.id]);
+
+  function copyActiveValue(value: string, label: string) {
+    navigator.clipboard.writeText(value).then(() => {
+      setProjectCopied(true);
+      if (projectCopiedTimer.current) clearTimeout(projectCopiedTimer.current);
+      projectCopiedTimer.current = setTimeout(() => setProjectCopied(false), 1400);
+    }, () => onCopyError(uiText("Could not copy {0}.", label)));
+  }
+
   return (
     <>
-      <div className="side-head">
-        <button className="brand" onClick={pick(onGoHome)} aria-label="Rho · All projects" aria-current={!inProject ? 'page' : undefined}>
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
-              <path d="M5 20.7 7.7 9a6.2 6.2 0 1 1 1.4 5.7" stroke="currentColor" strokeWidth="3.1" strokeLinecap="round" />
-            </svg>
-          </span>
-          <strong>Rho</strong>
-        </button>
-        <button
-          ref={commandTrigger}
-          className="command-search command-trigger"
-          aria-label="Commands · Type a command"
-          aria-keyshortcuts="Meta+K Control+K"
-          title={'Commands · ' + shortcut}
-          onClick={onOpenCommands}
-        >
-          <Icon name="search" size={17} /><kbd>{shortcut}</kbd>
-        </button>
-      </div>
-      {projectSwitcher}
+      {railBeside && inProject && project ? (
+        <div className="project-panel-top">
+          <div className="project-panel-head">
+            <button
+              type="button"
+              className="project-panel-title"
+              title={projectName(project) + '\n' + project.root}
+              onClick={pick(onShowOverview)}
+            >
+              <span>{projectName(project)}</span>
+            </button>
+            <div className="project-panel-actions">
+              <button
+                ref={projectMenuRef}
+                type="button"
+                className="icon-button"
+                aria-haspopup="menu"
+                aria-expanded={projectMenuOpen}
+                aria-label={uiText("Project actions for ") + projectName(project)}
+                title={uiText("Project actions")}
+                onClick={() => setProjectMenuOpen(v => !v)}
+              >
+                <Icon name={projectCopied ? 'check' : 'more-vertical'} size={15} />
+              </button>
+            </div>
+            <ProjectActionMenu
+              open={projectMenuOpen}
+              anchor={projectMenuRef.current}
+              placement="bottom-end"
+              project={project}
+              pinned={pinnedProjectIds.includes(project.id)}
+              onClose={refocus => { setProjectMenuOpen(false); if (refocus) projectMenuRef.current?.focus({ preventScroll: true }); }}
+              onTogglePin={() => onTogglePinProject(project)}
+              onNewConversation={onProjectNewConversation ? pick(() => onProjectNewConversation(project)) : undefined}
+              onCopyName={() => copyActiveValue(projectName(project), 'project name')}
+              onCopyPath={() => copyActiveValue(project.root, 'folder path')}
+              onSettings={pick(() => onProjectSettings(project))}
+              onReveal={onRevealProject ? () => onRevealProject(project) : undefined}
+              onRemove={link ? undefined : () => onRemoveProject(project)}
+            />
+          </div>
+          <button
+            ref={commandTrigger}
+            type="button"
+            className="project-command-pill command-trigger"
+            aria-label={getLanguage().t.commandSearch}
+            aria-keyshortcuts="Meta+K Control+K"
+            title={uiText("Commands · ") + shortcut}
+            onClick={onOpenCommands}
+          >
+            <Icon name="search" size={13} />
+            <span>{getLanguage().t.command}</span>
+            <kbd>{shortcut}</kbd>
+          </button>
+        </div>
+      ) : (
+        <div className="side-head">
+          <button className="brand" onClick={pick(onGoHome)} aria-label={t.allProjectsTitle} aria-current={!inProject ? 'page' : undefined}>
+            <span className="brand-mark" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                <path d="M5 20.7 7.7 9a6.2 6.2 0 1 1 1.4 5.7" stroke="currentColor" strokeWidth="3.1" strokeLinecap="round" />
+              </svg>
+            </span>
+            <strong>Rho</strong>
+          </button>
+          <button
+            ref={commandTrigger}
+            className="command-search command-trigger"
+            aria-label={t.commandSearch}
+            aria-keyshortcuts="Meta+K Control+K"
+            title={t.commands + ' · ' + shortcut}
+            onClick={onOpenCommands}
+          >
+            <Icon name="search" size={17} /><kbd>{shortcut}</kbd>
+          </button>
+        </div>
+      )}
       <div className="side-scroll">
-        {!inProject && (
+        {!railBeside && screen !== 'plugins' && (
           <ProjectList
             projects={projectList}
             total={projects.length}
             current={project?.id ?? null}
+            activeProject={inProject ? project : null}
             home={!inProject}
+            collapsed={projectsCollapsed}
+            onToggleCollapsed={onToggleProjectsCollapsed}
             states={projectStates}
+            pinnedIds={pinnedProjectIds}
+            onTogglePin={onTogglePinProject}
             onHome={pick(onGoHome)}
-            onAdd={screen === 'home' ? onHomeCreate : pick(onGoHome)}
+            onAdd={onCreateProject}
+            onOpenFolder={onOpenProjectFolder}
+            pickingFolder={pickingProjectFolder}
             onProject={next => pick(() => onSwitchProject(next))()}
+            onNewConversation={onProjectNewConversation ? target => pick(() => onProjectNewConversation(target))() : undefined}
+            onSettings={target => pick(() => onProjectSettings(target))()}
+            onReveal={onRevealProject}
+            onCopyError={onCopyError}
             onRemove={link ? undefined : onRemoveProject}
           />
         )}
         {project && inProject && (screen === 'plugins' ? (
           <div className="plugin-nav-sections">
-            <button className="nav-row" onClick={pick(onShowOverview)}><Icon name="back" size={14} /><span>Back to project</span></button>
+            <button className="nav-row" onClick={pick(onShowOverview)}><Icon name="back" size={14} /><span>{t.backProject}</span></button>
             <Suspense fallback={null}>
               <PluginNavigation catalog={snapshot?.catalog} pluginId={pluginId} thirdParty={installedExtensions} onSelect={id => pick(() => onChoosePlugin(id))()} />
             </Suspense>
           </div>
         ) : (
-          <ProjectNavigation
-            project={project}
-            snapshot={snapshot}
-            current={here}
-            sources={sources}
-            filesCount={filesReadAt ? files.filter(f => !f.path.toLowerCase().startsWith('exports/captures/')).length : null}
-            filesFilter={filesFilter}
-            partial={filesTruncated}
-            adding={addingSource}
-            servers={remote.places}
-            onServer={placeId => pick(() => onShowRemoteFiles(placeId))()}
-            places={narrow ? placeTabs.map(p => ({ ...p, run: pick(p.run) })) : undefined}
-            sessions={conversations.map(c => {
-              const live = agentSessions.all.find(a => a.conversationId === c.conversationId && a.running);
-              const running = c.state === 'running' || !!live;
-              return { id: processComposition(c.conversationId), title: sessionTitle(c), agent: c.agent, originAgent: c.originAgent, running, waiting: !!live?.waiting, when: c.lastAt };
-            })}
-            talking={agentOpen && !narrow && panelConversation ? processComposition(panelConversation) : null}
-            agentState={agentNow?.waiting ? ', needs your choice' : agentNow?.running ? ', working' : ''}
-            onAgents={pick(() => onShowAgentPage('conversations'))}
-            onNewTask={pick(onTalk)}
-            onNewLayout={arrangeable ? pick(onNewWorkspace) : undefined}
-            onCloseLayout={arrangeable ? onCloseWorkspace : undefined}
-            onRenameLayout={arrangeable ? (id, nextTitle) => renameComposition(project.id, id, nextTitle) : undefined}
-            onRenameSession={!link ? (cid, nextTitle) => renameConversationTitle(project.id, cid, nextTitle) : undefined}
-            onLayout={id => pick(() => onShowProcess(id))()}
-            onSection={next => pick(() => onGo(next))()}
-            onSources={next => pick(() => onShowSources(next))()}
-            onFile={(row, item) => pick(() => onShowFile(row, item))()}
-            onVariables={pick(onShowVariables)}
-            values={readsValues ? values : null}
-            onValue={(language, valueName, notebook) => pick(() => onOpenObject(language, valueName, notebook))()}
-            onAddSource={onAddSource}
-          />
+          <Suspense fallback={null}>
+            <ProjectNavigation
+              client={client}
+              project={project}
+              snapshot={snapshot}
+              current={here}
+              sources={sources}
+              filesCount={filesReadAt ? files.filter(f => !f.path.toLowerCase().startsWith('exports/captures/')).length : null}
+              canSelectManuscript={arrangeable && !link}
+              filesFilter={filesFilter}
+              partial={filesTruncated}
+              adding={addingSource}
+              servers={remote.places}
+              activeServerPlaceId={remote.target?.placeId ?? null}
+              readyServerPlaceId={remote.connection?.status === 'Ready' ? remote.connection.placeId ?? null : null}
+              onServer={(placeId, file) => pick(() => onShowRemoteFiles(placeId, file))()}
+              onServerFile={onOpenServerFile}
+              places={narrow ? placeTabs.map(p => ({ ...p, run: pick(p.run) })) : undefined}
+              sessions={conversations.map(c => {
+                const live = agentSessions.all.find(a => a.conversationId === c.conversationId && a.running);
+                const running = c.state === 'running' || !!live;
+                const owned = !link && !!snapshot?.conversations?.some(sc => sc.conversationId === c.conversationId);
+                return {
+                  id: processComposition(c.conversationId), title: sessionTitle(c), agent: c.agent, originAgent: c.originAgent,
+                  running, waiting: !!live?.waiting, when: c.lastAt, canTrash: owned && !running,
+                  createdAt: c.createdAt, parentId: c.parentId ? processComposition(c.parentId) : null, depth: c.depth,
+                };
+              })}
+              talking={agentOpen && !narrow && panelConversation ? processComposition(panelConversation) : null}
+              agentState={agentNow?.waiting ? t.needsYourInput : agentNow?.running ? t.workingSuffix : ''}
+              studioAgents={studioAgentItems}
+              onAgents={pick(() => onShowAgentPage('conversations'))}
+              onNewTask={pick(onTalk)}
+              onOpenChatOnly={onOpenChatOnly ? cid => pick(() => onOpenChatOnly(cid))() : undefined}
+              onAskInWorkspace={onAskInWorkspace ? id => pick(() => onAskInWorkspace(id))() : undefined}
+              onNewLayout={arrangeable ? pick(onNewWorkspace) : undefined}
+              onCloseLayout={arrangeable ? onCloseWorkspace : undefined}
+              onBatchRemove={arrangeable || !link ? onBatchRemoveWorkspaces : undefined}
+              onRenameLayout={arrangeable ? (id, nextTitle) => renameComposition(project.id, id, nextTitle) : undefined}
+              onRenameSession={!link ? (cid, nextTitle) => renameConversationTitle(project.id, cid, nextTitle) : undefined}
+              onCloseSession={!link ? onCloseSession : undefined}
+              onLayout={id => pick(() => onShowProcess(id))()}
+              onSection={next => pick(() => onGo(next))()}
+              onSources={next => pick(() => onShowSources(next))()}
+              onFile={(row, item) => pick(() => onShowFile(row, item))()}
+              onVariables={pick(onShowVariables)}
+              values={readsValues ? values : null}
+              onValue={(language, valueName, notebook) => pick(() => onOpenObject(language, valueName, notebook))()}
+              onAddSource={onAddSource}
+            />
+          </Suspense>
         ))}
       </div>
-      <div className="navigation-footer">
-        <div className="nav-tools">
-          <button
-            ref={toolsBtnRef}
-            type="button"
-            className={'nav-row nav-tools-trigger' + (toolsActive ? ' active' : '')}
-            aria-haspopup="menu"
-            aria-expanded={toolsMenuOpen}
-            aria-label="Settings and tools"
-            onClick={() => setToolsMenuOpen(v => !v)}
-          >
-            <Icon name="tool" size={16} />
-            <span className="nav-row-name">Settings &amp; tools</span>
-            {processAttn > 0 && (
-              <span className={'process-nav-badge ' + ((processSummary?.orphaned ?? 0) > 0 ? 'alert' : 'warn')} title={`${processAttn} process issue(s) need attention`}>
-                <RollingNumber value={processAttn} />
+      {railBeside ? (
+        openReviewCount > 0 && onOpenReviews ? (
+          <div className="nav-review-dock">
+            <button type="button" className="nav-review-card" onClick={pick(onOpenReviews)}>
+              <span className="nav-review-card-top">
+                <span className="nav-review-dot" aria-hidden="true" />
+                <strong>{uiText("In review")}</strong>
+                <span>{openReviewCount} {openReviewCount === 1 ? 'note' : 'notes'}</span>
               </span>
-            )}
-            <span className="nav-tools-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
-          </button>
-          <AnchoredPopover
-            open={toolsMenuOpen}
-            anchor={toolsBtnRef.current}
-            placement="top-start"
-            matchWidth
-            role="menu"
-            label="Settings and tools"
-            className="nav-tools-pop"
-            onClose={refocus => { setToolsMenuOpen(false); if (refocus) toolsBtnRef.current?.focus({ preventScroll: true }); }}
-          >
-            {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'settings' ? 'page' : undefined} onClick={closeTools(() => onShowSection('settings'))}><Icon name="context" size={15} /><span>Project settings</span></button>}
-            {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'agent' && agentTab === 'agents' ? 'page' : undefined} onClick={closeTools(() => onShowAgentPage('agents'))}><Icon name="spark" size={15} /><span>Manage Agents</span></button>}
-            {(inProject || projects.length > 0) && (
-              <>
-                <button role="menuitem" className="nav-tools-item" aria-current={screen === 'plugins' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onPlugins(); })}><Icon name="plugins" size={15} /><span>Plugins</span></button>
-                <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && section === 'rho-skills' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onShowSection('rho-skills'); })}><Icon name="book" size={15} /><span>Built-in Rho Skills</span></button>
-              </>
-            )}
-            {!link && (
-              <button role="menuitem" className="nav-tools-item" aria-current={screen === 'processes' ? 'page' : undefined} onClick={closeTools(onOpenProcesses)}>
-                <Icon name="server" size={15} /><span>Local processes</span>
-                {processAttn > 0 && <span className={'process-nav-badge ' + ((processSummary?.orphaned ?? 0) > 0 ? 'alert' : 'warn')}><RollingNumber value={processAttn} /></span>}
-              </button>
-            )}
-            {(inProject || projects.length > 0 || !link) && <div className="nav-tools-sep" role="separator" />}
-            <div className="nav-tools-label">Appearance</div>
-            <Suspense fallback={null}><ThemeSwitcher /></Suspense>
-            {projectVisible && snapshot && canExportCapture && (
-              <>
-                <div className="nav-tools-sep" role="separator" />
-                <div className="nav-tools-label">Export capture</div>
-                <button role="menuitem" className="nav-tools-item" title="Full window screenshot including sidebar and open panels" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('shot')}><Icon name="image" size={15} /><span>Snapshot (PNG)</span></button>
-                <button role="menuitem" className="nav-tools-item" title="Workspace canvas only, without navigation chrome or side panels" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('stage')}><Icon name="layout" size={15} /><span>Clean stage (PNG)</span></button>
-                {studioOpen && shownProcess && (
-                  <>
-                    <button role="menuitem" className="nav-tools-item" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('replay-gif')}><Icon name="run" size={15} /><span>Replay GIF</span></button>
-                    <button role="menuitem" className="nav-tools-item" disabled={!!captureExport?.busy} onClick={() => void onRunCaptureExport('replay-mp4')}><Icon name="monitor" size={15} /><span>Replay MP4</span></button>
-                  </>
-                )}
-              </>
-            )}
-          </AnchoredPopover>
+              {latestReviewLabel && <span className="nav-review-card-sub">{latestReviewLabel}</span>}
+            </button>
+          </div>
+        ) : null
+      ) : (
+        <div className="navigation-footer">
+          <div className="nav-tools">
+            <button
+              ref={toolsBtnRef}
+              type="button"
+              className={'nav-row nav-tools-trigger' + (toolsActive ? ' active' : '')}
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+              aria-label={t.settings}
+              onClick={() => setToolsMenuOpen(v => !v)}
+            >
+              <Icon name="tool" size={16} />
+              <span className="nav-row-name">{uiText("Settings &amp; tools")}</span>
+              {processAttn > 0 && (
+                <span className={'process-nav-badge ' + ((processSummary?.orphaned ?? 0) > 0 ? 'alert' : 'warn')} title={uiText("{0} process issue(s) need attention", processAttn)}>
+                  <RollingNumber value={processAttn} />
+                </span>
+              )}
+              <span className="nav-tools-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
+            </button>
+            <SettingsToolsPopover
+              open={toolsMenuOpen}
+              anchorRef={toolsBtnRef}
+              placement="top-start"
+              matchWidth
+              inProject={inProject}
+              project={project}
+              projects={projects}
+              screen={screen}
+              overview={overview}
+              section={section}
+              agentTab={agentTab}
+              link={link}
+              processAttn={processAttn}
+              processSummary={processSummary}
+              projectVisible={projectVisible}
+              snapshot={snapshot}
+              canExportCapture={canExportCapture}
+              captureExport={captureExport}
+              studioOpen={studioOpen}
+              shownProcess={shownProcess}
+              setToolsMenuOpen={setToolsMenuOpen}
+              closeTools={closeTools}
+              onShowSection={onShowSection}
+              onShowAgentPage={onShowAgentPage}
+              onChooseProject={onChooseProject}
+              onPlugins={onPlugins}
+              onOpenProcesses={onOpenProcesses}
+              onRunCaptureExport={onRunCaptureExport}
+            />
+          </div>
+          <div className="nav-status">
+            <ConnectTrigger buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={pick(onToggleConnect)} />
+          </div>
         </div>
-        <div className="nav-status">
-          <ConnectTrigger buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={pick(onToggleConnect)} />
-        </div>
-      </div>
+      )}
     </>
   );
 }
@@ -542,8 +801,13 @@ export function ShellTopbar({
   setTopbarMenuOpen,
   studioAddMenu,
   link,
+  railDocked = false,
   notesTrigger,
   notesOpen,
+  showReview,
+  reviewTrigger,
+  reviewOpen,
+  reviewCount,
   agentTrigger,
   agentOpen,
   onToggleNavigation,
@@ -555,6 +819,7 @@ export function ShellTopbar({
   onToggleConnect,
   onNewWorkspace,
   onToggleNotes,
+  onToggleReview,
   onToggleAgent,
 }: {
   navigationTrigger: RefObject<HTMLButtonElement | null>;
@@ -582,8 +847,13 @@ export function ShellTopbar({
   setTopbarMenuOpen: (next: boolean | ((v: boolean) => boolean)) => void;
   studioAddMenu: ReactNode;
   link: BrowserConnection | null;
+  railDocked?: boolean;
   notesTrigger: RefObject<HTMLButtonElement | null>;
   notesOpen: boolean;
+  showReview?: boolean;
+  reviewTrigger?: RefObject<HTMLButtonElement | null>;
+  reviewOpen?: boolean;
+  reviewCount?: number;
   agentTrigger: RefObject<HTMLButtonElement | null>;
   agentOpen: boolean;
   onToggleNavigation: () => void;
@@ -595,14 +865,16 @@ export function ShellTopbar({
   onToggleConnect: () => void;
   onNewWorkspace: () => void;
   onToggleNotes: () => void;
+  onToggleReview?: () => void;
   onToggleAgent: () => void;
 }) {
+  const { t } = useLanguage();
   return (
     <header className="topbar">
       <button
         ref={navigationTrigger}
         className="icon-button"
-        aria-label={navigation ? 'Hide navigation' : 'Open navigation'}
+        aria-label={navigation ? t.hideNav : t.openNav}
         aria-expanded={navigation}
         onClick={onToggleNavigation}
       >
@@ -612,16 +884,16 @@ export function ShellTopbar({
       {!navigation && !narrow && (
         <button
           className="icon-button command-trigger"
-          aria-label="Commands · Type a command"
+          aria-label={t.commandSearch}
           aria-keyshortcuts="Meta+K Control+K"
-          title={'Search & commands · ' + shortcut}
+          title={t.searchCommands + ' · ' + shortcut}
           onClick={onOpenCommands}
         >
           <Icon name="search" size={17} />
         </button>
       )}
       {inProject && !narrow ? (
-        <nav className="place-tabs" aria-label="Project places">
+        <nav className="place-tabs" aria-label={t.projectPlaces}>
           {placeTabs.map(p => (
             <button key={p.key} className="place-tab" aria-label={p.label} title={p.label} aria-current={p.current ? 'page' : undefined} onClick={p.run}>
               {p.current && <motion.span layoutId="rho-place-tab-pill" className="place-tab-pill" transition={springs.pill} aria-hidden="true" />}
@@ -636,9 +908,9 @@ export function ShellTopbar({
           )}
         </nav>
       ) : (
-        <nav className="location" aria-label="Location"><span className="location-name" aria-current="page">{placeName}</span></nav>
+        <nav className="location" aria-label={t.location}><span className="location-name" aria-current="page">{placeName}</span></nav>
       )}
-      {!edits && <span className="read-only"><Icon name="lock" size={12} />Read-only</span>}
+      {!edits && <span className="read-only"><Icon name="lock" size={12} />{t.readOnly}</span>}
       <div className="topbar-actions">
         {projectVisible && (() => {
           const waiting = studioAgents.waitingItem;
@@ -652,7 +924,7 @@ export function ShellTopbar({
               <button className="agent-chip waiting" title={waiting.detail} onClick={() => onSelectWaitingAgent(waiting.conversationId ?? undefined)}>
                 <span className="agent-chip-stack" aria-hidden="true"><span className="agent-chip-avatar"><ProviderMark name={waiting.markName} size={13} /></span></span>
                 <span className="pulse-dot" aria-hidden="true" />
-                <strong>Needs your choice</strong>
+                <strong>{t.needsChoice}</strong>
                 <span className="agent-chip-what">{waiting.waitingPrompt ?? waiting.name}</span>
               </button>
             );
@@ -692,70 +964,35 @@ export function ShellTopbar({
                 ))}
               </span>
               <span className="pulse-dot" aria-hidden="true" />
-              <strong><RollingNumber value={operating.length} /> active</strong>
+              <strong><RollingNumber value={operating.length} />{t.activeSuffix}</strong>
             </button>
           );
         })()}
-        {/* With the sidebar away, the connection and connected Agent marks are shown here. */}
-        {!navigation && <ConnectTrigger compact buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={onToggleConnect} />}
-        {projectVisible && studioOpen && snapshot && arrangeable && (
-          <div className="topbar-open">
-            <button
-              ref={topbarOpenBtnRef}
-              type="button"
-              className="side-toggle topbar-open-trigger"
-              aria-haspopup="menu"
-              aria-expanded={topbarMenuOpen}
-              aria-label="Open view"
-              title="Open Notebook, Terminal, Plots, Variables or a file in Studio"
-              onClick={() => setTopbarMenuOpen(v => !v)}
-            >
-              <Icon name="plus" size={15} /><span>Views</span>
-            </button>
-            <AnchoredPopover
-              open={topbarMenuOpen}
-              anchor={topbarOpenBtnRef.current}
-              placement="bottom-end"
-              role="menu"
-              label="Open a view in Studio"
-              className="topbar-open-pop"
-              onClose={refocus => { setTopbarMenuOpen(false); if (refocus) topbarOpenBtnRef.current?.focus({ preventScroll: true }); }}
-              onClick={e => { if ((e.target as HTMLElement).closest('button')) setTopbarMenuOpen(false); }}
-            >
-              <div className="topbar-open-head">
-                <span>Open in Studio</span>
-                <button className="text-button" onClick={() => { setTopbarMenuOpen(false); onNewWorkspace(); }}>
-                  <Icon name="plus" size={13} />New workspace
-                </button>
-              </div>
-              {studioAddMenu}
-            </AnchoredPopover>
-          </div>
-        )}
-        {/* The two things the panel beside the work can hold, above where it opens: the project's notes and the Agent. */}
-        {projectVisible && !link && (
-          <button
-            ref={notesTrigger}
-            className="side-toggle"
-            aria-expanded={notesOpen}
-            aria-label="Project notes"
-            title={notesOpen ? 'Hide the project notes' : 'Show the project notes'}
-            onClick={onToggleNotes}
-          >
-            <Icon name="document" size={16} /><span>Notes</span>
-          </button>
-        )}
-        {projectVisible && (
-          <button
-            ref={agentTrigger}
-            className="agent-toggle"
-            aria-expanded={agentOpen}
-            aria-label="Agent panel"
-            title={agentOpen ? 'Hide the Agent panel' : 'Talk to the Agent beside this page'}
-            onClick={onToggleAgent}
-          >
-            <Icon name="chat" size={16} /><span>Agent</span>
-          </button>
+        {/* When wide (or mobile where place tabs collapse to a single title), Studio tools and side panel toggles live in the top-right toolbar. On narrower desktop widths they dock into the right-edge StudioToolRail. */}
+        {!railDocked && !navigation && <ConnectTrigger compact buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={onToggleConnect} />}
+        {!railDocked && projectVisible && (
+          <StudioToolbarButtons
+            studioOpen={studioOpen}
+            showViews={!!(studioOpen && snapshot && arrangeable)}
+            topbarOpenBtnRef={topbarOpenBtnRef}
+            topbarMenuOpen={topbarMenuOpen}
+            setTopbarMenuOpen={setTopbarMenuOpen}
+            studioAddMenu={studioAddMenu}
+            onNewWorkspace={onNewWorkspace}
+            showNotes={!link}
+            notesTrigger={notesTrigger}
+            notesOpen={notesOpen}
+            onToggleNotes={onToggleNotes}
+            showReview={showReview}
+            reviewTrigger={reviewTrigger}
+            reviewOpen={reviewOpen}
+            reviewCount={reviewCount}
+            onToggleReview={onToggleReview}
+            showAgent
+            agentTrigger={agentTrigger}
+            agentOpen={agentOpen}
+            onToggleAgent={onToggleAgent}
+          />
         )}
       </div>
     </header>

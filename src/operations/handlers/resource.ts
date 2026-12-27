@@ -33,7 +33,7 @@ export async function resourceCapture(this: ServicePorts, { b, p, owners }: Proj
       snapshot.source,
       b.expectedDigest,
     );
-  } else result = await files.capture(b.path, { expectedDigest: b.expectedDigest, declaration: b.declaration });
+  } else result = await files.capture(b.path, { expectedDigest: b.expectedDigest, declaration: b.declaration, maxBytes: b.maxBytes });
   await this.emit(p, 'resource.changed', result.id);
   return result;
 }

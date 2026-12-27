@@ -1,5 +1,7 @@
+import { getLanguage } from './i18n/index.js';
+import { viewTitle } from './i18n/view-title.js';
+import { uiText } from './i18n/messages.js';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
 import type { BrowserClient, CompositionSummary, WorkspaceSnapshot } from '../src/browser.js';
 import { buildWorkGraph, consoleRun, type GraphEvent, type GraphTurn } from '../src/work-graph.js';
 import { withActiveTurn } from '../src/graph-updates.js';
@@ -7,16 +9,16 @@ import { turnsAt } from '../src/replay.js';
 import { chapters, studioMessages, type Chapter } from '../src/studio-chapters.js';
 import { fileStacks } from '../src/shell-layout.js';
 import { studioAt, studioFiles, studioRows, studioCodeRows, studioMaterials, studioPlotRows, studioIds, studioMerge, studioTree, studioWidths, studioLimits, type StudioCell, type StudioFile, type StudioPlot } from '../src/studio-layout.js';
-import { addInto, type LayoutNode, type LayoutTree } from '../src/shell-layout.js';
+import { addInto, dockView, type LayoutNode, type LayoutTree } from '../src/shell-layout.js';
 import { askedAbout } from '../src/asking.js';
 import { capturable, tablePath, kindOf, type ProjectFiles } from './sources.js';
 import type { AgentNow } from './agent-now.js';
 import { isStudioPanel } from './studio-panel.js';
-import { WindowModes } from './file-stack.js';
 import { FlowMessage, useFlowRows, type Flow } from './studio-flow.js';
 import { ProcessContext, studioViewId as viewId, type Process } from './process-context.js';
 import { compositionName, fileKey, processConversation } from './canvas.js';
-import { TimeControls, useTimeWindow, WindowPicker, type WindowGroup } from './studio-time.js';
+import { TimeControls, useTimeWindow } from './studio-time.js';
+import { useRegisterStudioToolbar, type StudioReplayGroup, type StudioToolbarState, type StudioWindowGroup } from './studio-toolbar.js';
 import { resolveWorkspacePresences, type StudioAgentItem } from '../src/studio-agents.js';
 import { clock, failed, kindOfAction, span, stretchSizes } from './timeline-kinds.js';
 import { conversationMarks, markCaption, type EventMark } from '../src/timeline-events.js';
@@ -28,10 +30,10 @@ import { StudioReplay } from './studio-replay.js';
 import { useTurns } from './work-turns.js';
 import { processComposition } from './canvas.js';
 import { Icon } from './icons.js';
-import { isImeComposing } from './platform.js';
 import { Workspace } from './shell/workspace.js';
 import './studio.css';
 import { fileDescriptions, notesMeaning } from '../src/notes-meaning.js';
+import { keyResultPaths } from '../src/answer-board.js';
 import { describedFiles, holdsOf } from '../src/file-describer.js';
 
 const PlotPreview = lazy(() => import('@rho-workspace/plugin-kernel/ui').then(ui => ({ default: ui.PlotPreview })));
@@ -49,36 +51,72 @@ function useConversation(client: BrowserClient, snapshot: WorkspaceSnapshot, con
   return { ...read, summary: read.sessions[0], expanded, expand: () => setExpanded(true) };
 }
 
-// The parts of the conversation's messages, and which one the work is in at the moment shown.
-// The list comes from the whole record; the part in progress is named as it stood then, from
-// the steps it had taken by that moment.
-function StepsChip({ turns, then, root, at, onAt }: { turns: GraphTurn[]; then: GraphTurn[]; root: string; at: number | null; onAt: (at: number | null) => void }) {
-  const parts = useMemo(() => turns.map(t => ({ turn: t.turn, title: askedAbout(t.turn.text).question.split('\n')[0] ?? '', chapters: chapters(t.turn, t.turn.id, root) })), [turns, root]);
-  const sofar = useMemo(() => at === null ? null : then.flatMap(t => chapters(t.turn, t.turn.id, root)).at(-1) ?? null, [then, root, at]);
-  const all = parts.flatMap(p => p.chapters), reached = all.filter(c => at === null || c.start <= at);
-  const whole = reached.at(-1), ref = useRef<HTMLDetailsElement>(null);
-  if (!whole) return null;
-  const current = sofar ?? whole, rounds = whole.rounds.filter(r => at === null || r.start <= at).length;
-  const meta = (c: Chapter) => [c.rounds.length ? c.rounds.length + ' rounds' : '', c.edits ? c.edits + (c.edits === 1 ? ' edit' : ' edits') : '', c.runs ? c.runs + (c.runs === 1 ? ' command' : ' commands') : '', ...c.notes].filter(Boolean).join(' · ');
-  return <details ref={ref} className="steps-chip" onKeyDown={event => { if (event.key === 'Escape' && !isImeComposing(event) && ref.current?.open) { event.preventDefault(); event.stopPropagation(); ref.current.open = false; } }}>
-    <summary title={current.title}>
-      <span className={'steps-dot' + (current.running && at === null ? ' live' : '')} aria-hidden="true" />
-      <span className="steps-title">{current.title}</span>
-      {whole.rounds.length > 0 && <span className="steps-round">Round {Math.max(1, rounds)} of {whole.rounds.length}</span>}
-      <span className="steps-count">{all.indexOf(whole) + 1}/{all.length}</span>
-    </summary>
-    <div className="steps-pop" role="list" aria-label="Parts of this conversation">
-      {parts.map(part => <section key={part.turn.id}>
-        <p className="steps-asked" title={part.turn.text}>{part.title.length > 80 ? part.title.slice(0, 79).trimEnd() + '…' : part.title}</p>
-        {part.chapters.map(c => <button key={c.id} role="listitem" className={'steps-part ' + c.kind + (c === whole ? ' current' : at !== null && c.start > at ? ' later' : '')}
-          onClick={() => { onAt(c === all.at(-1) && at !== null && c.kind === 'answer' ? null : c.start); if (ref.current) ref.current.open = false; }}>
-          <span className="steps-time">{clock(c.start)}</span>
-          <span className="steps-name">{c.title}{c.said && <small> · in its words</small>}</span>
-          {meta(c) && <small className="steps-meta">{meta(c)}</small>}
-        </button>)}
-      </section>)}
-    </div>
-  </details>;
+function cleanCheckpointTitle(text: string): string {
+  const plain = text
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/^\s*#{1,6}\s+/, '')
+    .replace(/`+/g, '')
+    .replace(/\*\*+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return plain.length > 76 ? plain.slice(0, 75).trimEnd() + '…' : plain;
+}
+
+function buildReplayGroups(
+  turns: readonly GraphTurn[],
+  root: string,
+  at: number | null,
+  onJump: (target: number | null) => void,
+): StudioReplayGroup[] {
+  const rawParts = turns.map(t => {
+    const raw = chapters(t.turn, t.turn.id, root);
+    const merged: Chapter[] = [];
+    for (const c of raw) {
+      const prev = merged.at(-1);
+      // Avoid listing a redundant "Replied" row immediately after an already-summarized reply text step with no visible tool edits/runs.
+      if (c.kind === 'answer' && prev && prev.said && prev.edits === 0 && prev.runs === 0 && !prev.notes.length) {
+        merged[merged.length - 1] = { ...prev, kind: 'answer', end: Number.isFinite(c.end) ? c.end : prev.end };
+      } else {
+        merged.push(c);
+      }
+    }
+    return {
+      id: t.turn.id,
+      prompt: cleanCheckpointTitle(askedAbout(t.turn.text).question.split('\n')[0] ?? ''),
+      chapters: merged,
+    };
+  }).filter(p => p.chapters.length > 0);
+
+  const all = rawParts.flatMap(p => p.chapters);
+  const reached = all.filter(c => at === null || c.start <= at);
+  const currentChapter = reached.at(-1) ?? null;
+  const lastChapter = all.at(-1) ?? null;
+  const metaOf = (c: Chapter, title: string) => [
+    c.rounds.length ? c.rounds.length + ' rounds' : '',
+    c.edits ? c.edits + (c.edits === 1 ? ' edit' : ' edits') : '',
+    c.runs && !/\bcommands?\b/i.test(title) ? c.runs + (c.runs === 1 ? ' command' : ' commands') : '',
+    ...c.notes,
+  ].filter(Boolean).join(' · ');
+
+  return rawParts.map(part => ({
+    id: part.id,
+    prompt: part.prompt,
+    steps: part.chapters.map(c => {
+      const stepTitle = c.kind === 'answer' && c.title === 'Answered' ? uiText("Replied") : cleanCheckpointTitle(c.title);
+      return {
+        id: c.id,
+        time: clock(c.start),
+        title: stepTitle,
+        meta: metaOf(c, stepTitle) || undefined,
+        kind: c.kind,
+        current: c === currentChapter,
+        later: at !== null && c.start > at,
+        jump: () => onJump(c === lastChapter && at !== null && c.kind === 'answer' ? null : c.start),
+      };
+    }),
+  }));
 }
 
 // Time runs down the side, beside the conversation: each step a mark in its kind's colour, the
@@ -136,28 +174,28 @@ function SideTimeline({ steps, marks, spans, at, playing, speed, running, onAt, 
   }
   const head = at === null ? null : toY(at);
   const pauses = stretches.slice(1).map((s, i) => ({ y: offsets[i + 1] - gap, length: s.start - stretches[i].end, start: s.start }));
-  return <aside className="side-timeline" aria-label="Replay timeline">
-    <span className="side-tl-title" aria-hidden="true">{playing ? 'Playing' : at === null ? 'Replay' : 'Paused'}</span>
+  return <aside className="side-timeline" aria-label={uiText("Replay timeline")}>
+    <span className="side-tl-title" aria-hidden="true">{playing ? uiText("Playing") : at === null ? uiText("Replay") : uiText("Paused")}</span>
     <div className="side-tl-controls">
-      <button className="icon-button" aria-label={playing ? 'Pause' : at === null ? 'Play from the start' : 'Play from here'} onClick={onPlay}><Icon name={playing ? 'pause' : 'run'} size={15} /></button>
-      <button className="side-tl-speed" aria-label={'Speed ' + speed + '×'} onClick={onSpeed}>{speed}×</button>
+      <button className="icon-button" aria-label={playing ? uiText("Pause") : at === null ? uiText("Play from the start") : uiText("Play from here")} onClick={onPlay}><Icon name={playing ? 'pause' : 'run'} size={15} /></button>
+      <button className="side-tl-speed" aria-label={(uiText("Speed") + " ") + speed + '×'} onClick={onSpeed}>{speed}×</button>
       {/* Without room for the track, the moment is named and moved a step at a time. */}
       <span className="side-tl-step">
-        <button className="icon-button" aria-label="Earlier step" disabled={!events.length || (at !== null && at < (events[0]?.at ?? 0) + 1000)} onClick={() => { const t = earlier(); if (t !== undefined) onAt(t); }}><span className="flip"><Icon name="chevron" size={14} /></span></button>
-        <span className="side-tl-at" aria-live="polite">{at === null ? 'Now' : clock(at, true)}</span>
-        <button className="icon-button" aria-label="Later step" disabled={at === null} onClick={() => onAt(later())}><Icon name="chevron" size={14} /></button>
+        <button className="icon-button" aria-label={uiText("Earlier step")} disabled={!events.length || (at !== null && at < (events[0]?.at ?? 0) + 1000)} onClick={() => { const t = earlier(); if (t !== undefined) onAt(t); }}><span className="flip"><Icon name="chevron" size={14} /></span></button>
+        <span className="side-tl-at" aria-live="polite">{at === null ? uiText("Now") : clock(at, true)}</span>
+        <button className="icon-button" aria-label={uiText("Later step")} disabled={at === null} onClick={() => onAt(later())}><Icon name="chevron" size={14} /></button>
       </span>
     </div>
-    <div ref={track} className="side-tl-track" role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Moment shown" aria-valuemin={events[0]?.at ?? 0} aria-valuemax={events.at(-1)?.at ?? 0} aria-valuenow={at ?? events.at(-1)?.at ?? 0} aria-valuetext={at === null ? 'Now' : clock(at, true)}
+    <div ref={track} className="side-tl-track" role="slider" tabIndex={0} aria-orientation="vertical" aria-label={uiText("Moment shown")} aria-valuemin={events[0]?.at ?? 0} aria-valuemax={events.at(-1)?.at ?? 0} aria-valuenow={at ?? events.at(-1)?.at ?? 0} aria-valuetext={at === null ? uiText("Now") : clock(at, true)}
       onPointerDown={scrub} onPointerMove={point} onPointerLeave={() => setHover(null)} onKeyDown={keys}>
       {/* One time per stretch: the first above the track, each later one in the pause before it. */}
       {stretches.map((s, i) => <span key={i} className="side-tl-stretch" style={{ top: offsets[i], height: size(i) }} aria-hidden="true">{i === 0 && <small>{clock(s.start)}</small>}</span>)}
-      {pauses.map((p, i) => <span key={i} className="side-tl-fold" style={{ top: p.y, height: gap }} title={'A pause of ' + span(p.length)} aria-hidden="true"><small>{clock(p.start)}</small></span>)}
+      {pauses.map((p, i) => <span key={i} className="side-tl-fold" style={{ top: p.y, height: gap }} title={(uiText("A pause of") + " ") + span(p.length)} aria-hidden="true"><small>{clock(p.start)}</small></span>)}
       {events.map(e => <i key={e.key} className={'side-tl-mark ' + e.kind + (e.failed ? ' failed' : '') + (at !== null && e.at > at ? ' later' : '')} style={{ top: toY(e.at) }} aria-hidden="true" />)}
       {head !== null && <span className="side-tl-head" style={{ top: head }} aria-hidden="true"><small>{clock(at!, true)}</small></span>}
       {hover && <span className="side-tl-hover" style={{ top: hover.y }}>{hover.event.label} · {clock(hover.event.at, true)}</span>}
     </div>
-    <button className={'side-tl-now' + (at === null ? ' on' : '')} disabled={at === null} onClick={() => onAt(null)}>{at === null && running ? <><span className="pulse-dot" aria-hidden="true" />Live</> : 'Now'}</button>
+    <button className={'side-tl-now' + (at === null ? ' on' : '')} disabled={at === null} onClick={() => onAt(null)}>{at === null && running ? <><span className="pulse-dot" aria-hidden="true" />{uiText("Live")}</> : uiText("Now")}</button>
   </aside>;
 }
 
@@ -166,13 +204,13 @@ type WorkspaceProps = Omit<ComponentProps<typeof Workspace>, 'composition' | 'sn
 // parts of the work in a chip above, and its time down the side beside the conversation. What it
 // shows is derived from the conversation's record at the moment chosen; once the person moves
 // something, the arrangement is theirs and is saved.
-export function ProcessStudio({ client, snapshot, files, conversationId, initialView, onWorkspaceView, onPlot, onCell, notesText = '', showTimeline = false, at, playing, speed, onAt, onPlaying, onSpeed, stepsTarget, outputsTarget = null, modesTarget = null, agentNow, studioAgents = [], following, workspace }: {
+export function ProcessStudio({ client, snapshot, files, conversationId, initialView, onWorkspaceView, onPlot, onCell, notesText = '', showTimeline = false, onToggleReplay, at, playing, speed, onAt, onPlaying, onSpeed, agentNow, studioAgents = [], following, workspace }: {
   onWorkspaceView: (workspaceId: string, viewId: string) => void;
   onPlot: (plot: StudioPlot) => void;
   onCell: (cell: StudioCell) => void;
-  client: BrowserClient; snapshot: WorkspaceSnapshot; files: ProjectFiles; conversationId: string; initialView?: string; notesText?: string; showTimeline?: boolean;
+  client: BrowserClient; snapshot: WorkspaceSnapshot; files: ProjectFiles; conversationId: string; initialView?: string; notesText?: string; showTimeline?: boolean; onToggleReplay?: () => void;
   at: number | null; playing: boolean; speed: number; onAt: (at: number | null) => void; onPlaying: (playing: boolean) => void; onSpeed: (speed: number) => void;
-  stepsTarget: HTMLElement | null; outputsTarget?: HTMLElement | null; modesTarget?: HTMLElement | null; agentNow: AgentNow | null; studioAgents?: readonly StudioAgentItem[]; following: boolean; workspace: WorkspaceProps;
+  agentNow: AgentNow | null; studioAgents?: readonly StudioAgentItem[]; following: boolean; workspace: WorkspaceProps;
 }) {
   const projectId = snapshot.project.id, compositionId = processComposition(conversationId);
   const { turns: recorded, problem, loading, summary, earlier, expanded, expand, omitted } = useConversation(client, snapshot, conversationId);
@@ -198,13 +236,12 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
     const entry = f.access && !f.versions.length ? current.get(f.path) : undefined;
     return f.path + '\n' + (entry ? entry.modifiedAt + ':' + entry.bytes : f.versions.at(-1)?.resource.version ?? '');
   }, [current]);
-  const [choice, setMode] = useState<'time' | 'tabs' | 'split'>();
+  const [choice, setMode] = useState<'time' | 'split'>();
   const mode = saved?.rootId && choice !== 'time' ? 'split' : choice ?? 'time';
   const byTime = mode === 'time';
   const history = byTime && (at !== null || (showTimeline && !running));
   const narration = useMemo(() => studioMessages(turns), [turns]);
   const messages = useMemo(() => byTime ? at === null ? narration : studioMessages(shownTurns) : [], [byTime, at, narration, shownTurns]);
-  const tabs = mode === 'tabs';
   const firstRun = graph.nodes.filter(consoleRun).reduce((min, n) => Math.min(min, n.at), Infinity);
   const firstEver = whole.nodes.filter(consoleRun).reduce((min, n) => Math.min(min, n.at), Infinity);
   // When the Agent first ran code in a live session, from its own calls.
@@ -224,12 +261,13 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
   const notebook = useNotebookRecords(client, snapshot, history || readCells);
   const linkedCells = useMemo(() => readCells ? notebook.cells.filter(cell => cellIds.has(cell.cellId)) : [],
     [readCells, notebook.cells, cellIds]);
+  const preferredByConv = useMemo(() => keyResultPaths(notesMeaning(notesText)), [notesText]);
   // Keep these files in the same Studio when switching from the timeline
   // to the full table or editor. Replay only uses its retained evidence.
   const every = useMemo(() => {
-    const files = studioFiles(whole);
+    const files = studioFiles(whole, preferredByConv);
     return history || at !== null ? files : studioMaterials(files, turns, linkedCells, snapshot.project);
-  }, [whole, history, at, turns, linkedCells, snapshot.project]);
+  }, [whole, preferredByConv, history, at, turns, linkedCells, snapshot.project]);
   const shown = useMemo(() => studioAt(every, at), [every, at]);
   const canPlot = snapshot.catalog.operations.some(o => o.method === 'kernel.plot' && o.state === 'available' && o.authorized);
   const outputsByCell = useMemo(() => byTime ? [
@@ -247,7 +285,7 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
       // A run can end between two graph events, including parallel calls
       // that finish at different times. A receipt is a real playback stop.
       for (const run of whole.nodes) if (run.finishedAt != null && run.operation !== 'kernel.run') {
-        add('finish:' + run.id, run.finishedAt, (run.end ?? 'Result') + ' · ' + (run.tool || run.title));
+        add('finish:' + run.id, run.finishedAt, (run.end ?? uiText("Result")) + ' · ' + (run.tool || run.title));
       }
       for (const mark of marks) if (mark.end > mark.at && mark.outcome !== 'running')
         add('finish:' + mark.key, mark.end, mark.label);
@@ -320,24 +358,24 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
     : markView ?? (stepNode?.kind === 'run' ? studioIds.console : stepNode?.path && viewId(stepNode.path));
   const autoJump = useMemo(() => followId ? { id: followId } : undefined, [followId]);
   const flow = useFlowRows(rows, jump ?? (following ? autoJump : undefined));
-  const singleOutput = tabs && at === null && !saved?.rootId;
+  const keepPreviousOutput = !byTime && at === null && !saved?.rootId;
   // Keep the previous output in its slot while its replacement is opening.
   // Only paths still in this conversation qualify, with their current binding.
   const [shownOutputs, setShownOutputs] = useState<string[]>([]);
   const requested = chosen ? shown.find(f => viewId(f.path) === chosen) : undefined;
   // Moving to Commands or Notebook doesn't replace the selected file tab.
-  const keepOutput = singleOutput && !!chosen && !requested;
+  const keepOutput = keepPreviousOutput && !!chosen && !requested;
   const missing = keepOutput && chosen !== studioIds.console && chosen !== studioIds.session;
   const candidates = useMemo(() => {
     if (byTime) return flow.rows.flatMap(r => r.file && r.near && !r.folded ? [r.file] : []);
-    const preferred = (f: StudioFile) => keepOutput ? shownOutputs.includes(f.path) : viewId(f.path) === chosen;
+    const preferred = (f: StudioFile) => viewId(f.path) === chosen ? 2 : shownOutputs.includes(f.path) ? 1 : 0;
     const roles = ['result','report','code','input'] as const;
     const priority = (f: StudioFile) => f.lead ? 0 : f.category === 'figures' ? 1 : tablePath(f.path) || /\.(md|markdown)$/i.test(f.path) ? 2 : 3;
     return roles.flatMap(role => shown.filter(f => f.role === role && (capturable(f.path) || textual(f.path)))
-      .sort((a, b) => Number(preferred(b)) - Number(preferred(a))
+      .sort((a, b) => preferred(b) - preferred(a)
         || (role === 'result' || role === 'report' ? priority(a) - priority(b) : 0))
-      .slice(0, singleOutput && (role === 'result' || role === 'report') ? 1 : studioLimits[role]));
-  }, [shown, chosen, singleOutput, keepOutput, shownOutputs, byTime, flow.rows]);
+      .slice(0, keepPreviousOutput && (role === 'result' || role === 'report') ? 1 : studioLimits[role]));
+  }, [shown, chosen, keepPreviousOutput, shownOutputs, byTime, flow.rows]);
   // Text files open in the one shared buffer their editor owns; a table or figure with no kept
   // version is captured as it is now, only while the work is shown as it is now.
   const [docs, setDocs] = useState<Record<string, string | null>>({}), asked = useRef(new Set<string>());
@@ -385,8 +423,8 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
       if (!document || !editor) return null;
       return { id: viewId(file.path), kind: 'view', component: editor.id, version: editor.version, props, bindings: { document: { kind: 'live-document', documentId: document } } };
     };
-    const commands: LayoutNode | null = Number.isFinite(firstRun) ? { id: studioIds.console, kind: 'view', component: 'rho.console', version: '1', props: { title: 'Commands' }, bindings: {} } : null;
-    const session: LayoutNode | null = Number.isFinite(firstCellShown) ? { id: studioIds.session, kind: 'view', component: 'rho.notebook', version: '1', props: { title: 'Notebook' }, bindings: {} } : null;
+    const commands: LayoutNode | null = Number.isFinite(firstRun) ? { id: studioIds.console, kind: 'view', component: 'rho.console', version: '1', props: { title: uiText("Commands") }, bindings: {} } : null;
+    const session: LayoutNode | null = Number.isFinite(firstCellShown) ? { id: studioIds.session, kind: 'view', component: 'rho.notebook', version: '1', props: { title: uiText("Notebook") }, bindings: {} } : null;
     if (byTime) {
       if (!allRows.length) return null;
       // One logical group reuses the workspace's existing editor, undo and
@@ -400,19 +438,19 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
     }
     const views = candidates.flatMap(file => {
       let n = node(file);
-      if (!n && singleOutput && (file.role === 'result' || file.role === 'report')) {
+      if (!n && keepPreviousOutput && (file.role === 'result' || file.role === 'report')) {
         const previous = shown.find(f => f.role === file.role && shownOutputs.includes(f.path));
         if (previous) n = node(previous);
       }
       return n ? [{ role: file.role, node: n, figure: n.component === 'rho.media' }] : [];
     });
-    return studioTree(views, commands, session, tabs ? 'tabs' : form);
-  }, [byTime, allRows, flow.rows, candidates, docs, captured, at, firstRun, firstCellShown, snapshot.catalog, form, tabs, kept, captureKey, shown, shownOutputs, singleOutput]);
+    return studioTree(views, commands, session, form);
+  }, [byTime, allRows, flow.rows, candidates, docs, captured, at, firstRun, firstCellShown, snapshot.catalog, form, kept, captureKey, shown, shownOutputs, keepPreviousOutput]);
   useLayoutEffect(() => {
-    const paths = singleOutput ? shown.filter(f => (f.role === 'result' || f.role === 'report') &&
+    const paths = keepPreviousOutput ? shown.filter(f => (f.role === 'result' || f.role === 'report') &&
       derived?.nodes.some(n => n.id === viewId(f.path))).map(f => f.path) : [];
     if (paths.length !== shownOutputs.length || paths.some((p, i) => p !== shownOutputs[i])) setShownOutputs(paths);
-  }, [derived, shown, singleOutput, shownOutputs]);
+  }, [derived, shown, keepPreviousOutput, shownOutputs]);
   const tree = useMemo((): LayoutTree | null => {
     if (byTime || !saved?.rootId || !saved.nodes?.length) return derived;
     const savedTree: LayoutTree = { rootId: saved.rootId, nodes: saved.nodes as unknown as LayoutNode[] };
@@ -466,7 +504,7 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
   }, [at, composition, studioAgents, snapshot.documents, snapshot.resources]);
   const coveredLive = live && working && presences.some(p => p.viewId === working && p.agentName === live.agent);
   const presence = live && working && views.has(working) && !coveredLive
-    ? { viewId: working, label: `${live.agent} · ${live.title}`, agentName: live.agent, markName: live.agent, verb: working === studioIds.console ? 'Running' : live.files.at(-1)?.verb ?? 'Working', live: live.latest?.outcome === 'requested' }
+    ? { viewId: working, label: `${live.agent} · ${live.title}`, agentName: live.agent, markName: live.agent, verb: working === studioIds.console ? uiText("Running") : live.files.at(-1)?.verb ?? uiText("Working"), live: live.latest?.outcome === 'requested' }
     : null;
 
   // Bringing the work's views back after the person closed them: all of them, laid out by role
@@ -478,7 +516,7 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
   async function writeStudio(next: LayoutTree, change: string) {
     setRestoring(change); setRestoreProblem('');
     try { await client.call('composition.apply', { projectId, compositionId, expectedVersion: saved?.version ?? 0, changeId: 'studio-' + change + '-' + crypto.randomUUID(), operations: [{ op: 'replace', rootId: next.rootId, nodes: next.nodes }] } as never); }
-    catch (error) { setRestoreProblem(error instanceof Error ? error.message : 'The layout could not be written.'); }
+    catch (error) { setRestoreProblem(error instanceof Error ? error.message : uiText("Rho couldn't save this Studio layout — try again.")); }
     finally { setRestoring(''); }
   }
   const reopen = (node: LayoutNode, into: string) => {
@@ -487,12 +525,12 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
   };
   const emptied = arrangeable && derived ? <div className="studio-empty">
     <span className="empty-symbol"><Icon name="layout" size={26} stroke={1.5} /></span>
-    <h2>Every view of this work is closed</h2>
-    <p>Its files, commands and versions are all kept. Lay them out again by what each is to the work, or choose a moment on the timeline to see the work as it was then.</p>
-    <button className="primary" disabled={!!restoring} onClick={() => void writeStudio(derived, 'relayout')}>{restoring ? 'Laying out…' : 'Lay out the work again'}</button>
+    <h2>{uiText("Every view of this work is closed")}</h2>
+    <p>{uiText("Its files, commands and versions are all kept. Lay them out again by what each is to the work, or choose a moment on the timeline to see the work as it was then.")}</p>
+    <button className="primary" disabled={!!restoring} onClick={() => void writeStudio(derived, 'relayout')}>{restoring ? uiText("Laying out…") : uiText("Lay out the work again")}</button>
   </div> : undefined;
-  const reopenMenu = arrangeable && closedViews.length ? (into: string) => <div className="page-add"><section className="page-add-kind" aria-label="Closed views of this work">
-    <h3>Closed views of this work</h3>
+  const reopenMenu = arrangeable && closedViews.length ? (into: string) => <div className="page-add"><section className="page-add-kind" aria-label={uiText("Closed views of this work")}>
+    <h3>{uiText("Closed views of this work")}</h3>
     {closedViews.map(n => <button key={n.id} onClick={() => reopen(n, into)}><Icon name={n.component === 'rho.console' ? 'prompt' : n.component === 'rho.notebook' ? 'code' : n.component === 'rho.media' ? 'image' : n.component === 'rho.table' ? 'table' : 'file'} size={15} stroke={1.7} /><span>{String((n.props as { title?: string } | undefined)?.title ?? n.id)}</span></button>)}
   </section></div> : undefined;
   const said = useMemo(() => fileDescriptions(notesMeaning(notesText)), [notesText]), described = useMemo(() => describedFiles(turns), [turns]);
@@ -527,11 +565,11 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
     openInStudio, newest, from, to,
     previewFile: file => <MaterialPreview key={file.path} client={client} snapshot={snapshot} file={file}
       documentId={docs[file.path]} resource={kept(file) ?? captured[captureKey(file)]} loading={opening(file)}/>,
-    previewPlot: plot => <Suspense fallback={<span>Reading the plot…</span>}>
+    previewPlot: plot => <Suspense fallback={<span>{uiText("Reading the plot…")}</span>}>
       <PlotPreview client={client} projectId={projectId} cellId={plot.cellId} plot={plot.plot} label={plot.label}/>
     </Suspense>,
     status: file => {
-      return opening(file) ? 'Opening…' : at === null ? 'This file could not be opened. Check Files.' : 'No view was kept at this point in the replay.';
+      return opening(file) ? uiText("Opening…") : at === null ? uiText("Rho couldn't open this file here — check Files.") : uiText("Rho did not capture a snapshot at this point in replay.");
     },
   } : undefined;
   const stacks = useMemo(() => {
@@ -548,74 +586,127 @@ export function ProcessStudio({ client, snapshot, files, conversationId, initial
   const capturesPending = at === null && candidates.some(f => capturable(f.path) && !kept(f) && !(captureKey(f) in captured));
   const outputs = shown.filter(f => (f.role === 'result' || f.role === 'report') && (capturable(f.path) || textual(f.path)));
   const unavailable = !byTime && requested && !views.has(chosen!) && !capturesPending && !docsPending;
+  const outputIds = new Set(outputs.map(file => viewId(file.path)));
   const windowOptions = new Map<string, string>();
-  if (Number.isFinite(firstRun)) windowOptions.set(studioIds.console, 'Commands');
-  if (Number.isFinite(firstCellShown)) windowOptions.set(studioIds.session, 'Notebook');
-  for (const file of shown) if (capturable(file.path) || textual(file.path)) windowOptions.set(viewId(file.path), file.path);
-  for (const view of saved?.views ?? []) if (!windowOptions.has(view.id)) windowOptions.set(view.id, String(view.props.title ?? view.props.label ?? view.component));
-  const windowGroups: WindowGroup[] = [{ label: 'This conversation', open: openInStudio,
-    views: [...windowOptions].map(([id, label]) => ({ id, label })) }];
-  for (const page of snapshot.compositions as CompositionSummary[]) if (!processConversation(page.compositionId) && page.views.length) {
-    windowGroups.push({ label: compositionName(page.compositionId, projectId),
-      open: id => { pause(); onWorkspaceView(page.compositionId, id); },
-      views: page.views.map(v => ({ id: v.id, label: String(v.props.title ?? v.props.label ?? v.component) })) });
+  if (Number.isFinite(firstRun)) windowOptions.set(studioIds.console, uiText("Commands"));
+  if (Number.isFinite(firstCellShown)) windowOptions.set(studioIds.session, uiText("Notebook"));
+  for (const file of shown) {
+    if ((capturable(file.path) || textual(file.path)) && !outputIds.has(viewId(file.path))) {
+      windowOptions.set(viewId(file.path), file.path);
+    }
   }
-  const hasWindows = windowGroups.some(group => group.views.length > 0);
-  const windowPicker = hasWindows && !history && at === null && <WindowPicker groups={windowGroups}/>;
+  for (const view of saved?.views ?? []) if (!windowOptions.has(view.id) && !outputIds.has(view.id)) windowOptions.set(view.id, viewTitle(view));
+
+  const toolbarGroups: StudioWindowGroup[] = [];
+  if (outputs.length) {
+    toolbarGroups.push({
+      label: uiText("Outputs"),
+      items: outputs.map(file => ({
+        id: 'output:' + file.path,
+        label: file.path,
+        open: () => { time.reset(); pick(viewId(file.path)); },
+      })),
+    });
+  }
+  if (!history && at === null) {
+    if (windowOptions.size) {
+      toolbarGroups.push({
+        label: uiText("This conversation"),
+        items: [...windowOptions].map(([id, label]) => ({ id, label, open: () => openInStudio(id) })),
+      });
+    }
+    for (const page of snapshot.compositions as CompositionSummary[]) {
+      if (!processConversation(page.compositionId) && page.views.length) {
+        toolbarGroups.push({
+          label: compositionName(page.compositionId, projectId),
+          items: page.views.map(v => ({
+            id: v.id,
+            label: viewTitle(v),
+            open: () => { pause(); onWorkspaceView(page.compositionId, v.id); },
+          })),
+        });
+      }
+    }
+  }
+  const [dismissedArrival, setDismissedArrival] = useState<string | null>(null);
+  const arrivalFile = at === null && !byTime && !history && (!following || !!chosen) && working && working !== openView && views.has(working) && dismissedArrival !== working
+    ? outputs.find(f => viewId(f.path) === working) ?? null
+    : null;
+  useEffect(() => {
+    if (dismissedArrival && working && working !== dismissedArrival) setDismissedArrival(null);
+  }, [working, dismissedArrival]);
+  function splitArrivalBeside() {
+    if (!arrivalFile || !tree || !working || !openView) return;
+    const targetGroup = tree.nodes.find(n => n.kind === 'group' && n.children?.includes(openView))?.id ?? openView;
+    const next = dockView(tree, working, targetGroup, 'right', kind => `${kind}-${crypto.randomUUID().slice(0, 8)}`);
+    if (next) {
+      setChosen(working);
+      setDismissedArrival(working);
+      void writeStudio(next, 'compare');
+    } else {
+      pick(working);
+    }
+  }
+  const hasWindows = toolbarGroups.some(group => group.items.length > 0);
   const hasHeaderControls = !!outputs.length || !!replay || !!composition || !!saved?.rootId || hasWindows;
-  const earlierControl = earlier ? <button className="text-button" disabled={expanded}
-    onClick={() => { pause(); time.reset(); expand(); }}>{expanded ? 'Loading earlier…' : 'Load earlier'}</button>
-    : omitted > 0 && <small>Earlier records unavailable</small>;
-  const outputSelect = !!outputs.length ? (
-    <select className="studio-output-select" aria-label="Inspect an output" title={`Inspect an output (${outputs.length})`} value="" onChange={e => { time.reset(); pick(e.target.value); }}>
-      <option value="" disabled>{outputs.length} {outputs.length === 1 ? 'output' : 'outputs'}…</option>
-      {fileStacks(outputs, file => file.path).map(({ items, suffix }) => {
-        const options = items.map(file => <option key={file.path} value={viewId(file.path)}>{file.path}</option>);
-        return items.length === 1 ? options[0] : <optgroup key={items[0].path}
-          label={items.length + ' ' + suffix.toUpperCase() + ' files'}>{options}</optgroup>;
-      })}
-    </select>
-  ) : null;
-  const modeSwitch = hasHeaderControls ? (
-    <WindowModes mode={mode} tabs={!saved?.rootId} change={value => {
+  const replayGroups = useMemo(
+    () => buildReplayGroups(turns, snapshot.project.root, at, next => { onPlaying(false); onAt(next); }),
+    [turns, snapshot.project.root, at, onPlaying, onAt],
+  );
+  const toolbarState: StudioToolbarState = {
+    mode,
+    canSwitchLayout: hasHeaderControls,
+    onChangeMode: value => {
       pause();
       setMode(value);
       if (value === 'time' && chosen) setJump(prev => prev?.id === chosen ? prev : { id: chosen });
-    }} />
-  ) : null;
-  const portaledControls = !!(outputsTarget && modesTarget);
+    },
+    windowGroups: toolbarGroups,
+    replay: onToggleReplay
+      ? {
+          active: showTimeline || at !== null || playing,
+          atLabel: at !== null ? clock(at) : null,
+          toggle: onToggleReplay,
+          groups: replayGroups,
+        }
+      : undefined,
+  };
+  useRegisterStudioToolbar(toolbarState);
+
+  const earlierControl = earlier ? <button className="text-button" disabled={expanded}
+    onClick={() => { pause(); time.reset(); expand(); }}>{expanded ? uiText("Loading earlier…") : uiText("Load earlier")}</button>
+    : omitted > 0 && <small>{uiText("Earlier records unavailable")}</small>;
+
   return <ProcessContext.Provider value={process}>
     <div className="process-studio" data-rho-view-state={loading || docsPending || capturesPending ? 'loading' : 'ready'}>
       <div ref={stage} className="process-stage">
-        {!portaledControls && hasHeaderControls && <div className="studio-output-slot"><div className="studio-output-picker">
-          {outputSelect}
-          {!byTime && windowPicker}
-          {modeSwitch}
-        </div></div>}
-        {byTime && !history && <TimeControls time={time} earlier={earlierControl}>{windowPicker}</TimeControls>}
+        {byTime && !history && <TimeControls time={time} earlier={earlierControl} />}
         {readCells && notebook.problem && <p className="inline-error" role="status">{notebook.problem}</p>}
         {readCells && notebook.omitted > 0 && [...cellIds].some(id => !notebook.cells.some(c => c.cellId === id)) &&
-          <p className="inline-error" role="status">Earlier code, files or plots may be missing. Only the latest {notebook.cells.length} Notebook cells were read.</p>}
-        {missing && !loading && <p role="status" className="inline-error">The requested file is no longer listed in this conversation. Choose another output or check Files.</p>}
-        {unavailable && <p role="status" className="inline-error">{requested.title} {at === null ? 'is unavailable in this layout. Check Files or reopen a closed view.' : 'has no available view at this point in the replay.'}</p>}
+          <p className="inline-error" role="status">{uiText("Earlier code, files or plots may be missing. Only the latest")} {notebook.cells.length} {uiText("Notebook cells were read.")}</p>}
+        {missing && !loading && <p role="status" className="inline-error">{uiText("The requested file is no longer listed in this conversation. Choose another output or check Files.")}</p>}
+        {unavailable && <p role="status" className="inline-error">{requested.title} {at === null ? uiText("is unavailable in this layout. Check Files or reopen a closed view.") : uiText("has no available view at this point in the replay.")}</p>}
         {problem && <p className="inline-error" role="alert">{problem}</p>}
         {restoreProblem && <p className="inline-error" role="alert">{restoreProblem}</p>}
+        {arrivalFile && <div className="studio-arrival-pill" role="status">
+          <span className="studio-arrival-dot" aria-hidden="true" />
+          <span className="studio-arrival-text">{uiText("New output:")} <strong>{arrivalFile.title}</strong></span>
+          <button type="button" className="studio-arrival-btn" onClick={() => { setDismissedArrival(working ?? null); pick(viewId(arrivalFile.path)); }}>{uiText("Show")}</button>
+          {arrangeable && tree && openView && <button type="button" className="studio-arrival-btn" onClick={splitArrivalBeside}>{uiText("Split beside")}</button>}
+          <button type="button" className="icon-button" aria-label={getLanguage().t.dismiss} onClick={() => setDismissedArrival(working ?? null)}><Icon name="close" size={12} /></button>
+        </div>}
         {replay ? <StudioReplay client={client} projectId={projectId} at={at} nextMoment={nextMoment} parts={replay}
-          problem={eventsProblem || notebook.problem || (notebook.omitted || incomplete ? 'Some Notebook records are unavailable.' : '')}
+          problem={eventsProblem || notebook.problem || (notebook.omitted || incomplete ? uiText("Some Notebook records are unavailable.") : '')}
           pause={pause} pick={pick} jump={jump} close={() => { setChosen(null); setJump(undefined); }} />
         : composition ? <Workspace key={projectId + compositionId} {...workspace} composition={composition} snapshot={snapshot} client={client} openView={openView} presence={presence} presences={presences} arrange={at === null && !byTime} following={following || at !== null} empty={emptied} addView={reopenMenu} />
-          : visibleMessages.length ? <div className="studio-flow" key={String(newest)} role="region" aria-label="Conversation progress">
+          : visibleMessages.length ? <div className="studio-flow" key={String(newest)} role="region" aria-label={uiText("Conversation progress")}>
             {(newest ? [...visibleMessages].reverse() : visibleMessages).map(message => <FlowMessage key={message.key} message={message} working={workingNow && message === messages.at(-1)} />)}
           </div> : <div className="studio-empty"><span className="empty-symbol">{running ? <span className="pulse-dot large" aria-hidden="true" /> : <Icon name="layout" size={26} stroke={1.5} />}</span>
-            <h2>{problem ? 'Work could not be read' : loading ? 'Reading the conversation…' : running ? (summary?.agent ?? 'The Agent') + ' is starting' : 'Nothing to show yet'}</h2>
-            <p>{problem ? 'Earlier records are kept. This page will retry.' : running ? 'The data it reads, the code it writes, the commands it runs and the results they make appear here as it works.' : 'This conversation has not read or made any project files.'}</p></div>}
+            <h2>{problem ? uiText("Rho couldn't load this conversation's work") : loading ? uiText("Reading the conversation…") : running ? (summary?.agent ?? uiText("The Agent")) + (" " + uiText("is starting")) : uiText("Nothing recorded yet")}</h2>
+            <p>{problem ? uiText("Earlier records stay on disk; Rho will retry.") : running ? uiText("Files, commands, and outputs appear here as the Agent works.") : uiText("This conversation has not read or modified any project files.")}</p></div>}
       </div>
       {showTimeline && moments.length > 0 && <SideTimeline steps={events} marks={marks} spans={[...whole.turns, ...marks.map(m => ({ start: m.at, end: m.end }))]} at={at} playing={playing} speed={speed} running={running}
         onAt={next => { onPlaying(false); onAt(next); }} onPlay={() => onPlaying(!playing)} onSpeed={() => onSpeed(speed === 4 ? 1 : speed * 2)} />}
     </div>
-    {outputsTarget && outputSelect && createPortal(outputSelect, outputsTarget)}
-    {outputsTarget && !byTime && windowPicker && createPortal(windowPicker, outputsTarget)}
-    {modesTarget && modeSwitch && createPortal(modeSwitch, modesTarget)}
-    {stepsTarget && createPortal(<StepsChip turns={turns} then={shownTurns} root={snapshot.project.root} at={at} onAt={next => { onPlaying(false); onAt(next); }} />, stepsTarget)}
   </ProcessContext.Provider>;
 }

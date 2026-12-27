@@ -35,6 +35,11 @@
         "pattern": "^[a-f0-9]{64}$",
         "type": "string"
       },
+      "maxBytes": {
+        "maximum": 67108864,
+        "minimum": 1,
+        "type": "integer"
+      },
       "path": {
         "minLength": 1,
         "type": "string"

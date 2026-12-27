@@ -1,3 +1,4 @@
+import { uiText } from './i18n/messages.js';
 import { useCallback } from 'react';
 import { ActivityFeed, type ActivityFeedProps } from '@rho-workspace/plugin-agent/ui';
 import { BrowserApiError, type BrowserClient } from '../src/browser.js';
@@ -18,8 +19,8 @@ export function AgentActivity({ client, projectId, root, onOpened }: { client: B
       const result = await client.call('project.openFile', { projectId, path: file.path, compositionId, expectedVersion: current?.version ?? 0, changeId: 'open-' + crypto.randomUUID() });
       onOpened(compositionId, result.viewId); return;
     }
-    if (!file.sha256) throw new Error('Refresh the output observation before opening.');
-    if (current && !('rootId' in current)) throw new Error('This workspace uses an older layout. Choose a new workspace before opening another output.');
+    if (!file.sha256) throw new Error(uiText("Refresh the output observation before opening."));
+    if (current && !('rootId' in current)) throw new Error(uiText("This workspace uses an older layout. Choose a new workspace before opening another output."));
     const parent = current?.nodes.find(n => n.id === current.rootId && n.kind === 'group');
     const resource = await client.call('agent.activity.capture', { projectId, path: file.path, expectedDigest: file.sha256 });
     const viewId = 'observed-' + resource.id.slice(0, 12) + '-' + resource.version.slice(0, 12);

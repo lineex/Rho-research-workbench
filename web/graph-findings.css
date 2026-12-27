@@ -27,7 +27,7 @@
 .finding-list button:not(.finding-more) { width: 100%; display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 15px 14px 15px 16px; border: 0; border-bottom: 1px solid var(--color-divider); border-radius: 0; background: transparent; text-align: left; font-size: 14px; line-height: 1.6; font-weight: 420; }
 .finding-list button:hover:not(.finding-more) { background: var(--color-hover); text-decoration: none; }
 .finding-list button[aria-pressed=true]:not(.finding-more) { background: var(--color-selected); box-shadow: inset 3px 0 var(--color-accent); color: var(--color-ink); font-weight: 550; border-radius: 2px 6px 6px 2px; border-bottom-color: transparent; }
-.finding-list button small { display: block; margin-top: 6px; font-size: 12px; color: var(--color-amber-text); }
+.finding-list button small { display: block; margin-top: 6px; font-size: 12px; color: var(--color-meta); }
 .finding-list button[aria-pressed=false] svg { color: var(--color-meta); }
 .finding-evidence { min-width: 0; padding-left: clamp(22px, 3cqw, 40px); border-left: 1px solid var(--color-hairline); }
 .findings-heading { justify-content: space-between; flex-wrap: wrap; }
@@ -42,6 +42,7 @@
 .finding-changes table td:last-child { font-weight: 630; color: var(--color-accent-strong); }
 .finding-changes table button { display: inline-grid; justify-items: end; border: 0; background: none; border-radius: 0; color: var(--color-accent-strong); font-size: 12.5px; padding: 0; font-weight: 550; }
 .finding-changes table small { display: block; margin-top: 1px; color: var(--color-muted); font-size: 11px; font-weight: 400; }
+.finding-changes table .finding-delta { color: var(--color-meta); font-variant-numeric: tabular-nums; }
 .finding-changes .finding-more { margin-top: 5px; }
 .finding-image { background: white; display: block; width: 100%; border-radius: 8px; border: 1px solid var(--color-hairline); padding: 4px; color: #223e37; cursor: zoom-in; }
 .finding-image img { width: 100%; max-height: 300px; object-fit: contain; display: block; }

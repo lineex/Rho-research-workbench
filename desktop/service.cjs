@@ -1,18 +1,14 @@
 const { execFile } = require('node:child_process');
-const { join } = require('node:path');
+const { launcher } = require('./platform.cjs');
 const { promisify } = require('node:util');
+const { checkService, projectList } = require('./compatibility.cjs');
 const execute = promisify(execFile);
 
-// LaunchServices does not read the interactive shell profile. Make the bundled
-// commands and common macOS install locations visible to Rho and its children.
 function serviceCommand(resources, home) {
-  const bin = join(resources, 'service/bin');
-  const paths = [bin, join(home, '.local/bin'), join(home, '.npm-global/bin'), '/opt/homebrew/bin',
-    '/usr/local/bin', process.env.PATH, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
-  const env = { ...process.env, PATH: paths.filter(Boolean).join(':') };
+  const { executable, cli, env } = launcher(resources, home);
   return async (...args) => {
-    const { stdout } = await execute(join(bin, 'node'), [join(bin, 'rho'), ...args], {
-      env, cwd: home, timeout: 70000,
+    const { stdout } = await execute(executable, [cli, ...args], {
+      env, cwd: home, timeout: 70000, windowsHide: true,
     });
     // Background startup prints human-readable text after the first JSON line.
     return JSON.parse(stdout.split('\n', 1)[0]);
@@ -30,6 +26,9 @@ function serviceOrigin(status) {
 async function connect(cli, folder, previousState) {
   let status, project;
   if (folder) {
+    // A new registration would write to the default service.
+    const current = (await cli('--status')).status;
+    if (current.running) await checkService(serviceOrigin(current));
     // "open" can select a different running service that already owns the project.
     const { open } = await cli('open', folder, '--no-browser', '--json');
     status = (await cli('--status', '--state-dir', open.state)).status;
@@ -48,15 +47,11 @@ async function connect(cli, folder, previousState) {
     }
   }
   const origin = serviceOrigin(status);
-  const reply = await fetch(origin + '/api/v2/project.list', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
-    redirect: 'error', signal: AbortSignal.timeout(10000),
-  });
-  const { apiVersion, ok, value } = await reply.json();
-  if (!reply.ok || apiVersion !== '2.0' || !ok || !Array.isArray(value)) throw new Error('Unexpected Rho response.');
+  await checkService(origin);
+  const value = await projectList(origin);
   const projects = new Set(value.filter(p => !p.missingRoot).map(p => p.id));
   if (folder && !projects.has(project)) throw new Error('The folder is unavailable.');
-  return { origin, projects, project, state: status.state };
+  return { origin, projects, project, state: status.state, version: status.version };
 }
 
 function localPage(url, origin) {

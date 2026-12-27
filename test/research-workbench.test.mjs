@@ -80,7 +80,7 @@ test('Research notes, task map, partial results, Studio and Review work in a pai
       text: 'Confirm the sensitivity analysis and its declared outputs.',
       anchor: { kind: 'document', documentId: source.id, version: source.version, from: 0, to: 8 },
     });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 1000 } });
     const pageErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.goto(service.url, { waitUntil: 'domcontentloaded' });
@@ -116,15 +116,18 @@ test('Research notes, task map, partial results, Studio and Review work in a pai
     await page.getByRole('tab', { name: 'Results' }).waitFor();
     await page.getByRole('tab', { name: 'Results' }).click();
     await page.getByRole('button', { name: /Open reviews/ }).click();
-    await page.getByRole('heading', { name: 'Review results' }).waitFor();
-    await page.getByText('Confirm the sensitivity analysis and its declared outputs.', { exact: true }).waitFor();
+    const drawer = page.getByRole('complementary', { name: 'Review notes', exact: true });
+    await drawer.waitFor();
+    await drawer.getByText('Confirm the sensitivity analysis and its declared outputs.', { exact: true }).waitFor();
     assert.match(await page.locator('body').innerText(), /Confirm the sensitivity analysis and its declared outputs\./);
-    assert.deepEqual(pageErrors, [], 'the page has no uncaught runtime errors');
+    await drawer.getByRole('button', { name: 'Close review drawer' }).click();
+    await drawer.waitFor({ state: 'hidden' });
 
     await page.getByRole('button', { name: 'Research', exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const mobile = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
     assert.ok(mobile.scrollWidth <= mobile.width, `mobile page has no horizontal overflow: ${JSON.stringify(mobile)}`);
+    assert.deepEqual(pageErrors, [], 'the page has no uncaught runtime errors');
   } finally {
     await browser.close();
     await service.close();

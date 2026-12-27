@@ -1,3 +1,4 @@
+import { uiText } from './i18n/messages.js';
 import { createContext, createElement, lazy, Suspense, useState } from 'react';
 import type { BrowserClient, WorkspaceSnapshot } from '../src/browser.js';
 import type { ShellServices } from '../src/ui-contract.js';
@@ -15,7 +16,11 @@ const LazyStickyNoteComposer = lazy(() => import('./sticky-notes.js').then(m => 
 
 function LinkedFigure(props: FigureProps) {
   const { noteNotice } = useStudioCollab();
-  const key = figureRefKey(props.projectId, props.file ?? { cellId: props.cellId, plot: props.plot });
+  const [resolvedRevision, setResolvedRevision] = useState<string | undefined>(props.revision ?? props.file?.revision);
+  const key = figureRefKey(props.projectId, {
+    ...(props.file ?? { cellId: props.cellId, plot: props.plot }),
+    ...(resolvedRevision ? { revision: resolvedRevision } : {}),
+  });
   const linkedTableOpen = useFigureTableOpen(key);
   const [inlinePin, setInlinePin] = useState<FigurePinNote | null>(null);
   // Only the media host can place page-aware PDF notes. An explicitly
@@ -27,8 +32,12 @@ function LinkedFigure(props: FigureProps) {
     createElement(LazySemanticFigure, {
       ...props,
       linkedTableOpen,
+      onResolved: meta => {
+        if (meta.revision && /^fr-[a-f0-9]{32}$/.test(meta.revision)) setResolvedRevision(meta.revision);
+        props.onResolved?.(meta);
+      },
       onPinNote: handlePin,
-      onPublish: dataset => publishFigure(key, dataset),
+      onPublish: dataset => publishFigure(dataset?.figureKey ?? key, dataset),
     }),
   );
   if (!inlinePin) return fig;
@@ -56,7 +65,7 @@ function LinkedFigure(props: FigureProps) {
           setInlinePin(null);
           // Inline plots don't open a floating card to show the outcome.
           if (handoff?.mode === 'failed') noteNotice(props.projectId, handoff.message);
-          if (handoff?.mode === 'copied') noteNotice(props.projectId, 'Note saved. Paste the copied prompt into your Agent conversation.');
+          if (handoff?.mode === 'copied') noteNotice(props.projectId, uiText("Note saved. Paste the copied prompt into your Agent conversation."));
         },
         onCancel: () => setInlinePin(null),
       }),
@@ -76,6 +85,7 @@ export function shellServices(
   openFigureTable?: (dataset: FigureTableDataset) => void,
   compareStaleClaim?: ShellServices['compareStaleClaim'],
   draftAgent?: ShellServices['draftAgent'],
+  openFileHistory?: ShellServices['openFileHistory'],
 ): ShellServices {
   // Retain only the 64 most recently read locations. Older documents reopen at the top.
   const positions = new Map<string, number>();
@@ -91,11 +101,11 @@ export function shellServices(
     // A page that does not say who kept a selection (the answer board, a file) names them as the
     // Notebook does: you, or the Agent of the conversation whose principal it is.
     figure: slot => createElement(LinkedFigure, { author: by => {
-      if (by === 'browser:local') return { name: 'You', mine: true };
+      if (by === 'browser:local') return { name: uiText("You"), mine: true };
       const c = (current().snapshot?.conversations as Array<{ principal?: string | null; client?: string | null }> | undefined)?.find(x => x.principal === by);
       return { name: c?.client === 'codex' ? 'Codex' : c?.client === 'claude-code' ? 'Claude Code' : 'Agent', mine: false };
     }, ...slot, onAsk: askFigure, onOpenTable: openFigureTable }),
-    openPath, openReview, compareStaleClaim, draftAgent,
+    openPath, openReview, compareStaleClaim, openFileHistory, draftAgent,
     projectFiles: () => current().files,
     projectNotes: () => current().notes ?? '',
     imageUrl(path) {

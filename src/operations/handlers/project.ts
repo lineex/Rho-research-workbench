@@ -51,14 +51,27 @@ export async function chooseFolder(this: ServicePorts, { method, principal, b }:
   try {
     const home = homedir(),
       root = principal.projectRoot ?? this.state.root;
-    // Avoid starting the OS dialog inside a hidden dot-folder such as ~/.rho; prefer ~/Rho/projects when present.
-    let initial = root === home || root.startsWith(home + path.sep) ? root : home;
-    if (path.basename(initial).startsWith('.')) {
-      const visibleDefault = path.join(home, 'Rho', 'projects');
-      initial = await fs.stat(visibleDefault).then(
-        (s) => (s.isDirectory() ? visibleDefault : home),
-        () => home,
-      );
+    // Prefer the last picked folder, a visible projects root (~/Rho/projects or the parent of a
+    // recent non-hidden project), before falling back to home (which may hold hundreds of items
+    // or network mounts like OrbStack NFS that slow down the OS file panel).
+    const recentParent = this.state.projects
+      .filter((p) => this.state.visible(p, principal) && !p.root.split(path.sep).some((part) => part.startsWith('.')))
+      .sort((a, b) => Date.parse(b.openedAt ?? '') - Date.parse(a.openedAt ?? ''))
+      .map((p) => path.dirname(p.root))[0];
+    const candidates = [
+      this.folderPicker.lastFolder ? path.dirname(this.folderPicker.lastFolder) : null,
+      root === home || root.startsWith(home + path.sep) ? (path.basename(root).startsWith('.') ? null : root) : null,
+      path.join(home, 'Rho', 'projects'),
+      recentParent ?? null,
+      path.join(home, 'Projects'),
+      home,
+    ].filter((dir): dir is string => !!dir);
+    let initial = home;
+    for (const candidate of candidates) {
+      if (await fs.stat(candidate).then((s) => s.isDirectory(), () => false)) {
+        initial = candidate;
+        break;
+      }
     }
     const purpose =
       method === 'project.pick' ? 'open' : method === 'project.source.add' ? 'source' : b.purpose === 'project' ? 'project' : 'source';
@@ -226,6 +239,15 @@ export async function projectMembership(this: ServicePorts, { method, principal,
   });
 }
 
+export async function projectReveal(this: ServicePorts, { principal, b }: ServiceCall) {
+  requireThat(principal.id === localBrowserId, 'unauthorized', 'Only the person at this machine may reveal a project folder.');
+  const p = this.state.listed(b.projectId, principal);
+  const exists = await fs.stat(p.root).then((s) => s.isDirectory(), () => false);
+  requireThat(exists, 'not_found', `The project folder ${p.root} was not found on disk.`);
+  await this.folderPicker.reveal(p.root);
+  return { revealed: true, path: p.root };
+}
+
 export async function projectRuns(this: ServicePorts, { b, p, requests }: ProjectCall) {
   const limit = Number(b.limit ?? 20);
   const all = await requests.all();
@@ -276,6 +298,20 @@ export async function projectGraphRead(this: ServicePorts, { principal, b, p }: 
     'Project work graph projection is available to the person at this machine.',
   );
   return this.workGraph.projection(p, this.graphPorts(p), b);
+}
+
+export async function projectGraphSynthesize(this: ServicePorts, { principal, b, p }: ProjectCall) {
+  requireThat(
+    principal.id === localBrowserId || principal.id === 'operator',
+    'scope',
+    'Background graph synthesis is available to the person at this machine.',
+  );
+  if (b.statusOnly) return this.graphSynthesizer.status(p);
+  return this.graphSynthesizer.synthesize(p, {
+    force: Boolean(b.force),
+    language: b.language,
+    wait: Boolean(b.wait),
+  });
 }
 
 export async function projectWorkRead(this: ServicePorts, { principal, b, p, owners }: ProjectCall) {

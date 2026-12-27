@@ -19,7 +19,7 @@ import { readOpenAnnotationSummaries } from '@rho-workspace/plugin-annotations';
 import * as http from 'node:http';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Ajv } from 'ajv';
 import { atomicJson, canonical, digest, Fault, now, readJson, requireThat } from '@rho-workspace/plugin-contracts';
 import { Plugins, selectedPluginVersions, type PluginConfig } from './plugins.js';
@@ -54,10 +54,18 @@ import { Conversations, conversationLimits, type ConversationConfig } from './co
 import { captureUiContext } from './ui-context.js';
 import { fileURLToPath } from 'node:url';
 import { describeLimits } from './file-describer.js';
-import { externalSessionId } from '@rho-workspace/plugin-agent/external-session';
+import { externalSessionId, type ExternalSessionSummary } from '@rho-workspace/plugin-agent/external-session';
+import { listMcpAgentSessions, MCP_SESSION_WHERE, readMcpAgentSession } from './mcp-agent-sessions.js';
+import { readKernelHistory } from '@rho-workspace/plugin-kernel';
+import { peekDocument } from '@rho-workspace/plugin-documents';
+import { ProjectPaths } from '@rho-workspace/plugin-files';
+import { ownerMetadata } from './storage/metadata.js';
+import { projectNotesPath } from './project-notes.js';
 import { sessionProducer } from './session-identity.js';
 import { readColdManagedOperations } from './graph/service.js';
 import { createProjectGraphPorts } from './graph/ports.js';
+import { GraphSynthesizer, type GraphSynthesisConfig } from './graph/synthesizer.js';
+import { mapNotesPath } from './graph/map-notes.js';
 import { RuntimeHosts } from './runtime-hosts.js';
 import { checkServiceBuildFreshness, processBuildStamp } from './build-stamp.js';
 import { foundationPathsForState, type FoundationProcessRecord } from './foundation.js';
@@ -76,7 +84,7 @@ export interface NativeAdapterRegistration {
   externalSessionId: string; transportCapabilities: Record<string, unknown>;
   proof: { kind: 'claude-code-init'; sessionId: string; clientVersion: string };
 }
-export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
+export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { figures?: Partial<import('@rho-workspace/plugin-figures').FigureLimits>; storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; graphSynthesis?: GraphSynthesisConfig; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
 const ajv = new Ajv({ allErrors: true, strict: false, allowUnionTypes: true });
 // The same timestamp check every published contract uses; an unknown format would be skipped silently.
 ajv.addFormat('date-time', { type: 'string', validate: isNativeTime });
@@ -135,6 +143,7 @@ export class RhoService {
   conversations: Conversations;
   private hosts: RuntimeHosts;
   readonly workGraph: ComputeService;
+  readonly graphSynthesizer: GraphSynthesizer;
   private filesChanged(projectId: string) {
     if (this.closing || ![...this.subscribers].some(s => s.projectId === projectId)) return;
     void this.serial(projectId, async () => {
@@ -500,7 +509,10 @@ export class RhoService {
         return (res.hasPriorWork || hasPathContext || res.observationIssues?.length) ? res.digest : '';
       },
       delta: (project, change) => this.sendDelta(project, change),
-      turnSettled: async (project) => { await this.workGraph.syncProject(project, this.graphPorts(project)).catch(() => {}); },
+      turnSettled: async (project) => {
+        await this.workGraph.syncProject(project, this.graphPorts(project)).catch(() => {});
+        this.graphSynthesizer.scheduleAuto(project);
+      },
       nativeSession: async (project, producer, sessionId) => (await import('@rho-workspace/plugin-agent/native-sessions')).nativeSession(project.root, producer, sessionId),
       // The person's own Claude Code when one is named, with no tools and in an empty folder of
       // Rho's state, so it reads only what it is given and loads no project instructions. What
@@ -518,6 +530,62 @@ export class RhoService {
       } : {}
     }, config.claude, config.conversations, { backend: config.agentBackend, claudeAcp: config.claudeAcp, acpCommand: config.acpCommand, codex: config.codex, codexAcp: config.codexAcp, settingsFile: path.join(this.state.directory, 'agent-settings.json') });
     this.conversations.describing = { ...describeLimits, ...config.describe };
+    this.graphSynthesizer = new GraphSynthesizer({
+      stateDir: path.resolve(config.stateDir),
+      settingsFile: path.join(path.resolve(config.stateDir), 'agent-settings.json'),
+      serviceBackend: config.agentBackend,
+      acpCommand: config.acpCommand,
+      claude: config.claude,
+      codex: config.codex,
+      claudeAcp: config.claudeAcp as Record<string, unknown> | undefined,
+      codexAcp: config.codexAcp as Record<string, unknown> | undefined,
+      config: config.graphSynthesis,
+      hasLiveBrowser: projectId => [...this.subscribers].some(s => s.projectId === projectId),
+      readProjection: async proj => {
+        const target = this.state.projects.find(p => p.id === proj.id);
+        if (!target) throw new Error('Project is not open.');
+        const res = await this.workGraph.projection(target, this.graphPorts(target), {}) as Record<string, unknown>;
+        if ('unchanged' in res || 'claimsOnly' in res) throw new Error('Expected full graph projection.');
+        return res as unknown as import('./graph/service.js').ProjectGraphProjection;
+      },
+      readGraphNotesContent: async proj => {
+        return fs.readFile(path.join(proj.root, mapNotesPath), 'utf8').catch(() => null);
+      },
+      saveGraphNotesContent: async (proj, buildNext) => {
+        const target = this.state.projects.find(p => p.id === proj.id);
+        if (!target || this.closing || this.tornRestores.has(proj.id)) return;
+        await this.serial(target.id, () => transactMetadata(target, async () => {
+          this.barrier.assertWritable(target.id);
+          const docs = this.plugins.project(target.root, target.id).documents;
+          if (!docs) throw new Error('Documents capability is unavailable.');
+          const doc = await docs.open(mapNotesPath, 'operator');
+          if (doc.dirty || doc.pendingSave) throw new Error('Finish saving the shared graph-notes.json draft first.');
+          const previous = doc.diskDigest === null ? null : doc.content;
+          const nextContent = buildNext(previous);
+          const changeId = 'graph-synth-' + randomUUID();
+          const edited = await docs.edit(
+            doc.id,
+            doc.version,
+            [{ from: 0, to: doc.content.length, insert: nextContent }],
+            changeId,
+            'operator',
+            { changeId, expectedRevision: doc.revision },
+          );
+          await docs.save(
+            doc.id,
+            edited.version,
+            edited.diskDigest,
+            'operator',
+            { changeId: changeId + '-save', expectedRevision: edited.revision },
+          );
+          await this.emit(target, 'document.changed', doc.id);
+        }));
+      },
+      onFailed: proj => {
+        const target = this.state.projects.find(p => p.id === proj.id);
+        if (target && !this.closing) void this.emit(target, 'document.changed', mapNotesPath).catch(() => {});
+      },
+    });
     this.folderPicker = new NativeFolderPicker({ ...nativeFolderLimits, ...config.nativeFolders });
     this.server = http.createServer((req, res) => void this.handle(req, res));
     this.server.requestTimeout = 15000; this.server.headersTimeout = 10000;
@@ -1045,6 +1113,40 @@ export class RhoService {
   // Every Agent session in the project folder, wherever it was started: Harness conversations Rho
   // observes and the sessions native clients keep in their own files. Each names
   // the Agent Rho continues it with (when supported) and the Rho conversation that already continues it. Reads files only.
+  private async mcpSessionContext(
+    p: Project,
+    existingSessions: readonly Pick<ExternalSessionSummary, 'id' | 'producer' | 'sessionId'>[],
+    conversations: readonly { principal?: string | null }[],
+  ) {
+    const activity = await this.projectActivity(p).catch(() => ({ cursor: 0, retainedFrom: 1, entries: [] }));
+    const existingKernel = this.hosts.existingKernel(p.id);
+    const layout = this.plugins.records.get(p.id);
+    const kernelCells = existingKernel
+      ? (await existingKernel.retainedCells().catch(() => ({ cells: [] }))).cells
+      : (await readKernelHistory(p.root, layout?.notebookRecords).catch(() => ({ cells: [] }))).cells;
+    let notesText: string | null = null;
+    try {
+      const owners = this.plugins.project(p.root, p.id);
+      if (owners.documents) {
+        notesText = (await owners.documents.peek(projectNotesPath))?.text ?? null;
+      } else {
+        const paths = p.sources?.length ? new ProjectPaths(p.root, p.sources.map(s => ({ id: s.id, root: s.root, name: s.id }))) : undefined;
+        notesText = (await peekDocument(p.root, projectNotesPath, { paths, metadata: ownerMetadata(p.root, layout, 'documents') }))?.text ?? null;
+      }
+    } catch { notesText = null; }
+    const ownedConversationPrincipals = new Set<string>(
+      conversations.map(c => c.principal).filter((v): v is string => typeof v === 'string' && v.length > 0),
+    );
+    return {
+      projectId: p.id,
+      principals: this.state.principals,
+      activityEntries: activity.entries,
+      kernelCells,
+      notesText,
+      existingSessions,
+      ownedConversationPrincipals,
+    };
+  }
   private async agentSessions(p: Project, options: { includeSubagents?: boolean } = {}) {
     const agent = this.plugins.optional('agent');
     const external = agent ? agent.listExternalSessions(p.root) : { sessions: [], omitted: 0 };
@@ -1059,11 +1161,14 @@ export class RhoService {
       this.conversations.acpBackendForProducer('opencode'),
       this.conversations.acpBackendForProducer('antigravity'),
     ]);
-    const sessions = [...external.sessions, ...native.sessions].flatMap(s => {
+    const baseSessions = [...external.sessions, ...native.sessions];
+    const mcpSessions = listMcpAgentSessions(await this.mcpSessionContext(p, baseSessions, conversations));
+    const sessions = [...baseSessions, ...mcpSessions].flatMap(s => {
       const conversation = bySource.get(s.id);
       if (conversation?.trashedAt) return [];
       if (s.parentSessionId && bySource.get(externalSessionId(s.producer, s.parentSessionId))?.trashedAt) return [];
-      const continueWith = s.producer === 'claude-code' ? 'claude-acp' as const
+      const continueWith = s.where === MCP_SESSION_WHERE ? null
+        : s.producer === 'claude-code' ? 'claude-acp' as const
         : s.producer === 'codex' ? 'codex-acp' as const
         : s.producer === 'dsh' ? harness
         : s.producer === 'opencode' ? (opencodeTarget?.backend ?? null)
@@ -1071,7 +1176,8 @@ export class RhoService {
         : null;
       // These clients report active runs without per-PID lock files;
       // a turn Rho itself is running is Rho's, otherwise mark as held elsewhere.
-      const activeElsewhere = (s.producer === 'dsh' || s.producer === 'opencode' || s.producer === 'antigravity' || s.producer === 'workbuddy')
+      const activeElsewhere = s.where !== MCP_SESSION_WHERE
+        && (s.producer === 'dsh' || s.producer === 'opencode' || s.producer === 'antigravity' || s.producer === 'workbuddy')
         && s.state === 'running' && conversation?.state !== 'running' && !s.open;
       const open = activeElsewhere
         ? { where: s.where ?? (s.producer === 'dsh' ? 'DeepSeek Harness' : s.producer === 'opencode' ? 'OpenCode' : 'Antigravity') }
@@ -1082,6 +1188,25 @@ export class RhoService {
     for (const s of sessions) if (s.open && s.conversationId && await this.conversations.owns(p, s.conversationId, s.open.pid, s.producer)) s.open = null;
     sessions.sort((a, b) => b.lastAt.localeCompare(a.lastAt));
     return { sessions: sessions.slice(0, 128), omitted: external.omitted + native.omitted + Math.max(0, sessions.length - 128) };
+  }
+  private async readAgentSession(
+    p: Project,
+    listed: ExternalSessionSummary,
+    input: { session: string; before?: number; limit?: number },
+  ) {
+    if (listed.where === MCP_SESSION_WHERE) {
+      const conversations = [...await this.conversations.list(p, {}), ...await this.conversations.list(p, { trashed: true })];
+      const ctx = await this.mcpSessionContext(p, [], conversations);
+      return readMcpAgentSession({ ...ctx, session: listed.id });
+    }
+    const nativeSessions = await import('@rho-workspace/plugin-agent/native-sessions');
+    const read = nativeSessions.isNativeProducer(listed.producer)
+      ? await nativeSessions.readNativeSession(p.root, input)
+      : this.plugins.need('agent').readExternalSession(p.root, input);
+    if (read) return read;
+    const conversations = [...await this.conversations.list(p, {}), ...await this.conversations.list(p, { trashed: true })];
+    const ctx = await this.mcpSessionContext(p, [], conversations);
+    return readMcpAgentSession({ ...ctx, session: listed.id });
   }
   private async projectActivity(p: Project) {
     const agent = this.plugins.project(p.root, p.id).agent;
@@ -1136,6 +1261,7 @@ export class RhoService {
       get runtimes(): ProjectRuntimes { return host.runtimes; },
       agentConnection: this.agentConnection.bind(this),
       agentSessions: this.agentSessions.bind(this),
+      readAgentSession: this.readAgentSession.bind(this),
       agentSummaries: this.agentSummaries.bind(this),
       get barrier() { return host.barrier; },
       get bridge() { return host.bridge; },
@@ -1167,6 +1293,7 @@ export class RhoService {
       get url() { return host.url; },
       get visualLens() { return host.visualLens; },
       get workGraph() { return host.workGraph; },
+      get graphSynthesizer() { return host.graphSynthesizer; },
     };
   }
   async dispatch(request: OperationRequest, principal: Principal, contractRef?: string): Promise<unknown> {
@@ -1185,7 +1312,7 @@ export class RhoService {
   private async openAnnotationHints(
     owners: ReturnType<Plugins['project']>,
     principalId: string,
-    target: { documentId?: string; resource?: { id: string; version: string }; path?: string; figure?: { cellId?: string; plot?: number; path?: string; sha256?: string } },
+    target: { documentId?: string; resource?: { id: string; version: string }; path?: string; figure?: { revision?: string; cellId?: string; plot?: number; path?: string; sha256?: string; page?: number } },
   ) {
     if (!owners.annotations) return [];
     let all: any[];
@@ -1195,11 +1322,16 @@ export class RhoService {
       if (t.status === 'resolved') continue;
       const a = t.anchor ?? {};
       const aPath = a.path ?? t.source?.path ?? t.source?.source?.path ?? t.source?.metadata?.path;
+      const pageMismatch = target.figure && a.kind === 'figure'
+        && (target.figure.page !== undefined || a.figure?.page !== undefined)
+        && (target.figure.page ?? 1) !== (a.figure?.page ?? 1);
       const matches = (target.documentId && a.kind === 'document' && a.documentId === target.documentId)
         || (target.resource && (a.kind === 'table' || a.kind === 'media' || a.kind === 'resource') && a.resource?.id === target.resource.id)
         || (target.path && aPath && aPath === target.path)
-        || (target.figure && a.kind === 'figure' && (
-          (target.figure.sha256 && a.figure?.sha256 === target.figure.sha256)
+        || (target.figure && a.kind === 'figure' && !pageMismatch && (
+          (target.figure.revision && a.figure?.revision === target.figure.revision)
+          || (!target.figure.revision && target.figure.sha256 && a.figure?.sha256 === target.figure.sha256)
+          || (!a.figure?.revision && target.figure.sha256 && a.figure?.sha256 === target.figure.sha256)
           || (target.figure.path && a.figure?.path === target.figure.path)
           || (target.figure.cellId && a.figure?.cellId === target.figure.cellId && a.figure?.plot === target.figure.plot)
         ));
@@ -1336,6 +1468,7 @@ export class RhoService {
     // A message being answered is stopped and recorded as stopped; the conversation continues
     // after the next start, and nothing is sent again on its behalf.
     const cleanup = new Shutdown();
+    await cleanup.attempt(() => this.graphSynthesizer.close());
     await cleanup.attempt(() => this.conversations.close());
     // Commands the person started keep running; the next start records how each is found.
     // With keepSessions, local supervised sessions keep running across a service restart unless

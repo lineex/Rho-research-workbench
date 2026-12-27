@@ -36,7 +36,7 @@ test('static IME guardrails: no wall-clock 50ms heuristic, opt-in terminal Optio
     'web/shell/regions.tsx',
     'web/shell/layer.tsx',
     'web/ui/popover.tsx',
-    'web/studio-process.tsx',
+    'web/studio-toolbar.tsx',
     'web/code-box.ts',
   ];
   for (const rel of guardedRhoFiles) {
@@ -135,7 +135,7 @@ test('real Chrome IME matrix (CommandPalette, AnswerBoard AskBox, StickyNoteComp
     // 1. Command Palette: same-tick compositionend->Enter must NOT execute command, and composing Escape must NOT close dialog.
     await page.goto(`${service.url}/#project=${encodeURIComponent(bike.id)}&page=overview`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.application[data-rho-phase="live"]', { timeout: 15000 });
-    await page.waitForSelector('.board-ask-button, button:has-text("Needs changes")', { timeout: 15000 });
+    await page.waitForSelector('.board-item-actions button[aria-expanded]', { timeout: 15000 });
 
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
     await page.waitForSelector('dialog.commands[open] input[role="combobox"]', { timeout: 5000 });
@@ -174,7 +174,7 @@ test('real Chrome IME matrix (CommandPalette, AnswerBoard AskBox, StickyNoteComp
     await page.waitForSelector('dialog.commands[open]', { state: 'detached', timeout: 5000 }).catch(() => {});
 
     // 2. AnswerBoard AskBox: composing Escape must NOT destroy draft; same-tick compositionend->Enter must NOT submit.
-    const askBtn = page.locator('.board-ask-button, button:has-text("Needs changes")').first();
+    const askBtn = page.getByRole('button', { name: 'Ask', exact: true }).first();
     await askBtn.click();
     await page.waitForSelector('.board-ask-box textarea', { timeout: 5000 });
     await page.fill('.board-ask-box textarea', '中文草稿');
@@ -233,8 +233,7 @@ test('real Chrome IME matrix (CommandPalette, AnswerBoard AskBox, StickyNoteComp
     await page.locator('button.agent-toggle').click();
 
     // 4. StickyNoteComposer on media figure in r-airq Studio: same-tick compositionend->Enter & composing Escape must preserve draft without creating a note.
-    await page.locator('.project-switcher-trigger').click();
-    await page.locator('.project-switcher-item', { hasText: 'r-airq' }).click();
+    await page.locator('.nav-project', { hasText: 'r-airq' }).click();
     await page.waitForSelector('button:has-text("plot.png")', { timeout: 10000 });
     await page.locator('button:has-text("plot.png")').first().click();
     await page.waitForSelector('button:has-text("Stick note")', { timeout: 10000 });
@@ -291,9 +290,8 @@ test('real Chrome IME matrix (CommandPalette, AnswerBoard AskBox, StickyNoteComp
     const rdsNoticeText = await page.locator('.notice-bar').textContent();
     assert.match(rdsNoticeText ?? '', /model\.rds/);
 
-    await page.locator('.project-switcher-trigger').click();
-    await page.locator('.project-switcher-item', { hasText: /bike-share/i }).click();
-    await page.waitForSelector('.board-ask-button, button:has-text("Needs changes")', { timeout: 10000 });
+    await page.locator('.nav-project', { hasText: /bike-share/i }).click();
+    await page.waitForSelector('.board-item-actions button[aria-expanded]', { timeout: 10000 });
     await page.waitForSelector('.notice-bar', { state: 'detached', timeout: 2000 });
     const noticeCountAfterSwitch = await page.locator('.notice-bar').count();
     assert.equal(noticeCountAfterSwitch, 0, 'Switching projects must clear project-scoped notice banner');

@@ -72,6 +72,129 @@ Publishing from 0.1.8 onward). Version **0.1.9** (commit `751277cf`, tag `dsh-rh
 Harness `0.2.2-rc.5` from both the registry (`^0.1.9`) and the regenerated
 `site/market/index.json` Git target.
 
+## Local Rho and desktop releases
+
+A source change alone leaves both installed versions in place. Rho owns the
+CLI, service, WebUI and selected components. Rho Desktop adds the native
+windows, menus, launcher and updater. A desktop release selects one complete
+Rho archive. It never resolves `latest` or replaces the user's CLI.
+
+| Change to deliver | Version to advance | Package to use |
+| --- | --- | --- |
+| CLI, server, WebUI or component selection | Rho | A new application candidate |
+| Native behavior or a different bundled Rho | Desktop | An approved Rho archive |
+| Both in one batch | Both | One new Rho archive shared by both |
+
+### Choose versions
+
+Run `npm run release:version` at the repository root to read both versions.
+Choose one of these examples on a disposable checkout. The numbers here are
+test values. Use a higher stable version for each selected package.
+
+```sh
+npm run release:version -- rho 0.5.40
+npm run release:version -- desktop 0.5.44
+npm run release:version -- both 0.5.41 0.5.45
+```
+
+The [version command](../scripts/release/versions.mjs) checks the selected
+manifests and lockfiles before editing them. For `both`, Rho comes first.
+It leaves the preview dependency in `desktop/package.json` unchanged.
+Review and commit the selected changes locally. The following commands
+use a clean commit and write under the ignored `work/` directory.
+
+### Prepare and check a batch
+
+For Rho or both, run the [four-platform pack command](HEADLESS.md#budgets-verification-and-assembly)
+with `--platform-release --destination work/pack` added. Use a fresh destination
+for each candidate. Keep the selected Core binaries and plugin checkout fixed.
+Install the root test dependencies and run
+`npm ci --prefix desktop --ignore-scripts --include=optional` for desktop builds.
+
+The [target list](../desktop/platform.cjs) defaults to the build host. These
+are the supported selections for a local rehearsal on Apple Silicon.
+
+| Target | Additional inputs | Files per target |
+| --- | --- | --- |
+| `darwin-arm64` | [Mac prerequisites](records/MAC-DESKTOP.md#building-this-preview) and Electron | Ad hoc ZIP and `latest-mac.yml` |
+| `win32-x64` | Both Windows ZIPs below | Per-user NSIS installer, blockmap, ZIP and `latest.yml` |
+
+For Mac run `(cd desktop && node_modules/.bin/install-electron)`.
+For Windows, put `node-v22.22.3-win-x64.zip` and
+`electron-v45.8.2-win32-x64.zip` in `work/windows`. The
+[Windows packager](../desktop/windows.mjs) checks both archives against
+pinned SHA-256 values before extraction. It also checks the Node executable.
+Keep the ZIPs compressed. The runtime directory is separate from the npm
+archives. Use a recent npm with target OS and CPU selection.
+
+To deliver one Rho candidate locally, followed by one desktop version on
+Windows and then Mac, run these from a clean checkout. Use the version of
+the Rho archive selected in the first step.
+
+```sh
+npm run release:local -- rho --pack work/pack
+npm run release:local -- desktop --rho 0.5.39 \
+  --targets win32-x64 --runtime work/windows
+npm run release:local -- desktop --rho 0.5.39 --targets darwin-arm64
+npm run release:local -- verify
+```
+
+To check the same selection as one batch, use a separate store.
+
+```sh
+npm run release:local -- both --pack work/pack --store work/paired \
+  --targets darwin-arm64,win32-x64 --runtime work/windows
+npm run release:local -- verify --store work/paired
+```
+
+A desktop-only batch can also use locked registry inputs. Pass `--rho VERSION`
+and `--archives DIRECTORY` containing `rho-workspace-rho-VERSION.tgz` and
+`rho-workspace-core-TARGET-VERSION.tgz` for each selected target. The archives
+must match the desktop lockfile. To change this selection, update the
+dependency and lockfile together. A paired build can use an unpublished
+candidate.
+
+### What verification covers
+
+The [local command](../scripts/release/local.mjs) checks the frozen sources
+and archives. A new Rho candidate goes through npm resolution on loopback
+for four platforms. Desktop assembly installs the selected Rho and matching
+Core offline. Each `desktop/<target>/` directory includes a
+`desktop-composition.json` recording
+the desktop source, Electron tools, Node, service files, Rho, protocol,
+WebUI, Core and plugins. The builder checks the extracted app against that
+record. For Windows it inspects both the installer payload and the ZIP.
+
+The [store](../scripts/release/store.mjs) keeps one Rho pointer and one
+desktop pointer per target in `work/local-releases/channels.json`. Each
+batch directory is named by the SHA-256 of its `release.json`. Verify
+rechecks the inventory, manifest, payload size and SHA-512, then reconstructs
+the pointers from history. The old single desktop pointer is read as Mac.
+The next successful batch writes the new format.
+
+A target must advance its desktop version and cannot downgrade bundled Rho.
+A second target can receive the same desktop version later from the same
+commit and Rho archive. A version cannot change meaning between batches.
+Only after every selected target passes does a single file rename move
+the local pointers. A failed batch leaves the previous selection intact.
+
+### CI and publication boundaries
+
+The manual [CI workflow](../.github/workflows/ci.yml) accepts `desktop`
+(`off`, `desktop` for locked inputs or `both` for the new Rho candidate)
+and `desktop_targets` (`darwin-arm64`, `win32-x64` or `all`). A desktop-only
+rehearsal selects the Mac build job. A paired rehearsal also builds the
+Rho candidate. Both retain the local store as a workflow artifact.
+A Windows selection adds a Windows runner that verifies
+the store, installs the archived EXE and exercises the app. Check its result
+separately. A cross build records `not-run-cross-build` until native execution
+has its own evidence.
+
+Ordinary pushes and npm tags do not start a desktop rehearsal. The
+[npm workflow](#ci-and-npm-publication) is separate. Local Mac packages
+are ad hoc, Windows packages are unsigned and neither enables a remote
+update feed. See the [platform checks and limits](records/DESKTOP-PLATFORMS.md).
+
 ## Official distribution
 
 This is selected design, not an implemented pipeline. Create Rho-releases only
@@ -164,9 +287,11 @@ the candidates recorded here were `rho-workspace-local-0.5.2.tgz`, and since the
 `@rho-workspace/rho` the packer writes `rho-workspace-rho-VERSION.tgz`, as below.
 
 ```sh
-shasum -a 256 -c SHA256SUMS            # Linux: sha256sum -c SHA256SUMS
-npm install --prefix "$HOME/rho-0.5.2" --omit=dev --ignore-scripts /absolute/rho-workspace-rho-0.5.2.tgz
-"$HOME/rho-0.5.2/node_modules/.bin/rho" --root "$HOME/rho-projects" --state-dir "$HOME/.rho-0.5.2" --open
+shasum -a 256 -c SHA256SUMS    # On Linux use sha256sum -c SHA256SUMS
+npm install --prefix "$HOME/rho-0.5.2" --omit=dev --ignore-scripts \
+  /absolute/rho-workspace-rho-0.5.2.tgz
+"$HOME/rho-0.5.2/node_modules/.bin/rho" \
+  --root "$HOME/rho-projects" --state-dir "$HOME/.rho-0.5.2" --open
 ```
 
 Earlier 0.5.2 packing and platform records (archived in Git history) record leaving out the Agent clients, real
@@ -175,9 +300,12 @@ Rocky 8 x64. Linux Agent conversations and real x86_64 hardware are unverified. 
 candidate from the same Core commit is packed and installed separately. On Windows, in PowerShell:
 
 ```powershell
-Get-FileHash rho-workspace-rho-0.5.2.tgz -Algorithm SHA256   # compare with SHA256SUMS
-npm.cmd install --prefix "$HOME\rho-0.5.2" --omit=dev --ignore-scripts C:\absolute\rho-workspace-rho-0.5.2.tgz
-& "$HOME\rho-0.5.2\node_modules\.bin\rho.cmd" --root "$HOME\rho-projects" --state-dir "$HOME\.rho-0.5.2" --open
+# Compare with SHA256SUMS
+Get-FileHash rho-workspace-rho-0.5.2.tgz -Algorithm SHA256
+npm.cmd install --prefix "$HOME\rho-0.5.2" --omit=dev --ignore-scripts `
+  C:\absolute\rho-workspace-rho-0.5.2.tgz
+& "$HOME\rho-0.5.2\node_modules\.bin\rho.cmd" `
+  --root "$HOME\rho-projects" --state-dir "$HOME\.rho-0.5.2" --open
 ```
 
 These 0.5.2 candidates have not had the full 0.5.1 acceptance. No registry publication, GitHub

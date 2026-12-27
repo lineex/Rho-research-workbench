@@ -1,3 +1,5 @@
+import { getLanguage, useLanguage } from './i18n/index.js';
+import { pluralSuffix, uiText } from './i18n/messages.js';
 import { refreshKey, operationEvents, graphEvents } from '../src/observation.js';
 import { ProjectGuide } from './project-guide.js';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -11,8 +13,10 @@ import { useRuns } from './executions.js';
 import { projectName, place, SourceFolders, when } from './home.js';
 import { notebookNames } from './explore.js';
 import { Icon, type IconName } from './icons.js';
-import { availability, fileIcon, resourceIcon, size, sourceLabels, type Entry, type Section, type SourceRow } from './project.js';
+import { availability, fileIcon, resourceIcon, size, type Entry, type Section, type SourceRow } from './project.js';
 import { compositionName, openReportPair, processConversation } from './canvas.js';
+import { classifyManualWorkspace, sortManualWorkspaces } from '../src/workspace-kinds.js';
+import { agentDisplayName, brandOf, ProviderMark } from './brand-marks.js';
 import { isResult, walkLimits, type ProjectFiles, type SourceItem } from './sources.js';
 import { RunView } from './shell/facts.js';
 import { AgentActivity } from './agent-activity.js';
@@ -20,13 +24,15 @@ import { AgentPage } from './agent-manage.js';
 import type { AgentTab } from './agent-tab.js';
 import { AgentAccess } from './agents.js';
 import { SharedNotes, TouchedFiles, useProjectWork, WorkSessions } from './work-progress.js';
+import { useExternalConversations } from './external-conversations.js';
 import { NotebookWorkSection, useNotebookWork } from '@rho-workspace/plugin-kernel/ui-light';
 import { SkillsWorkSection, useSkillList } from './skills-work.js';
 import { AnswerBoard } from './answer-board.js';
 import { readPreview, type Preview } from './previews.js';
 import { staleTable } from './table-compare-link.js';
 import type { ServerClaimSummary } from './use-graph-projection.js';
-import { ActionButton, easings, RollingNumber, staggerDelay } from './ui/index.js';
+import { ActionButton, AnchoredPopover, easings, RollingNumber, staggerDelay } from './ui/index.js';
+import { ProjectAppearanceEditor } from './project-avatar.js';
 import './overview.css';
 
 // The Graph's record, drawn small on the Overview; loaded with the Graph's own code.
@@ -61,7 +67,7 @@ function Thumb({ client, snapshot, item, modifiedAt }: { client: BrowserClient; 
 // pane naming its first view and how many more it holds.
 function MiniLayout({ composition }: { composition: CompositionSummary }) {
   const root = regions(composition), views = new Map(composition.views.map(v => [v.id, v]));
-  if (!root) return <span className="mini-layout empty">Empty workspace</span>;
+  if (!root) return <span className="mini-layout empty">{uiText("Empty workspace")}</span>;
   const draw = (region: Region): ReactNode => {
     if (region.kind === 'split') return <span className={'mini-split ' + region.axis}>{region.children.map((child, i) => <span key={child.id} style={{ flexGrow: region.weights[i] ?? 1 }}>{draw(child)}</span>)}</span>;
     const shown = region.views.flatMap(id => views.get(id) ?? []), first = shown[0];
@@ -105,27 +111,99 @@ interface Props {
   onOpenNotes?: () => void;
   onReview?: (id: string) => void;
   onCompareStaleClaim?: (claim: ServerClaimSummary) => void;
+  onFileHistory?: (path: string) => void;
   notesTitles?: ReadonlyMap<string, string>;
 }
-function ReviewEntry({ review, onOpen }: { review: RhoOutput<'annotation.read'>; onOpen: () => void }) {
+function OverviewHistoryMenu({ claims, snapshot, onCompare, onFileHistory, onOpenNotes }: {
+  claims: readonly ServerClaimSummary[];
+  snapshot: WorkspaceSnapshot;
+  onCompare?: (claim: ServerClaimSummary) => void;
+  onFileHistory?: (path: string) => void;
+  onOpenNotes?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  if (!claims.length) return null;
+  return (
+    <div className="overview-history-menu">
+      <button
+        ref={triggerRef}
+        type="button"
+        className="overview-history-trigger"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={uiText("File history ({0})", claims.length)}
+        title={uiText("Inspect version history and compare file changes")}
+        onClick={() => setOpen(v => !v)}
+      >
+        <Icon name="restore" size={14} />
+        <span>{uiText("History")}</span>
+        <span className="overview-history-count">{claims.length}</span>
+      </button>
+      <AnchoredPopover
+        open={open}
+        anchor={triggerRef.current}
+        placement="bottom-end"
+        sideOffset={6}
+        onClose={() => setOpen(false)}
+        className="overview-history-pop"
+        role="dialog"
+        label={uiText("File history")}
+      >
+        <div className="overview-history-head">
+          <strong>{uiText("File history")}</strong>
+          <span>{claims.length} {claims.length === 1 ? uiText("entry") : uiText("entries")}</span>
+        </div>
+        <ul className="overview-history-list">
+          {claims.slice(0, 5).map(claim => {
+            const changedNames = [...new Set(claim.staleFiles.map(f => f.path.split('/').at(-1) || f.path))];
+            const firstPath = claim.staleFiles[0]?.path;
+            const table = staleTable(claim, snapshot);
+            return (
+              <li key={claim.id} className="overview-history-item">
+                <div className="overview-history-copy">
+                  <small className="overview-history-files">{changedNames.join(', ')}</small>
+                  <p>{claim.text}</p>
+                  {table?.problem && <small className="overview-history-note">{table.problem}</small>}
+                </div>
+                <div className="overview-history-actions">
+                  {table && !table.problem && onCompare ? (
+                    <button type="button" className="text-button" onClick={() => { setOpen(false); onCompare(claim); }}>{uiText("Compare changes")}</button>
+                  ) : !table?.problem && onCompare && !firstPath ? (
+                    <button type="button" className="text-button" onClick={() => { setOpen(false); onCompare(claim); }}>{uiText("Open file")}</button>
+                  ) : null}
+                  {firstPath && onFileHistory && (
+                    <button type="button" className="text-button" onClick={() => { setOpen(false); onFileHistory(firstPath); }}>{uiText("View history")}</button>
+                  )}
+                  {onOpenNotes && (
+                    <button type="button" className="text-button" onClick={() => { setOpen(false); onOpenNotes(); }}>{getLanguage().t.openNotes}</button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </AnchoredPopover>
+    </div>
+  );
+}
+function ReviewEntry({ review, openCount, onOpen }: { review: RhoOutput<'annotation.read'>; openCount: number; onOpen: () => void }) {
   const { anchor, messages } = review;
   const subject = anchor.kind === 'table' && anchor.entities?.slice(0, 3).join(', ');
   const path = 'path' in anchor && anchor.path && !anchor.path.startsWith('.rho/') && anchor.path;
-  const reply = messages.filter(m => m.replyTo && m.author.startsWith('agent:')).at(-1);
-  const status = !reply ? 'No Agent reply yet' : reply.resources?.length
-    ? 'Reply with linked files' : 'Reply without linked files';
+  const title = subject || (path ? path.split('/').at(-1) : null) || messages[0]?.draft.text || uiText("Open review note");
   return <button className="resume-review" onClick={onOpen}>
-    <span className="resume-symbol"><Icon name="question" size={22} /></span>
+    <span className="resume-symbol"><Icon name="sticky" size={14} /></span>
     <span className="resume-topic">
-      <span>Project question <span>·</span> {status}</span>
-      <strong>{subject || path || messages[0]?.draft.text || 'Open question'}</strong>
-      {subject && path && <small>{path}</small>}
+      <strong>{openCount} {getLanguage().t.openKey} {openCount === 1 ? 'review note' : 'review notes'}</strong>
+      <small>{title}</small>
     </span>
-    <span className="resume-link">Open review <Icon name="chevron" size={14} /></span>
+    <span className="resume-link">{getLanguage().t.openNotes} <Icon name="chevron" size={12} /></span>
   </button>;
 }
 
-export function ProjectOverview({ project, snapshot, client, section, notesText = '', notesTitles, workspace, onOpenWorkspace, onExplore, onSection, onSources, onAgent, onLayout, onProjectChanged, onOpened, category, files, sources, onFile, linked = false, onPath, onNewConversation, agentTab, onAgentTab, onConsole, onNotebook, onOpenNotes, onReview, onCompareStaleClaim }: Props) {
+export function ProjectOverview({ project, snapshot, client, section, notesText = '', notesTitles, workspace, onOpenWorkspace, onExplore, onSection, onSources, onAgent, onLayout, onProjectChanged, onOpened, category, files, sources, onFile, linked = false, onPath, onNewConversation, agentTab, onAgentTab, onConsole, onNotebook, onOpenNotes, onReview, onCompareStaleClaim, onFileHistory }: Props) {
+  const { t } = useLanguage();
   const [inspection, setInspection] = useState<{ conversationId: string; path?: string }>();
   // A linked tab's Agent sessions with access are read only while their section is open.
   const [outsideOpen, setOutsideOpen] = useState(false);
@@ -141,6 +219,8 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
   const [hasWork, setHasWork] = useState(false);
   const workAllowed = snapshot.catalog.operations.some(o => o.method === 'project.work.read' && o.authorized);
   const work = useProjectWork(client, snapshot, section === 'overview' && workAllowed, setHasWork);
+  const externalAllowed = !linked && snapshot.catalog.operations.some(o => o.method === 'agent.sessions.list' && o.authorized);
+  const externalConversations = useExternalConversations(client, section === 'overview' && externalAllowed ? project.id : null);
   const readsKernel = snapshot.catalog.operations.some(o => o.method === 'kernel.read' && o.state === 'available' && o.authorized);
   const notebook = useNotebookWork(client, project.id, refreshKey(snapshot, 'kernel.changed'), section === 'overview' && readsKernel);
   const graphRevision = useRef<{ id: string; revision: string } | null>(null);
@@ -163,7 +243,7 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
         setStaleClaims(list);
         setGraphTruncatedDirs(proj?.filesTruncated ? (Array.isArray(proj.truncatedDirs) ? proj.truncatedDirs : []) : null);
       },
-      () => { if (live) { graphRevision.current = null; setGraphIssues(['Work graph unavailable.']); setStaleClaims([]); setGraphTruncatedDirs(null); } },
+      () => { if (live) { graphRevision.current = null; setGraphIssues([uiText("Work graph unavailable.")]); setStaleClaims([]); setGraphTruncatedDirs(null); } },
     );
     return () => { live = false; };
   }, [client, project.id, refreshKey(snapshot, ...graphEvents), notesText, section, graphSupported]);
@@ -190,10 +270,11 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
   // Nothing recorded yet: no workspaces, results, question, Agent notes or Notebook cells. Runs
   // and cells are read separately, so an unread list is not reported as an empty one, and
   // nothing is painted over an otherwise empty project until those reads settle.
-  const review = onReview && snapshot.catalog.operations.some(op =>
+  const openReviews = onReview && snapshot.catalog.operations.some(op =>
     op.method === 'annotation.read' && op.authorized && op.state === 'available')
-    ? (snapshot.annotations as unknown as RhoOutput<'annotation.list'>).at(-1) : undefined;
-  const clean = !review && !snapshot.compositions.length && !artifacts.length && !snapshot.taskMap?.question && !snapshot.taskMap?.items.length && !snapshot.conversations?.length && !hasWork && !notebook.cells && !notebook.problem;
+    ? (snapshot.annotations as unknown as RhoOutput<'annotation.list'>).filter(a => a.status !== 'resolved') : [];
+  const review = openReviews.at(-1);
+  const clean = !review && !snapshot.compositions.length && !artifacts.length && !snapshot.taskMap?.question && !snapshot.taskMap?.items.length && !snapshot.conversations?.length && !externalConversations.sessions.length && !hasWork && !notebook.cells && !notebook.problem;
   const settled = !clean || ((runs !== null || !!runsProblem) && rootEntries !== null && notebookRead);
   const emptyProject = section === 'overview' && clean && runs !== null && runs.length === 0 && rootEntries !== null && notebookRead;
   // The side column earns its place only when it has something to report.
@@ -201,14 +282,14 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
   const touched = !!work.work && (work.work.files.length > 0 || work.work.omitted.fileReferences > 0);
   const side = recent || touched || workAllowed || snapshot.compositions.length > 0 || skillsChanged;
   const shownFigures = figureCount(figures.length);
-  const boarded = !!files && (!!snapshot.conversations?.length || !!work.work?.sessions.some(s => s.source === 'external-session'));
+  const boarded = !!files && (!!snapshot.conversations?.length || externalConversations.sessions.length > 0 || !!work.work?.sessions.some(s => s.source === 'external-session'));
   // An empty project leads with the step that has something behind it, and never with a claim
   // that could not be read: a failed listing keeps the Agent first.
   const guideFirst = !boarded && !review && !snapshot.compositions.length;
   const browseLeads = (rootEntries ?? 0) > 0;
   const nextSteps = ([
-    { key: 'files', label: 'Browse files', icon: 'folder', run: () => onSection('files'), primary: browseLeads },
-    { key: 'agent', label: 'Work with Agent', icon: 'prompt', run: () => onAgent(), primary: !browseLeads },
+    { key: 'files', label: t.browseFiles, icon: 'folder', run: () => onSection('files'), primary: browseLeads },
+    { key: 'agent', label: t.workAgent, icon: 'prompt', run: () => onAgent(), primary: !browseLeads },
   ] satisfies Array<{ key: string; label: string; icon: IconName; run: () => void; primary: boolean }>)
     .sort((left, right) => Number(right.primary) - Number(left.primary));
   async function listFolder(at = '') {
@@ -217,7 +298,7 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
     try {
       const result = await client.call('project.entries', { projectId: project.id, ...(at ? { path: at } : {}) });
       if (sequence === readSequence.current) { setFolder(result); setQuery(''); }
-    } catch (e) { if (sequence === readSequence.current) setFileError(e instanceof Error ? e.message : 'Could not read this folder. Try again.'); }
+    } catch (e) { if (sequence === readSequence.current) setFileError(e instanceof Error ? e.message : uiText("Could not read this folder. Try again.")); }
     finally { if (sequence === readSequence.current) setReading(false); }
   }
   useEffect(() => { if (isFiles && !folder && !reading) void listFolder(); }, [isFiles]);
@@ -238,7 +319,7 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
       const target = workspace(), current = snapshot.compositions.find(c => c.compositionId === target);
       const result = await client.call('project.openFile', { projectId: project.id, path: entry.path, compositionId: target, expectedVersion: current?.version ?? 0, changeId: 'open-' + crypto.randomUUID() });
       onOpened(result.composition.compositionId, result.viewId);
-    } catch (e) { setFileError(e instanceof Error ? e.message : 'Could not open this file. Try again.'); }
+    } catch (e) { setFileError(e instanceof Error ? e.message : uiText("Could not open this file. Try again.")); }
     finally { setOpening(''); }
   }
   // Leaving the Overview while the two buffers open must not pull the person back.
@@ -253,19 +334,19 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
           const first = await openReportPair(client, snapshot, id, report, source);
           if (comparing.current === request) onLayout(id, first);
         }
-        catch (error) { setFileError(error instanceof Error ? error.message : 'Could not open both files. Try each file separately.'); }
+        catch (error) { setFileError(error instanceof Error ? error.message : uiText("Could not open both files. Try each file separately.")); }
         finally { setOpening(''); }
       } : undefined;
   async function add() {
     setAdding(true); setSourceError('');
     try { const result = await client.call('project.source.add', { projectId: project.id }, new AbortController().signal); if (result.project) onProjectChanged(result.project); }
-    catch (e) { setSourceError(e instanceof Error ? e.message : 'Could not add the folder. Try again.'); }
+    catch (e) { setSourceError(e instanceof Error ? e.message : uiText("Could not add the folder. Try again.")); }
     finally { setAdding(false); }
   }
   async function diagnose() {
     setDiagnosing(true); setDoctorError('');
     try { setDoctor((await client.call('project.doctor', { projectId: project.id }, new AbortController().signal)).checks); }
-    catch (e) { setDoctorError(e instanceof Error ? e.message : 'Could not check this project. Try again.'); }
+    catch (e) { setDoctorError(e instanceof Error ? e.message : uiText("Could not check this project. Try again.")); }
     finally { setDiagnosing(false); }
   }
   const runRow = (run: RunFacts) => <button className="activity-row" key={run.operationId} onClick={() => setInspecting(run.operationId)}>
@@ -273,108 +354,76 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
     <span className="activity-name"><strong>{run.operationId}</strong><small>{run.author} · {when(run.acceptedAt).text}</small></span>
     <span className={'state ' + run.execution}>{executionWord(run.execution)}</span><Icon name="chevron" size={13} />
   </button>;
-  const error = (text: string, retry: () => void) => text && <div className="inline-error" role="alert"><p>{text}</p><button onClick={retry}>Try again</button></div>;
+  const error = (text: string, retry: () => void) => text && <div className="inline-error" role="alert"><p>{text}</p><button onClick={retry}>{uiText("Try again")}</button></div>;
   const resultList = <ul className="result-list">{artifacts.map(({ resource, run, earlier }) => {
     const spot = places.get(resource.id + '@' + resource.version);
-    const content = <><span className="file-symbol"><Icon name={resourceIcon(resource.kind)} size={19} stroke={1.6} /></span><span className="result-name"><strong title={shownPathOf(resource)}>{shortPath(shownPathOf(resource))}</strong><small>{resource.kind}{earlier ? ` · ${earlier} earlier version${earlier === 1 ? '' : 's'}` : ''}{run ? ' · ' + run.operationId : ''}</small></span><span className="result-state">{run ? integrityWord(run.integrity) : availability(resource)}</span>{spot && <Icon name="chevron" size={14} />}</>;
-    return <li key={resource.id + resource.version}>{spot ? <button className="result-row" onClick={() => onLayout(spot.compositionId, spot.viewId)}>{content}</button> : <div className="result-row">{content}<small>No open view</small></div>}</li>;
+    const content = <><span className="file-symbol"><Icon name={resourceIcon(resource.kind)} size={19} stroke={1.6} /></span><span className="result-name"><strong title={shownPathOf(resource)}>{shortPath(shownPathOf(resource))}</strong><small>{resource.kind}{earlier ? (" " + uiText("· {0} earlier version{1}", earlier, pluralSuffix(earlier))) : ''}{run ? ' · ' + run.operationId : ''}</small></span><span className="result-state">{run ? integrityWord(run.integrity) : availability(resource)}</span>{spot && <Icon name="chevron" size={14} />}</>;
+    return <li key={resource.id + resource.version}>{spot ? <button className="result-row" onClick={() => onLayout(spot.compositionId, spot.viewId)}>{content}</button> : <div className="result-row">{content}<small>{uiText("No open view")}</small></div>}</li>;
   })}</ul>;
   const visible = folder?.entries.filter(e => !query || e.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())) ?? [];
-  const sourceTitle = sourceLabels[category ?? 'data'];
-  const title = isFiles ? 'Files' : section === 'agent' ? (linked || agentTab === 'agents' ? 'Agents' : 'Conversations') : section === 'settings' ? 'Project settings' : section === 'sources' ? sourceTitle : projectName(project);
+  const sourceTitle = t[category ?? 'data'];
+  const title = isFiles ? t.files : section === 'agent' ? (linked || agentTab === 'agents' ? t.agents : t.conversations) : section === 'settings' ? t.projectSettings : section === 'sources' ? sourceTitle : projectName(project);
   return <section className={'project-page overview' + (isFiles ? ' files-page' : '')} aria-labelledby="overview-title">
     <header className={'page-heading' + (section === 'agent' && !linked ? ' visually-hidden' : '')}>
       <div className={section === 'overview' ? 'overview-identity' : undefined}>
         <h1 id="overview-title" title={section === 'overview' ? where.full : undefined}>{title}</h1>
         {section === 'overview' && <p title={where.full}>{where.text}</p>}
       </div>
-      {section === 'overview' && !emptyProject && settled && <div className="overview-head-actions">
-        <button className="primary" onClick={() => onOpenWorkspace(inspection)}><Icon name="layout" size={15} /><span>Open Workspace</span></button>
-        <button onClick={() => onNewConversation ? onNewConversation() : onAgent()}><Icon name="chat" size={15} /><span>Ask Agent</span></button>
+      {section === 'overview' && (staleClaims.length > 0 || (!emptyProject && settled)) && <div className="overview-head-actions">
+        <OverviewHistoryMenu claims={staleClaims} snapshot={snapshot} onCompare={onCompareStaleClaim} onFileHistory={onFileHistory} onOpenNotes={onOpenNotes} />
+        {!emptyProject && settled && <>
+          <button className="primary" onClick={() => onOpenWorkspace(inspection)}><Icon name="layout" size={15} /><span>{uiText("Open Workspace")}</span></button>
+          <button onClick={() => onNewConversation ? onNewConversation() : onAgent()}><Icon name="chat" size={15} /><span>{uiText("Ask Agent")}</span></button>
+        </>}
       </div>}
-      {isFiles && <ActionButton loading={reading} loadingLabel="Refreshing files…" onClick={() => void listFolder(folder?.path)}><Icon name="refresh" size={15} />Refresh</ActionButton>}
-      {section === 'sources' && files && <ActionButton loading={files.reading} loadingLabel="Refreshing sources…" onClick={files.refresh}><Icon name="refresh" size={15} />Refresh</ActionButton>}
+      {isFiles && <ActionButton loading={reading} loadingLabel={uiText("Refreshing files…")} onClick={() => void listFolder(folder?.path)}><Icon name="refresh" size={15} />{uiText("Refresh")}</ActionButton>}
+      {section === 'sources' && files && <ActionButton loading={files.reading} loadingLabel={uiText("Refreshing sources…")} onClick={files.refresh}><Icon name="refresh" size={15} />{uiText("Refresh")}</ActionButton>}
     </header>
     {section === 'sources' && files && onFile && <SourceList category={category ?? 'data'} files={files} items={sources?.[category ?? 'data'] ?? null} artifacts={artifacts} onFile={onFile} />}
     {section === 'overview' && issues.length > 0 && <div className="overview-truncated-note" role="status">
-      <span><strong>Partial work history. </strong>{issues[0]}</span>
-      {issues.length > 1 && <details><summary>Other observation limits</summary>
+      <span><strong>{uiText("Partial work history.")} </strong>{issues[0]}</span>
+      {issues.length > 1 && <details><summary>{uiText("Other observation limits")}</summary>
         {issues.slice(1).map(issue => <p key={issue}>{issue}</p>)}</details>}
     </div>}
     {section === 'overview' && workAllowed && <WorkSessions state={work} boarded={boarded} openConversation={onAgent} openActivity={() => onSection('agent')} />}
     {section === 'overview' && (files?.truncated || graphTruncatedDirs !== null) && (
       <div className="overview-truncated-note" role="status">
         <span>
-          <strong>Large project index capped</strong>
+          <strong>{uiText("Large project index capped")}</strong>
           {graphTruncatedDirs && graphTruncatedDirs.length > 0 ? ` (${graphTruncatedDirs.slice(0, 4).join(', ')})` : ''}
-          {' — bulk folders are only partially listed. Add raw data folders to '}
+          {(" " + uiText("— bulk folders are only partially listed. Add raw data folders to") + " ")}
           <code>.rhoignore</code>
-          {' or '}
+          {(" " + uiText("or") + " ")}
           <code>.gitignore</code>
-          {' to keep indexing fast.'}
+          {(" " + uiText("to keep indexing fast."))}
         </span>
-        {files && <button type="button" onClick={files.refresh}>Refresh</button>}
+        {files && <button type="button" onClick={files.refresh}>{uiText("Refresh")}</button>}
       </div>
     )}
-    {section === 'overview' && opening && <p role="status">Opening {opening}…</p>}
+    {section === 'overview' && opening && <p role="status">{uiText("Opening")} {opening}…</p>}
     {section === 'overview' && fileError && <p role="alert">{fileError}</p>}
-    {section === 'overview' && staleClaims.length > 0 && (
-      <section className="overview-stale-card" aria-label="Outdated notes">
-        <div className="overview-stale-head">
-          <strong>Notes out of sync with updated results</strong>
-          <span className="overview-stale-count">{staleClaims.length} outdated {staleClaims.length === 1 ? 'finding' : 'findings'}</span>
-        </div>
-        <ul className="overview-stale-list">
-          {staleClaims.slice(0, 3).map(claim => {
-            const changedNames = [...new Set(claim.staleFiles.map(f => f.path.split('/').at(-1) || f.path))];
-            const table = staleTable(claim, snapshot);
-            return (
-              <li key={claim.id} className="overview-stale-item">
-                <div className="overview-stale-copy">
-                  <p>{claim.text}</p>
-                  <small>Changed since written: {changedNames.join(', ')}</small>
-                  {table?.problem && <small>{table.problem}</small>}
-                </div>
-                <div className="overview-stale-actions">
-                  {onCompareStaleClaim && !table?.problem && (
-                    <button type="button" className="primary" onClick={() => onCompareStaleClaim(claim)}>
-                      {table ? 'Compare changes' : 'Open changed file'}
-                    </button>
-                  )}
-                  {onOpenNotes && (
-                    <button type="button" onClick={onOpenNotes}>
-                      Open notes
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-    )}
     {emptyProject && browseLeads && files && files.files.length > 0 && sources ? <ProjectGuide files={files} sources={sources} text={notesText}
       onPair={openPair} onOpen={path => onPath ? onPath(path) : void open({ path })}
       preview={item => <Thumb client={client} snapshot={snapshot} item={item} modifiedAt={modified.get(item.path)} />}
       actions={<div className="empty-actions">{nextSteps.map(step => <button key={step.key} onClick={step.run}>
         <Icon name={step.icon} size={16} />{step.label}</button>)}</div>} /> : emptyProject && <div className="empty-project rho-grid-crosshair">
       <span className="empty-symbol"><Icon name="grid" size={26} stroke={1.5} /></span>
-      <h2>{browseLeads ? 'Explore project files' : rootEntries === -1 ? 'Open project' : 'No work yet'}</h2>
+      <h2>{browseLeads ? t.exploreFiles : rootEntries === -1 ? t.openProjectTitle : t.noWork}</h2>
       <div className="empty-actions">{nextSteps.map(step => <button key={step.key} className={step.primary ? 'primary' : undefined} onClick={step.run}><Icon name={step.icon} size={17} stroke={1.6} /><span>{step.label}</span></button>)}</div>
     </div>}
     {section === 'overview' && !emptyProject && settled && <>
-      {review && onReview && <ReviewEntry review={review} onOpen={() => onReview(review.annotationId)} />}
+      {review && onReview && <ReviewEntry review={review} openCount={openReviews.length} onOpen={() => onReview(review.annotationId)} />}
       {snapshot.taskMap?.question && <div className="project-question"><Icon name="prompt" size={18} /><h2>{snapshot.taskMap.question}</h2></div>}
       {files && sources && (notesText || (!boarded && !figures.length)) && <ProjectGuide compact={boarded || !!figures.length} expanded={guideFirst} files={files} sources={sources} text={notesText}
         onPair={openPair} onOpen={path => onPath ? onPath(path) : void open({ path })}
         preview={item => <Thumb client={client} snapshot={snapshot} item={item} modifiedAt={modified.get(item.path)} />} />}
-      {files && boarded && <AnswerBoard onInspect={(conversationId, path) => setInspection({ conversationId, path })} client={client} snapshot={snapshot} files={files} notesText={notesText} onConversation={id => onAgent(id)} onPath={path => onPath?.(path)} onExplore={onExplore} onConsole={turn => onConsole ? onConsole(turn) : onSection('console')} onGraph={() => onSection('graph')} />}
+      {files && boarded && <AnswerBoard onInspect={(conversationId, path) => setInspection({ conversationId, path })} client={client} snapshot={snapshot} files={files} notesText={notesText} onConversation={id => onAgent(id)} onPath={path => onPath?.(path)} onHistory={onFileHistory} onExplore={onExplore} onConsole={turn => onConsole ? onConsole(turn) : onSection('console')} onGraph={() => onSection('graph')} />}
       <div className={'project-columns' + (side ? '' : ' single')}>
         <div className="project-primary">
           {/* What was done over time: the Agents' conversations and the person's cells and commands. */}
           {files && <Suspense fallback={null}><WorkStrip client={client} snapshot={snapshot} files={files} onOpen={() => onSection('graph')} onConversations={() => onSection('agent')} /></Suspense>}
           {/* With conversations, the board above shows each answer's results; Files keeps them all. */}
-          {(!boarded ? !!figures.length || !!artifacts.length || !files?.files.length : !figures.length && artifacts.length > 0) && <section className="project-section figures-section"><div className="section-heading"><h2>Results &amp; figures{figures.length > 0 && <span className="section-count"><RollingNumber value={figures.length} /></span>}</h2><button className="text-button" onClick={() => onSection('files')}>All files <Icon name="chevron" size={12} /></button></div>
+          {(!boarded ? !!figures.length || !!artifacts.length || !files?.files.length : !figures.length && artifacts.length > 0) && <section className="project-section figures-section"><div className="section-heading"><h2>{uiText("Results & figures")}{figures.length > 0 && <span className="section-count"><RollingNumber value={figures.length} /></span>}</h2><button className="text-button" onClick={() => onSection('files')}>{uiText("All files")} <Icon name="chevron" size={12} /></button></div>
             {figures.length ? <ul className={'figure-grid count-' + shownFigures + (shownFigures >= 3 ? ' featured' : '')}>{figures.slice(0, shownFigures).map((item, idx) => <motion.li
               key={item.key}
               initial={{ opacity: 0, y: 10 }}
@@ -383,48 +432,59 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
             >
               <button className="figure-card" onClick={() => onFile?.('results', item)} title={item.path}>
                 <Thumb client={client} snapshot={snapshot} item={item} modifiedAt={modified.get(item.path)} />
-                <span className="figure-name"><strong>{item.name}</strong><small>{item.resource && item.path.startsWith('.rho/') ? 'Run output' : item.folder}{modified.get(item.path) ? ' · ' + when(modified.get(item.path)!).text : ''}</small></span>
+                <span className="figure-name"><strong>{item.name}</strong><small>{item.resource && item.path.startsWith('.rho/') ? uiText("Run output") : item.folder}{modified.get(item.path) ? ' · ' + when(modified.get(item.path)!).text : ''}</small></span>
               </button></motion.li>)}</ul>
-              : artifacts.length ? resultList : <p className="quiet-empty">No results or figures yet.</p>}
-            {figures.length > shownFigures && <button className="text-button figures-more" onClick={() => onSources ? onSources('results') : onSection('files')}>{figures.length - shownFigures} more in Files <Icon name="chevron" size={12} /></button>}
+              : artifacts.length ? resultList : <p className="quiet-empty">{uiText("No results or figures yet.")}</p>}
+            {figures.length > shownFigures && <button className="text-button figures-more" onClick={() => onSources ? onSources('results') : onSection('files')}>{figures.length - shownFigures} {uiText("more in Files")} <Icon name="chevron" size={12} /></button>}
           </section>}
           <NotebookWorkSection work={notebook} snapshot={snapshot} names={names} onOpen={onNotebook ?? (() => onSection('notebook'))} />
-          {snapshot.taskMap?.items.length ? <section className="project-section"><div className="section-heading"><h2>From your Agent</h2></div><ul className="agent-notes">{snapshot.taskMap.items.map(item => <li key={item.id} data-fact="agent"><strong>{item.title}</strong>{item.summary && <p>{item.summary}</p>}<small>{snapshot.taskMap!.vocabulary.states[item.state]?.label ?? item.state}</small></li>)}</ul></section> : null}
+          {snapshot.taskMap?.items.length ? <section className="project-section"><div className="section-heading"><h2>{uiText("From your Agent")}</h2></div><ul className="agent-notes">{snapshot.taskMap.items.map(item => <li key={item.id} data-fact="agent"><strong>{item.title}</strong>{item.summary && <p>{item.summary}</p>}<small>{snapshot.taskMap!.vocabulary.states[item.state]?.label ?? item.state}</small></li>)}</ul></section> : null}
         </div>
         {side && <aside className="project-side">
-          {(snapshot.compositions.length > 0 || workAllowed) && <section className="project-section"><div className="section-heading"><h2>Continue working</h2></div>
-            <div className="workspace-grid">{snapshot.compositions.filter(c => !processConversation(c.compositionId)).map(c => <button key={c.compositionId} className="workspace-card" onClick={() => onLayout(c.compositionId)}>
-              <span className="workspace-card-head"><strong>{compositionName(c.compositionId, project.id)}</strong><small>{c.views.length} {c.views.length === 1 ? 'view' : 'views'}</small><Icon name="chevron" size={14} /></span>
-              <MiniLayout composition={c} />
-            </button>)}
+          {(snapshot.compositions.length > 0 || workAllowed) && <section className="project-section"><div className="section-heading"><h2>{uiText("Continue working")}</h2></div>
+            <div className="workspace-grid">{sortManualWorkspaces(snapshot.compositions.filter(c => !processConversation(c.compositionId)).map(c => classifyManualWorkspace(c, snapshot, [], { name: agentDisplayName, key: brandOf }))).map(item => {
+              const c = item.composition, lead = item.collaborators[0];
+              return <button key={c.compositionId} className="workspace-card" onClick={() => onLayout(c.compositionId)}>
+                <span className="workspace-card-head">
+                  <strong>{compositionName(c.compositionId, project.id)}</strong>
+                  <span className={'workspace-card-kind ' + item.ownership} title={item.ownership === 'agent' ? uiText("Agent workspace · {0}", item.collaborators.map(x => x.name).join(', ')) : uiText("Personal workspace")}>
+                    {lead && <ProviderMark name={lead.markName} size={11} />}
+                    <span>{item.ownership === 'agent' ? 'Agent' : uiText("Personal")}</span>
+                  </span>
+                  <small>{c.views.length} {c.views.length === 1 ? uiText("view") : uiText("views")}</small>
+                  <Icon name="chevron" size={14} />
+                </span>
+                <MiniLayout composition={c} />
+              </button>;
+            })}
             {workAllowed && <SharedNotes work={work.work} openFile={p => void open({ path: p })} />}</div>
           </section>}
           <SkillsWorkSection list={skills.list} problem={skills.problem} snapshot={snapshot} onOpen={() => onSection('skills')} />
           <TouchedFiles work={work.work} openFile={p => void open({ path: p })} openActivity={() => onSection('agent')} />
-          {recent && <section className="project-section project-recent"><div className="section-heading"><h2>Recent activity</h2><button className="text-button" onClick={() => onSection('agent')}>View all</button></div>
-            {error(runsProblem, readAgain)}{orderedRuns.length ? <div className="activity-list">{orderedRuns.slice(0, 5).map(runRow)}</div> : <p className="quiet-empty">No runs yet.</p>}
+          {recent && <section className="project-section project-recent"><div className="section-heading"><h2>{uiText("Recent activity")}</h2><button className="text-button" onClick={() => onSection('agent')}>{uiText("View all")}</button></div>
+            {error(runsProblem, readAgain)}{orderedRuns.length ? <div className="activity-list">{orderedRuns.slice(0, 5).map(runRow)}</div> : <p className="quiet-empty">{uiText("No runs yet.")}</p>}
           </section>}
         </aside>}
       </div>
     </>}
     {isFiles && <>
-      {snapshot.documents.length > 0 && <section className="project-section"><div className="section-heading"><h2>Open documents</h2></div><div className="document-list">{snapshot.documents.map(d => { const spot = documents.get(d.id); return <button key={d.id} className="document-link" disabled={!!opening} onClick={() => spot ? onLayout(spot.compositionId, spot.viewId) : void open(d)}><Icon name="document" size={18} /><span>{shortPath(d.path)}</span>{d.dirty && <span className="unsaved-dot" title="Unsaved changes" aria-label="Unsaved changes" />}</button>; })}</div></section>}
-      <section className="project-section" aria-label="Project files">
-        <div className="file-toolbar"><div className="folder-location">{folder?.path && <button className="icon-button" aria-label="Up one folder" onClick={() => void listFolder(folder.path.split('/').slice(0, -1).join('/'))}><Icon name="chevron" size={16} /></button>}<strong>{shownPath(folder?.path ?? '', project)}</strong></div><div className="search-field"><Icon name="search" size={17} stroke={1.7} /><input aria-label="Filter files" placeholder="Filter files…" value={query} onChange={e => setQuery(e.target.value)} /></div></div>
+      {snapshot.documents.length > 0 && <section className="project-section"><div className="section-heading"><h2>{uiText("Open documents")}</h2></div><div className="document-list">{snapshot.documents.map(d => { const spot = documents.get(d.id); return <button key={d.id} className="document-link" disabled={!!opening} onClick={() => spot ? onLayout(spot.compositionId, spot.viewId) : void open(d)}><Icon name="document" size={18} /><span>{shortPath(d.path)}</span>{d.dirty && <span className="unsaved-dot" title={uiText("Unsaved changes")} aria-label={uiText("Unsaved changes")} />}</button>; })}</div></section>}
+      <section className="project-section" aria-label={uiText("Project files")}>
+        <div className="file-toolbar"><div className="folder-location">{folder?.path && <button className="icon-button" aria-label={uiText("Up one folder")} onClick={() => void listFolder(folder.path.split('/').slice(0, -1).join('/'))}><Icon name="chevron" size={16} /></button>}<strong>{shownPath(folder?.path ?? '', project)}</strong></div><div className="search-field"><Icon name="search" size={17} stroke={1.7} /><input aria-label={uiText("Filter files")} placeholder={uiText("Filter files…")} value={query} onChange={e => setQuery(e.target.value)} /></div></div>
         {error(fileError, () => void listFolder(folder?.path))}
-        {reading && <p className="loading-inline" role="status">Reading folder…</p>}
-        {folder && (visible.length ? <div className="file-table-wrap" aria-busy={reading}><table className="file-table"><thead><tr><th>Name</th><th>Type</th><th>Size</th></tr></thead><tbody>{visible.map(entry => <tr key={entry.path}><td><button className="file-open" disabled={!!opening || reading} onClick={() => void (entry.kind === 'folder' ? listFolder(entry.path) : open(entry))}><Icon name={entry.kind === 'folder' ? 'folder' : 'file'} size={19} stroke={1.6} />{entry.name}{opening === entry.path && <span role="status">Opening…</span>}</button></td><td>{entry.kind === 'folder' ? 'Folder' : entry.name.split('.').at(-1)?.toUpperCase() || 'File'}</td><td>{entry.kind === 'folder' ? '—' : size(entry.bytes)}</td></tr>)}</tbody></table>
-          {folder.truncated && <p className="muted">Showing {folder.entries.length} of {folder.total} entries.</p>}
-        </div> : <div className="empty-state compact"><p>{query ? 'No files match your search.' : 'This folder is empty.'}</p>{query && <button onClick={() => setQuery('')}>Clear search</button>}</div>)}
+        {reading && <p className="loading-inline" role="status">{uiText("Reading folder…")}</p>}
+        {folder && (visible.length ? <div className="file-table-wrap" aria-busy={reading}><table className="file-table"><thead><tr><th>{uiText("Name")}</th><th>{uiText("Type")}</th><th>{uiText("Size")}</th></tr></thead><tbody>{visible.map(entry => <tr key={entry.path}><td><button className="file-open" disabled={!!opening || reading} onClick={() => void (entry.kind === 'folder' ? listFolder(entry.path) : open(entry))}><Icon name={entry.kind === 'folder' ? 'folder' : 'file'} size={19} stroke={1.6} />{entry.name}{opening === entry.path && <span role="status">{uiText("Opening…")}</span>}</button></td><td>{entry.kind === 'folder' ? uiText("Folder") : entry.name.split('.').at(-1)?.toUpperCase() || uiText("File")}</td><td>{entry.kind === 'folder' ? '—' : size(entry.bytes)}</td></tr>)}</tbody></table>
+          {folder.truncated && <p className="muted">{uiText("Showing")} {folder.entries.length} {uiText("of")} {folder.total} {uiText("entries.")}</p>}
+        </div> : <div className="empty-state compact"><p>{query ? uiText("No files match your search.") : uiText("This folder is empty.")}</p>{query && <button onClick={() => setQuery('')}>{uiText("Clear search")}</button>}</div>)}
       </section>
-      {snapshot.resources.length > 0 && <section className="project-section"><div className="section-heading"><h2>Registered results</h2></div>{resultList}</section>}
+      {snapshot.resources.length > 0 && <section className="project-section"><div className="section-heading"><h2>{uiText("Registered results")}</h2></div>{resultList}</section>}
     </>}
     {section === 'agent' && (() => {
       const extra = <>
-      {(orderedRuns.length > 0 || runsProblem) && <section className="project-section agent-runs"><div className="section-heading"><h2>Runs</h2></div>{error(runsProblem, readAgain)}<div className="activity-list">{orderedRuns.map(runRow)}</div></section>}
+      {(orderedRuns.length > 0 || runsProblem) && <section className="project-section agent-runs"><div className="section-heading"><h2>{uiText("Runs")}</h2></div>{error(runsProblem, readAgain)}<div className="activity-list">{orderedRuns.map(runRow)}</div></section>}
       {/* A tab from a narrower link sees the sessions with access; this machine's tab has them on the Agent page. */}
       {linked && <details className="agent-outside" open={outsideOpen} onToggle={event => setOutsideOpen(event.currentTarget.open)}>
-        <summary>Agent sessions with access</summary>
+        <summary>{uiText("Agent sessions with access")}</summary>
         {outsideOpen && <><AgentAccess snapshot={snapshot} /><AgentActivity client={client} projectId={project.id} root={project.root} onOpened={onOpened} /></>}
       </details>}
       </>;
@@ -434,30 +494,35 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
       const externalSources = (project.sources ?? []).filter(s => s.root !== project.root);
       return <div className="settings-sections">
         <section className="project-section">
-          <h2>{project.workspace ? 'Working folder (managed workspace)' : 'Project folder'}</h2>
+          <h2>{uiText("Project icon &amp; color")}</h2>
+          <p className="muted">{uiText("Choose an icon, color, initials, emoji or uploaded image to tell this project apart in the rail and switcher.")}</p>
+          <ProjectAppearanceEditor project={project} />
+        </section>
+        <section className="project-section">
+          <h2>{project.workspace ? uiText("Working folder (managed workspace)") : uiText("Project folder")}</h2>
           <p className="muted">{project.workspace
-            ? 'This workspace stores generated scripts, results, Notebook sessions and project-notes.md in a Rho-managed folder separate from the attached source folders below.'
-            : 'Scripts, generated results, Notebook sessions and project-notes.md are saved in this folder.'}</p>
+            ? uiText("This workspace stores generated scripts, results, Notebook sessions and project-notes.md in a Rho-managed folder separate from the attached source folders below.")
+            : uiText("Scripts, generated results, Notebook sessions and project-notes.md are saved in this folder.")}</p>
           <div className="project-working-folder">
             <Icon name="folder" size={18} />
             <span className="source-folder-name"><strong>{projectName(project)}</strong><small title={project.root}>{project.root}</small></span>
           </div>
         </section>
         <section className="project-section">
-          <h2>Additional source folders</h2>
-          <p className="muted">External folders attached for browsing alongside this project without copying files.</p>
+          <h2>{uiText("Additional source folders")}</h2>
+          <p className="muted">{uiText("External folders attached for browsing alongside this project without copying files.")}</p>
           <SourceFolders folders={externalSources} busy={adding} onAdd={() => void add()} />
           {error(sourceError, () => void add())}
         </section>
-        <section className="project-section"><div className="section-heading"><h2>Project health</h2><ActionButton loading={diagnosing} loadingLabel="Checking project…" onClick={() => void diagnose()}>Check project</ActionButton></div>{doctor ? <ul className="health-list">{doctor.map(c => { const optional = c.state === 'ok' && /\bnot selected\b/i.test(c.detail); return <li key={c.id}><span className={'state ' + (optional ? 'optional' : c.state)}>{optional ? 'Optional' : c.state === 'ok' ? 'Ready' : c.state === 'fail' ? 'Blocked' : 'Check'}</span><div><p>{c.detail}</p>{c.remedy && <small>{c.remedy}</small>}</div></li>; })}</ul> : <p className="muted">Check the tools and capabilities available to this project.</p>}{error(doctorError, () => void diagnose())}</section>
+        <section className="project-section"><div className="section-heading"><h2>{uiText("Project health")}</h2><ActionButton loading={diagnosing} loadingLabel={uiText("Checking project…")} onClick={() => void diagnose()}>{uiText("Check project")}</ActionButton></div>{doctor ? <ul className="health-list">{doctor.map(c => { const optional = c.state === 'ok' && /\bnot selected\b/i.test(c.detail); return <li key={c.id}><span className={'state ' + (optional ? 'optional' : c.state)}>{optional ? uiText("Optional") : c.state === 'ok' ? uiText("Ready") : c.state === 'fail' ? uiText("Blocked") : uiText("Check")}</span><div><p>{c.detail}</p>{c.remedy && <small>{c.remedy}</small>}</div></li>; })}</ul> : <p className="muted">{uiText("Check the tools and capabilities available to this project.")}</p>}{error(doctorError, () => void diagnose())}</section>
       </div>;
     })()}
-    {inspecting && <dialog ref={runDialog} className="run-dialog" aria-label={inspecting} onClose={() => setInspecting(null)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}><button className="icon-button run-dialog-close" aria-label="Close" onClick={() => runDialog.current?.close()}><Icon name="close" size={18} /></button><RunView key={inspecting} snapshot={snapshot} client={client} operationId={inspecting} runs={runs} readRuns={readAgain} onOpenRun={setInspecting} opener={ref => { const spot = places.get(ref.id + '@' + ref.version); return spot ? () => onLayout(spot.compositionId, spot.viewId) : null; }} /></dialog>}
+    {inspecting && <dialog ref={runDialog} className="run-dialog" aria-label={inspecting} onClose={() => setInspecting(null)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}><button className="icon-button run-dialog-close" aria-label={uiText("Close")} onClick={() => runDialog.current?.close()}><Icon name="close" size={18} /></button><RunView key={inspecting} snapshot={snapshot} client={client} operationId={inspecting} runs={runs} readRuns={readAgain} onOpenRun={setInspecting} opener={ref => { const spot = places.get(ref.id + '@' + ref.version); return spot ? () => onLayout(spot.compositionId, spot.viewId) : null; }} /></dialog>}
   </section>;
 }
 
-const sourceEmpty: Record<SourceRow, string> = { data: 'No data files in this project yet.', code: 'No scripts in this project yet.', results: 'No results or figures yet.', notes: 'No notes in this project yet.',
-  workflows: 'No workflow files in this project now.', reports: 'No reports in this project now.', references: 'No references in this project now.', environment: 'No environment files in this project now.', manuscript: 'Choose a final manuscript in the Manuscript category.' };
+const sourceEmpty: Record<SourceRow, string> = { get data() { return uiText("No data files in this project yet."); }, get code() { return uiText("No scripts in this project yet."); }, get results() { return uiText("No results or figures yet."); }, get notes() { return uiText("No notes in this project yet."); },
+  get workflows() { return uiText("No workflow files in this project now."); }, get reports() { return uiText("No reports in this project now."); }, get references() { return uiText("No references in this project now."); }, get environment() { return uiText("No environment files in this project now."); }, get manuscript() { return uiText("Choose a final manuscript in the Manuscript category."); } };
 // One kind of project file, wherever it sits, in the order the sidebar lists them. Choosing
 // one shows it in place; a registered result is shown as its exact version.
 function SourceList({ category, files, items, artifacts, onFile }: {
@@ -468,19 +533,19 @@ function SourceList({ category, files, items, artifacts, onFile }: {
   const all = items ?? [], total = all.length;
   const shown = all.filter(item => !query || item.path.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <section className="project-section source-list" aria-label={category}>
-    <div className="file-toolbar"><p className="source-summary">{files.readAt === 0 && files.reading ? 'Reading the project folders…' : `${total}${files.truncated ? '+' : ''} ${total === 1 ? 'file' : 'files'}`}{files.truncated && <span title={`Rho reads at most ${walkLimits.maxFolders} folders, ${walkLimits.maxDepth} levels deep.`}> · deeper folders were not read</span>}</p>
-      <div className="search-field"><Icon name="search" size={17} stroke={1.7} /><input aria-label="Filter these files" placeholder="Filter…" value={query} onChange={e => setQuery(e.target.value)} /></div></div>
-    {files.problem && <div className="inline-error" role="alert"><p>{files.problem}</p><button onClick={files.refresh}>Try again</button></div>}
+    <div className="file-toolbar"><p className="source-summary">{files.readAt === 0 && files.reading ? uiText("Reading the project folders…") : `${total}${files.truncated ? '+' : ''} ${total === 1 ? uiText("file") : uiText("files")}`}{files.truncated && <span title={uiText("Rho reads at most {0} folders, {1} levels deep.", walkLimits.maxFolders, walkLimits.maxDepth)}> {uiText("· deeper folders were not read")}</span>}</p>
+      <div className="search-field"><Icon name="search" size={17} stroke={1.7} /><input aria-label={uiText("Filter these files")} placeholder={uiText("Filter…")} value={query} onChange={e => setQuery(e.target.value)} /></div></div>
+    {files.problem && <div className="inline-error" role="alert"><p>{files.problem}</p><button onClick={files.refresh}>{uiText("Try again")}</button></div>}
     {total === 0 && files.readAt > 0 ? <div className="empty-state compact"><p>{sourceEmpty[category]}</p></div>
       : shown.length > 0 ? <ul className="source-rows">
         {shown.map(item => {
           const result = item.resource ? made.get(item.resource.id + '@' + item.resource.version) : undefined;
           return <li key={item.key}><button className="source-row" onClick={() => onFile(category, item)}>
             <span className="file-symbol"><Icon name={fileIcon(item)} size={18} stroke={1.6} /></span>
-            <span className="source-name"><strong>{item.name}</strong><small>{item.folder}{result?.run ? ' · from ' + result.run.operationId : ''}</small></span>
-            <span className="source-meta">{item.resource ? (result?.run ? integrityWord(result.run.integrity) : 'Result') : item.bytes !== null ? size(item.bytes) : ''}</span>
+            <span className="source-name"><strong>{item.name}</strong><small>{item.folder}{result?.run ? (" " + uiText("· from") + " ") + result.run.operationId : ''}</small></span>
+            <span className="source-meta">{item.resource ? (result?.run ? integrityWord(result.run.integrity) : uiText("Result")) : item.bytes !== null ? size(item.bytes) : ''}</span>
           </button></li>;
         })}
-      </ul> : total > 0 ? <div className="empty-state compact"><p>No files match your filter.</p><button onClick={() => setQuery('')}>Clear filter</button></div> : null}
+      </ul> : total > 0 ? <div className="empty-state compact"><p>{uiText("No files match your filter.")}</p><button onClick={() => setQuery('')}>{uiText("Clear filter")}</button></div> : null}
   </section>;
 }
