@@ -7,6 +7,7 @@ import type { DescribePolicy } from './agent-preferences.js';
 import type { Project } from './state.js';
 import type { ConversationDelta } from './observation.js';
 import { ProjectWriteBarrier } from './project-write-barrier.js';
+import type { ConversationBranch, ConversationHandoff } from './conversation-branches.js';
 
 export const conversationLimits = {
   // Per-message interface observations: omit and count extra views; refuse an
@@ -89,6 +90,7 @@ export interface Turn {
   // Optional bounded prior-context prompt prepended once on Turn 1 when continuing an external
   // session via cross-runtime `context-fork` (never re-sent as a new turn identity).
   contextSeed?: string;
+  branchContext?: { snapshotHash: string | null; acceptedHandoffs: string[]; excludedHandoffs: string[] };
   // An Agent session that has gone leaves the messages Rho kept. The next message then runs in a
   // new session told what was said before, and the turn says which session it replaced.
   continued?: { at: string; earlier: string };
@@ -124,6 +126,8 @@ export interface Conversation {
   // Replaces the 5s wall-clock heuristic so concurrent/rapid edits in another window are detected
   // immediately while mtime-only touches without byte/turn growth do not falsely tear down drivers.
   nativeWatermark?: { bytes: number; turns?: number; lastAt: string };
+  branch?: ConversationBranch;
+  handoffs?: ConversationHandoff[];
 }
 // An Agent Rho starts: Claude Code or Codex through their adapters, the ACP command named when
 // this service started ('acp'), or an ACP Agent the person added in Rho ('acp:' and a name).
@@ -148,6 +152,7 @@ export interface Summary {
   listed?: 1 | 2; turnLimit?: boolean; waitingPermission?: boolean; backend?: string; agentTitle?: string | null; adapter?: { name: string; version?: string } | null; model?: string | null; config?: Choices;
   usage?: { used: number; size: number; cost: { amount: number; currency: string } | null } | null; costUsd?: number | null; sessionId?: string | null; trashedAt?: string | null;
   origin?: { producer: string; where: string; copyOf?: string; mode?: 'native' | 'context-fork' } | null;
+  branch?: { parentId: string; rootId: string; depth: number; parentTurnId?: string; goal: string; outputDirectory: string } | null;
 }
 export interface Index { format: 1; conversations: Summary[]; deleted?: Array<{ conversationId: string; changeId: string; requestDigest: string; deletedAt: string; deletedBy: string }> }
 export interface Live { project: Project; conversation: Conversation; turn: Turn; controller: AbortController; stop(reason: StopReason, by: string): void; done: Promise<void>; before?: Disk | null; captures?: Promise<void>[]; attempts?: number; seen?: Map<string, string>; tried?: Set<string>;

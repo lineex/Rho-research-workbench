@@ -23,7 +23,7 @@ import { projectName as name, Home } from './home.js';
 import { isDocumentImeCancelBlocked } from './platform.js';
 import { studioViewId } from './process-context.js';
 import { type Language, addProjectNotebook, addNewNotebook, notebookNames, toolOn, canExplore, notebookOn, sessionViewOn } from './explore.js';
-import { type SourceItem, useProjectFiles, sourceRowOrder, sourceItems } from './sources.js';
+import { type SourceItem, useProjectFiles, useProjectManuscript, sourceRowOrder, sourceItems } from './sources.js';
 import { workSessions, workAgent } from '../src/external-work.js';
 import { useExternalConversations, ExternalConversationsContext } from './external-conversations.js';
 import { useServerSources, type StudioTools, StudioToolsContext } from './studio-tools-context.js';
@@ -53,6 +53,7 @@ import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { createRoot } from 'react-dom/client';
 
 const Reviews = lazy(() => import('./review.js'));
+const ResearchWorkbench = lazy(() => import('./research-workbench.js').then(module => ({ default: module.ResearchWorkbench })));
 
 initTheme();
 
@@ -419,7 +420,10 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
   }
   // The conversations shown as Studios, newest first; those moved to the trash are left out.
   function shownConversations() {
-    return workSessions(snapshot?.conversations ?? [], externalConversations.sessions).map(s => ({ conversationId: s.id, title: s.title, agent: s.agent, originAgent: s.origin?.producer ? workAgent(s.origin.producer) : null, lastAt: s.lastAt, state: s.state }));
+    return workSessions(snapshot?.conversations ?? [], externalConversations.sessions).map(s => ({
+      conversationId: s.id, title: s.title, agent: s.agent, originAgent: s.origin?.producer ? workAgent(s.origin.producer) : null,
+      lastAt: s.lastAt, state: s.state, parentId: s.owned?.branch?.parentId ?? null, depth: s.owned?.branch?.depth ?? 0,
+    }));
   }
   function plugins() { setFollowing(false); setPluginId(''); setPluginReturn(false); setScreen('plugins'); }
   function openProcesses() { remember(); setFollowing(false); setScreen('processes'); setMainFocus(true); }
@@ -468,6 +472,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
   }, [shownProcess]);
   const files = useProjectFiles(client, project && screen !== 'home' ? project.id : undefined, refreshKey(snapshot, 'project.files.changed', 'project.sources.changed', 'external'),
     !!shownProcess && !!snapshot?.conversations?.some(c => c.conversationId === shownProcess && c.state === 'running'), snapshot?.activity.cursor);
+  const manuscript = useProjectManuscript(client, project && !link && screen !== 'home' ? project.id : undefined, !!project && !link && screen === 'project');
   useProjectObservation({
     client, link, project, projectsRef, snapshot, screen, reconnect, filesReadAt: files.readAt, files: files.files,
     applyAddress, setProjects, setProject, setSnapshot, setPhase, setProjectLoadError, setInstalledExtensions,
@@ -598,8 +603,8 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     />
   );
   // Each kind's files, from the last walk; results also list registered results.
-  const sources = useMemo(() => project && files.readAt ? Object.fromEntries(sourceRowOrder.map(row => [row, sourceItems(row, files.files, snapshot?.resources ?? [], project, snapshot?.operations)])) as Record<SourceRow, SourceItem[]> : null,
-    [files.files, files.readAt, snapshot?.resources, snapshot?.operations, project?.id, project?.root, project?.sources]);
+  const sources = useMemo(() => project && files.readAt ? Object.fromEntries(sourceRowOrder.map(row => [row, sourceItems(row, files.files, snapshot?.resources ?? [], project, snapshot?.operations, manuscript.path)])) as Record<SourceRow, SourceItem[]> : null,
+    [files.files, files.readAt, snapshot?.resources, snapshot?.operations, project?.id, project?.root, project?.sources, manuscript.path]);
   const linked = useRef(openLinked); linked.current = openLinked;
   const reviewNavigation=useRef<(id?:string,anchor?:any)=>void>(()=>{});
   reviewNavigation.current=(id,anchor)=>{showSection('review');setReviewId(id??'');setReviewAnchor(anchor??null);};
@@ -646,6 +651,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     { key: 'overview', label: 'Overview', icon: 'overview', current: here === 'overview', run: showOverview },
     { key: 'studio', label: 'Studio', icon: 'layout', current: here.startsWith('studio:'), run: studio },
     { key: 'graph', label: 'Graph', icon: 'graph', current: here === 'graph', run: showGraph },
+    { key: 'research', label: 'Research', icon: 'graph', current: here === 'research', run: () => showSection('research') },
     // The Console and the Notebook are views of a workspace in Studio; a tab that may not arrange one keeps their pages.
     ...(!arrangeable ? [{ key: 'console', label: 'Console', icon: 'prompt', current: here === 'console', run: () => showSection('console') }] satisfies PlaceRow[] : []),
     ...(!arrangeable && hasPlugin('kernel') ? [{ key: 'notebook', label: 'Notebook', icon: 'code', current: here === 'notebook', run: () => showSection('notebook') }] satisfies PlaceRow[] : []),
@@ -711,7 +717,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     return (res?.provenance as { originalPath?: string } | undefined)?.originalPath ?? res?.path ?? null;
   }, [studioOpen, composition, snapshot, openView]);
   const studioTools: StudioTools = {
-    files, remote, openRemote: remote.enabled ? showRemoteFiles : undefined,
+    files, manuscript, setManuscript: manuscript.setPath, refreshManuscript: manuscript.refresh, remote, openRemote: remote.enabled ? showRemoteFiles : undefined,
     openServerFile: remote.enabled && connection.principalId === 'browser:local' ? async target => { await openIn(sharedWorkspace(), target); } : undefined,
     manageServers: arrangeable && sessions ? () => sessionViewOnPage(sharedWorkspace(), 'servers') : undefined,
     sources, filesFilter, setFilesFilter, openText: request => project && setTableText({ ...request, projectId: project.id }), open: target => openIn(sharedWorkspace(), target), conversation: openConversation, consoleTurn, activePath: activeStudioPath };
@@ -917,6 +923,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
                   onMove={item => showFile(shownFile.row, item)} onStudio={layout} onList={() => showSources(shownFile.row)} onAbout={about} /></Suspense>
                 : !sources ? <Loading text="Reading the project folders…" />
                 : <div className="studio-empty"><span className="empty-symbol"><Icon name="file" size={26} stroke={1.5} /></span><h2>This file is no longer in the project</h2><p>{shownFile.key.replace(/^\w+:/, '')} was not found when the folders were last read. It may have been moved or removed.</p><div className="empty-actions"><button onClick={() => showSources(shownFile.row)}>All {sourceLabels[shownFile.row].toLowerCase()}</button></div></div>)
+              : section === 'research' ? <Suspense fallback={<Loading text="Opening Research…" />}><ResearchWorkbench key={snapshot.project.id} client={client!} snapshot={snapshot} notesText={notes.text} onGraph={showGraph} onReview={() => showSection('review')} onOpenFile={showPath} onOpenNotes={!link ? () => showNotes(true) : undefined} onNewConversation={() => talk()} /></Suspense>
               : section === 'review' ? <Suspense fallback={<Loading text="Opening review…" />}><Reviews key={snapshot.project.id+':'+connection.principalId} client={client!} snapshot={snapshot} principalId={connection.principalId} annotationId={reviewId} initialAnchor={reviewAnchor} notesTitles={notes.titles} canAsk={canReview} onBrowseFiles={arrangeable && canReview ? showFiles : undefined} onGraph={ref=>{showSection('graph');setGraphResource(ref);}} onSent={id => { setSelectedConversation(id); setAgentOpen(true); }} /></Suspense>
               : section === 'console' ? <section className="project-page console-section" aria-labelledby="console-title"><header className="page-heading"><div><h1 id="console-title">Console</h1></div></header>
                   <Suspense fallback={<Loading text="Opening the Console…" />}><ConsolePage client={client!} snapshot={snapshot} files={files} focusTurn={consoleTurn} onPath={showPath} onConversation={id => { setSelectedConversation(id); setAgentOpen(true); setContext(false); }} /></Suspense></section>

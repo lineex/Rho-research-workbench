@@ -32,7 +32,8 @@ export function summary(this: ConversationsPorts, c: Conversation): Summary {
     listed: 2, turnLimit: !!last && agentTurnLimit(last), waitingPermission: last?.state === 'running' && !!last.permissions?.some(p => p.state === 'pending'), backend: c.backend ?? 'claude-cli', agentTitle: agentTitleOf(c.observation?.info?.title), adapter: c.adapter ?? null, model: [...c.turns].reverse().find(t => t.model)?.model ?? null, config: c.config ?? {},
     usage: usage ? { used: usage.used, size: usage.size, cost: usage.cost ?? null } : null, costUsd: costs.length ? costs.reduce((a, b) => a + b, 0) : null,
     sessionId: c.acpSessionId ?? c.nativeSessionId ?? null, trashedAt: c.trashedAt ?? null,
-    origin: c.origin ? { producer: c.origin.producer, where: c.origin.where, ...(c.origin.copy ? { copyOf: c.origin.sessionId } : {}), ...(c.origin.mode === 'context-fork' ? { mode: 'context-fork' as const } : {}) } : null };
+    origin: c.origin ? { producer: c.origin.producer, where: c.origin.where, ...(c.origin.copy ? { copyOf: c.origin.sessionId } : {}), ...(c.origin.mode === 'context-fork' ? { mode: 'context-fork' as const } : {}) } : null,
+    branch: c.branch ? { parentId: c.branch.parentId, rootId: c.branch.rootId, depth: c.branch.depth, parentTurnId: c.branch.snapshots.at(-1)?.parentTurnId, goal: c.branch.goal, outputDirectory: c.branch.outputDirectory } : null };
 }
 export async function write(this: ConversationsPorts, project: Project, c: Conversation, indexChanged = c.turns.length - 1, textOnly = false) {
   this.barrier.assertWritable(project.id);

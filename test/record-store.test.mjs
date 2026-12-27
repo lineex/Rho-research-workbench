@@ -21,7 +21,7 @@ async function fixture(t, limits) {
     return store;
   };
   t.after(async () => { for (const store of stores) await store.close(); await release(); await fs.rm(root, { recursive: true, force: true }); });
-  return { open, root, file, dir };
+  return { open, root, file, dir, release };
 }
 const row = (id, body, expected = null) => ({ kind: 'note', id, body, expected });
 const batch = {
@@ -74,6 +74,21 @@ test('one receipt, transaction, event and version, with owner isolation and boun
   await store.close();
   const reopened = await open();
   assert.equal(reopened.owner('rho').read('note', 'a').body.text, 'new');
+});
+
+test('closing after a lease disappears releases an open SQLite handle without checkpointing into a removed project', async t => {
+  const { open, file, release } = await fixture(t);
+  const store = await open({ create: true });
+  await store.owner('rho').commit(batch);
+  await release();
+  await store.close();
+
+  const view = reader(file, 4);
+  try {
+    assert.equal(view.prepare("SELECT COUNT(*) AS count FROM record WHERE owner='rho' AND kind='note'").get().count, 2);
+  } finally {
+    view.close();
+  }
 });
 
 test('a full database and oversized record roll back the complete transaction', async t => {

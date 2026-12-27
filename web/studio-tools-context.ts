@@ -2,12 +2,15 @@ import { refreshKey } from '../src/observation.js';
 import { createContext, useEffect, useReducer, useState } from 'react';
 import type { BrowserClient, WorkspaceSnapshot } from '../src/browser.js';
 import type { KernelPlacesOutput } from '../src/contracts/contract.generated.js';
-import type { ProjectFiles, ResourceRef, SourceItem, SourceRow } from './sources.js';
+import type { ProjectFiles, ProjectManuscript, ResourceRef, SourceItem, SourceRow } from './sources.js';
 
 // Pure context & types for Studio project tools, separated from `studio-tools.tsx` so `main.tsx`
 // never pulls ConsolePage or TerminalPane (`@xterm/xterm`) into the initial entry bundle.
 export interface StudioTools {
   files: ProjectFiles;
+  manuscript: ProjectManuscript;
+  setManuscript(path: string | null): Promise<void>;
+  refreshManuscript(): Promise<void>;
   remote: ReturnType<typeof useServerSources>;
   openRemote?(placeId: string, file?: string): void;
   manageServers?(): void;

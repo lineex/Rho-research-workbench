@@ -9,18 +9,21 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { titleOf } from './conversation-context.js';
 import { windowsAncestors, isSameProcessAlive } from './conversation-files.js';
 import { agentTurnLimit } from './conversation-presentation.js';
+import { branchLimits } from './conversation-branches.js';
 
 // The caller holds the request identity: a repeat with the same words returns the original
 // conversation or message and starts nothing; changed words under that identity are refused.
 // Without an Agent or settings named in the request, the person's saved ones are used and
 // recorded with the conversation.
-export async function start(this: ConversationsPorts, project: Project, by: string, input: { changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; backend?: Backend; config?: Choices; continue?: ContinueSession }) {
+export async function start(this: ConversationsPorts, project: Project, by: string, input: { changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; backend?: Backend; config?: Choices; continue?: ContinueSession; branch?: { conversationId: string; turnId: string; expectedVersion: number } }) {
   requireThat(!input.backend || backendName(input.backend), 'invalid', 'Choose an Agent Rho starts.');
   if (input.config) this.choices(input.config);
+  requireThat(!input.branch || !input.continue, 'invalid', 'Choose a research branch or an external session continuation.');
   const from = input.continue;
   const isContextFork = from?.mode === 'context-fork';
   const text = this.message(input.text), requestDigest = digest(canonical({ text, ...(input.contexts?.length ? { contexts: input.contexts } : {}), ...(input.backend ? { backend: input.backend } : {}), ...(input.config ? { config: input.config } : {}),
-    ...(input.uiContext ? { uiContext: input.uiContext } : {}), ...(from ? { continue: { producer: from.producer, sessionId: from.sessionId, copy: from.copy, ...(from.mode ? { mode: from.mode } : {}) } } : {}) }));
+    ...(input.uiContext ? { uiContext: input.uiContext } : {}), ...(input.branch ? { branch: input.branch } : {}),
+    ...(from ? { continue: { producer: from.producer, sessionId: from.sessionId, copy: from.copy, ...(from.mode ? { mode: from.mode } : {}) } } : {}) }));
   return this.serial(project.id, async () => {
     const index = await this.index(project), existing = index.conversations.find(x => x.changeId === input.changeId);
     requireThat(!index.deleted?.some(x => x.changeId === input.changeId), 'conflict', 'That request started a conversation that was later deleted. It is not started again.');
@@ -55,8 +58,19 @@ export async function start(this: ConversationsPorts, project: Project, by: stri
     }
     const turn = this.turn(input.changeId, requestDigest, by, text, 1);
     if (isContextFork && from?.contextSeed) turn.contextSeed = from.contextSeed;
+    if (input.branch) {
+      const parent = await this.load(project, input.branch.conversationId);
+      requireThat(!parent.trashedAt, 'conflict', 'Restore the parent conversation before creating a branch.');
+      requireThat(parent.version === input.branch.expectedVersion, 'conflict', 'The parent conversation changed. Refresh its context before creating this branch.');
+      requireThat((parent.branch?.depth ?? 0) < branchLimits.maxDepth, 'limit', 'This conversation has reached the supported branch depth.', { limit: 'branch.maxDepth', maximum: branchLimits.maxDepth });
+      const snapshot = await this.branchSnapshot(project, parent, input.branch.turnId, by, input.changeId, requestDigest);
+      c.branch = { parentId: parent.id, rootId: parent.branch?.rootId ?? parent.id, depth: (parent.branch?.depth ?? 0) + 1,
+        rootGoal: parent.branch?.rootGoal ?? parent.turns[0]!.text, goal: text, outputDirectory: 'research/branches/' + c.id, snapshots: [snapshot] };
+      await this.ensureBranchDirectory(project, c.branch.outputDirectory);
+    }
     if (input.contexts?.length) turn.contexts = [...input.contexts];
     if (input.uiContext) turn.uiContext = await this.ports.uiContext?.(project, input.uiContext, this.limits);
+    await this.attachBranchContext(project, c, turn);
     c.turns.push(turn);
     // Recorded before the process starts, so a crash in between leaves an unknown message, never a resend.
     await this.write(project, c);
@@ -127,6 +141,7 @@ export async function send(this: ConversationsPorts, project: Project, by: strin
     if (input.continuationOf) turn.continuationOf = input.continuationOf;
     if (input.contexts?.length) turn.contexts = [...input.contexts];
     if (input.uiContext) turn.uiContext = await this.ports.uiContext?.(project, input.uiContext, this.limits);
+    await this.attachBranchContext(project, c, turn);
     c.turns.push(turn);
     await this.write(project, c);
     this.launch(project, c, turn);

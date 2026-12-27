@@ -92,7 +92,7 @@ export function ConversationNavigation({ projectId, sessions, current, talking, 
     const crossOrigin = s.originAgent && s.originAgent !== s.agent ? s.originAgent : null;
     const fullWhen = when(s.when).full;
     return <li key={s.id} className={'nav-conversation-node' + (isBranch ? ' is-branch' : ' is-main')} data-conversation-id={processConversation(s.id) ?? s.id} data-branch-depth={depth}>
-      <div className={'nav-conversation-row nav-closing' + (isEditing ? ' is-editing' : onClose ? ' closable' : '')}>
+      <div className={'nav-conversation-row nav-closing' + (isEditing ? ' is-editing' : ' closable')}>
         {node.children.length > 0 ? <button type="button" className="nav-conversation-fold" aria-label={(closed ? 'Expand branches: ' : 'Collapse branches: ') + s.title} title={(closed ? 'Expand branches: ' : 'Collapse branches: ') + s.title} aria-expanded={!closed} aria-controls={childId} onClick={() => toggle(s.id)}><Icon name="chevron" size={12} stroke={2} /></button> : <span className="nav-conversation-spacer" aria-hidden="true" />}
         {isEditing ? <div className="nav-row nav-session nav-editing">
           <input ref={el => { if (el && input.current !== el) { input.current = el; el.focus(); el.select(); } }} className="nav-rename-input" maxLength={80} aria-label="Conversation title" value={editing.draft}
@@ -118,7 +118,7 @@ export function ConversationNavigation({ projectId, sessions, current, talking, 
             </span>
           </span>
         </button>}
-        {onClose && !isEditing && <button type="button" className="icon-button nav-close" aria-label={'Close conversation: ' + s.title} title="Close conversation. Reopen it from All conversations." onClick={e => { e.stopPropagation(); closeEntry(s.id); }}><Icon name="close" size={13} stroke={2} /></button>}
+        {!isEditing && <button type="button" className="icon-button nav-close" aria-label={'Close conversation: ' + s.title} title="Close conversation. Reopen it from All conversations." onClick={e => { e.stopPropagation(); closeEntry(s.id); }}><Icon name="close" size={13} stroke={2} /></button>}
       </div>
       {node.children.length > 0 && <ul id={childId} className={'nav-conversation-children' + (level >= 5 ? ' compact' : '')} aria-label={'Branches under: ' + s.title} hidden={closed}>{!closed && node.children.map(child => renderNode(child, level + 1))}</ul>}
     </li>;

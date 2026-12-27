@@ -9,27 +9,33 @@ import { RhoService } from '../dist/server.js';
 import { serveWeb } from '../dist/web-assets.js';
 import { CheckedClient } from './checked-client.mjs';
 
-async function temporaryRoot(t) {
+async function temporaryRoot() {
+  return fs.mkdtemp(path.join(path.resolve(tmpdir()), 'rho-application-budgets-'));
+}
+async function removeTemporaryRoot(root) {
   const parent = path.resolve(tmpdir());
-  const root = await fs.mkdtemp(path.join(parent, 'rho-application-budgets-'));
-  t.after(async () => {
-    assert.equal(path.dirname(path.resolve(root)), parent);
-    assert.ok(path.basename(root).startsWith('rho-application-budgets-'));
-    await fs.rm(root, { recursive: true, force: true });
-  });
-  return root;
+  assert.equal(path.dirname(path.resolve(root)), parent);
+  assert.ok(path.basename(root).startsWith('rho-application-budgets-'));
+  await fs.rm(root, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 20 : 0, retryDelay: 100 });
 }
 
-async function documentsService(t, root, documents) {
+async function documentsService(root, documents) {
   const config = { root, stateDir: path.join(root, '.service'), plugins: ['documents', 'files'], coreBinary: '/missing', rscript: '/missing', documents };
   const service = await new RhoService(config).start();
-  t.after(async () => { if (service.server.listening) await service.close(); });
-  return { service, config, client: new CheckedClient({ url: service.url, token: service.adminToken }) };
+  let closing;
+  const close = () => closing ??= service.close();
+  return { service, config, client: new CheckedClient({ url: service.url, token: service.adminToken }), close };
 }
 
 test('application document defaults allow more than 64 retained buffers without losing unsaved work', async t => {
-  const root = await temporaryRoot(t);
-  const { service, config, client } = await documentsService(t, root);
+  const root = await temporaryRoot();
+  const { config, client, close } = await documentsService(root);
+  let reopened;
+  t.after(async () => {
+    if (reopened?.server.listening) await reopened.close();
+    await close();
+    await removeTemporaryRoot(root);
+  });
   const project = await client.call('project.create', { name: 'retained' });
   const call = (method, args) => client.call(method, { projectId: project.id, ...args });
   const documents = [];
@@ -38,9 +44,8 @@ test('application document defaults allow more than 64 retained buffers without 
   last = await call('document.edit', { documentId: last.id, expectedVersion: last.version, edits: [{ from: 0, to: 0, insert: 'Unsaved retained draft' }], undoGroup: 'draft' });
   assert.equal((await call('observation.snapshot', {})).documents.length, 65);
   assert.equal((await call('document.read', { documentId: documents[0].id })).content, '');
-  await service.close();
-  const reopened = await new RhoService(config).start();
-  t.after(async () => { if (reopened.server.listening) await reopened.close(); });
+  await close();
+  reopened = await new RhoService(config).start();
   const c = new CheckedClient({ url: reopened.url, token: reopened.adminToken });
   assert.equal((await c.call('observation.snapshot', { projectId: project.id })).documents.length, 65);
   const retained = await c.call('document.read', { projectId: project.id, documentId: last.id });
@@ -49,8 +54,9 @@ test('application document defaults allow more than 64 retained buffers without 
 });
 
 test('an explicit document count budget still rejects excess work and retains existing drafts', async t => {
-  const root = await temporaryRoot(t);
-  const { client } = await documentsService(t, root, { maxDocuments: 2 });
+  const root = await temporaryRoot();
+  const { client, close } = await documentsService(root, { maxDocuments: 2 });
+  t.after(async () => { await close(); await removeTemporaryRoot(root); });
   const project = await client.call('project.create', { name: 'bounded' });
   const call = (method, args) => client.call(method, { projectId: project.id, ...args });
   const first = await call('document.open', { path: 'first.md' });
@@ -61,7 +67,7 @@ test('an explicit document count budget still rejects excess work and retains ex
 });
 
 test('browser assets above 16 MiB load over HTTP, with a bounded 32 MiB ceiling for GET and HEAD', async t => {
-  const root = await temporaryRoot(t);
+  const root = await temporaryRoot();
   await fs.mkdir(path.join(root, 'assets'));
   const bytes = Buffer.alloc(17 * 1024 * 1024, 97);
   await fs.writeFile(path.join(root, 'assets', 'docx-engine.js'), bytes);
@@ -75,7 +81,11 @@ test('browser assets above 16 MiB load over HTTP, with a bounded 32 MiB ceiling 
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); });
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    await removeTemporaryRoot(root);
+  });
   const url = `http://127.0.0.1:${server.address().port}/assets/`;
   const head = await fetch(url + 'docx-engine.js', { method: 'HEAD' });
   assert.equal(head.status, 200);

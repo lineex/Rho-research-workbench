@@ -50,7 +50,7 @@
     "type": "object"
   },
   "outputSchema": {
-    "$ref": "shared.json#/definitions/reviewOutput_bb878ef6"
+    "$ref": "shared.json#/definitions/reviewOutput_1a6d3c23"
   },
   "description": "Return a settled child message and bounded summary to the direct parent conversation, with optional project-relative file paths bound to SHA-256 versions. Does not start a parent Agent turn."
 }

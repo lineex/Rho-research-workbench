@@ -164,11 +164,40 @@ test('Upgrade continuity: existing default grants reconcile new methods without 
   }
 });
 
-test('Runtime regressions: oneOf split error ranking, nullable props.notebook, missing-root project detection & doctor skill refresh', async () => {
+test('Runtime regressions: oneOf split error ranking, nullable props.notebook, missing-root project detection & doctor skill refresh', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rho-regressions-'));
   const home = path.join(dir, 'home');
   const projectsRoot = path.join(dir, 'projects');
-  const paths = foundationPaths({ ...process.env, RHO_HOME: home, RHO_PROJECTS_DIR: projectsRoot });
+  const testEnvironment = {
+    RHO_HOME: home,
+    RHO_APP_DIR: path.join(dir, 'rho-app'),
+    RHO_CONFIG_DIR: path.join(dir, 'rho-app', 'config'),
+    RHO_DATA_DIR: path.join(dir, 'rho-app', 'data'),
+    RHO_STATE_DIR: path.join(dir, 'rho-app', 'state'),
+    RHO_RUNTIME_DIR: path.join(dir, 'rho-app', 'runtime'),
+    RHO_CACHE_DIR: path.join(dir, 'rho-app', 'cache'),
+    RHO_LOG_DIR: path.join(dir, 'rho-app', 'logs'),
+    RHO_HOST_ROOT: path.join(dir, 'rho-app', 'hosts'),
+    RHO_PROJECTS_DIR: projectsRoot,
+    LOCALAPPDATA: path.join(home, 'AppData', 'Local'),
+    APPDATA: path.join(home, 'AppData', 'Roaming'),
+    XDG_CONFIG_HOME: path.join(home, '.config'),
+    XDG_STATE_HOME: path.join(home, '.local', 'state'),
+    XDG_DATA_HOME: path.join(home, '.local', 'share'),
+    XDG_CACHE_HOME: path.join(home, '.cache'),
+  };
+  const originalEnvironment = new Map(Object.keys(testEnvironment).map(key => [key, process.env[key]]));
+  Object.assign(process.env, testEnvironment);
+  const paths = foundationPaths(process.env);
+  let service;
+  t.after(async () => {
+    if (service?.server.listening) await service.close();
+    for (const [key, value] of originalEnvironment) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 20 : 0, retryDelay: 100 });
+  });
   await fs.mkdir(path.join(projectsRoot, 'live-proj'), { recursive: true });
   await fs.mkdir(path.join(projectsRoot, 'doomed-proj'), { recursive: true });
   await fs.mkdir(paths.state, { recursive: true });
@@ -206,7 +235,7 @@ test('Runtime regressions: oneOf split error ranking, nullable props.notebook, m
   assert.equal(repaired.report.checks.find(c => c.id === 'agent-skills')?.state, 'ok');
 
   // 2. Service regressions: oneOf error ranking, nullable props.notebook, and missing-root projects.
-  const service = await new RhoService({ root: projectsRoot, stateDir: paths.state, coreBinary: '/missing', rscript: '/missing', example: false }).start();
+  service = await new RhoService({ root: projectsRoot, stateDir: paths.state, coreBinary: '/missing', rscript: '/missing', example: false }).start();
   try {
     const admin = new RhoClient({ url: service.url, token: service.adminToken });
     const live = await admin.call('project.open', { path: 'live-proj' });
@@ -263,8 +292,10 @@ test('Runtime regressions: oneOf split error ranking, nullable props.notebook, m
 
     // Fix 2 & Fix 3: deleting a registered project's disk folder marks `missingRoot: true` in `project.list`,
     // triggers `doctor` warning, keeps `conversation.list` honestly returning `not_found`, and makes `rho capture`
-    // fail upfront before launching a browser.
-    await fs.rm(doomed.root, { recursive: true, force: true });
+    // fail upfront before launching a browser. Close the fixture writer before
+    // simulating an external folder deletion on Windows.
+    await service.plugins.records.get(doomed.id)?.store.close();
+    await fs.rm(doomed.root, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 20 : 0, retryDelay: 100 });
     const listed = await admin.call('project.list', {});
     assert.equal(listed.find(p => p.id === live.id)?.missingRoot, undefined);
     assert.equal(listed.find(p => p.id === doomed.id)?.missingRoot, true);
@@ -383,7 +414,8 @@ test('Runtime regressions: oneOf split error ranking, nullable props.notebook, m
     // Batch 2 (P2): `rho remove --missing` cleans all missing-root projects in one pass, and multi-folder remove works.
     await fs.mkdir(path.join(projectsRoot, 'doomed-proj-2'), { recursive: true });
     const doomed2 = await admin.call('project.open', { path: 'doomed-proj-2' });
-    await fs.rm(doomed2.root, { recursive: true, force: true });
+    await service.plugins.records.get(doomed2.id)?.store.close();
+    await fs.rm(doomed2.root, { recursive: true, force: true, maxRetries: process.platform === 'win32' ? 20 : 0, retryDelay: 100 });
 
     const removeMissing = await runRho(['remove', '--missing', '--state-dir', paths.state, '--json']);
     assert.equal(removeMissing.code, 0, removeMissing.stderr);
@@ -410,6 +442,6 @@ test('Runtime regressions: oneOf split error ranking, nullable props.notebook, m
     assert.deepEqual(remaining.map(p => p.id), [live.id]);
   } finally {
     await service.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    service = undefined;
   }
 });

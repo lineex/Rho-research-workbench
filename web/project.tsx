@@ -5,6 +5,7 @@ import { Icon, type IconName } from './icons.js';
 import { when } from './home.js';
 import { useImeGuard } from './platform.js';
 import { ProviderMark } from './brand-marks.js';
+import { ConversationNavigation } from './conversation-navigation.js';
 
 export type Section = 'overview' | 'documents' | 'files' | 'agent' | 'settings' | 'sources' | 'file' | 'graph' | 'research' | 'review' | 'console' | 'notebook' | 'skills' | 'rho-skills';
 export interface Entry { path: string; name: string; kind: 'file' | 'folder'; bytes: number; hidden: boolean; modifiedAt?: string }
@@ -32,7 +33,10 @@ export interface PlaceRow { key: string; label: string; icon: IconName; current:
 // own Studio, then the person's workspaces, then its contents by the kind of file a person
 // looks for. Counts come from one bounded walk of the project folders; a partial walk says so
 // instead of claiming totals.
-export interface SessionRow { id: string; title: string; agent: string; originAgent?: string | null; running: boolean; waiting: boolean; when: string }
+export interface SessionRow {
+  id: string; title: string; agent: string; originAgent?: string | null; running: boolean; waiting: boolean; when: string;
+  parentId?: string | null; depth?: number;
+}
 // How many sessions the sidebar lists before the rest are reached from the Agent's place.
 export const sessionRows = 8;
 // How long ago a task last moved, short enough to sit beside its title: 11m, 3h, 2d, then the
@@ -100,7 +104,6 @@ export function ProjectNavigation({ project, snapshot, current, talking = null, 
   // were made: the first, then by number.
   const made = (id: string) => id === 'workspace' ? 1 : /^workspace-(\d+)$/.test(id) ? Number(id.slice('workspace-'.length)) : Infinity;
   const layouts = (snapshot?.compositions ?? []).filter(c => !processConversation(c.compositionId)).sort((a, b) => made(a.compositionId) - made(b.compositionId) || a.compositionId.localeCompare(b.compositionId));
-  const shownSessions = sessions.filter((s, i) => i < sessionRows || current === 'studio:' + s.id || talking === s.id);
   // A row is named by its place; the count beside it is a glance, repeated in its tooltip.
   const count = (value: number | null | undefined, noun: string) => value === null || value === undefined ? undefined
     : { title: `${value}${partial && noun !== 'run' ? ' or more' : ''} ${noun}${value === 1 ? '' : 's'}`, node: <span className="nav-row-count" aria-hidden="true">{value}{partial && noun !== 'run' ? '+' : ''}</span> };
@@ -114,37 +117,10 @@ export function ProjectNavigation({ project, snapshot, current, talking = null, 
         <button className="section-label-button" aria-label={'Conversations & Agents' + agentState} aria-current={current === 'agents' ? 'page' : undefined} title="Manage Agents and all conversations" onClick={onAgents}>Conversations</button>
         <button className="icon-button nav-add" aria-label="New conversation" title="Start a new Agent conversation" onClick={onNewTask}><Icon name="plus" size={15} /></button>
       </div>
-      {sessions.length > 0 ? <div role="group" aria-label="Conversations" className="nav-group">
-        {shownSessions.map(s => {
-          const at = when(s.when), cid = processConversation(s.id) ?? s.id, isEditing = editing?.kind === 'session' && editing.id === cid;
-          if (isEditing) return <div key={s.id} className={'nav-row nav-session nav-editing' + (talking === s.id ? ' talking' : '')} aria-current={current === 'studio:' + s.id ? 'page' : talking === s.id ? 'true' : undefined}>
-            <ProviderMark name={s.agent} size={15} />
-            <input ref={el => { if (el && editRef.current !== el) { editRef.current = el; el.focus(); el.select(); } }} className="nav-rename-input" value={editing.draft} maxLength={80} aria-label={'Rename ' + s.title}
-              onChange={e => setEditing(now => now && { ...now, draft: e.target.value })}
-              onCompositionStart={editIme.onCompositionStart}
-              onCompositionEnd={editIme.onCompositionEnd}
-              onBlur={() => { editIme.onBlur(); if (!editCancelled.current) commitEdit(); else editCancelled.current = false; }}
-              onKeyDown={e => {
-                e.stopPropagation();
-                if (editIme.isBlocked(e)) return;
-                if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
-                else if (editIme.isEscape(e)) { e.preventDefault(); editCancelled.current = true; setEditing(null); editRef.current = null; }
-              }} />
-          </div>;
-          const crossOrigin = s.originAgent && s.originAgent !== s.agent ? s.originAgent : null;
-          return <button key={s.id} className={'nav-row nav-session' + (talking === s.id ? ' talking' : '')} title={s.title + '\n' + (crossOrigin ? `Continued in ${s.agent} from ${crossOrigin}` : s.agent) + (at.full ? ' · ' + at.full : '') + (talking === s.id ? '\nIn the Agent panel' : '') + (onRenameSession ? '\nDouble-click to rename' : '')} aria-current={current === 'studio:' + s.id ? 'page' : talking === s.id ? 'true' : undefined} onClick={() => onLayout(s.id)}
-            onDoubleClick={onRenameSession ? e => { e.preventDefault(); e.stopPropagation(); startEdit('session', cid, s.title); } : undefined}
-            onKeyDown={onRenameSession ? e => { if (e.key === 'F2') { e.preventDefault(); startEdit('session', cid, s.title); } } : undefined}>
-            <span className="nav-session-mark" aria-hidden="true">
-              <ProviderMark name={s.agent} size={15} />
-              {crossOrigin && <span className="nav-session-origin"><ProviderMark name={crossOrigin} size={9} /></span>}
-            </span>
-            <span className="nav-row-name">{s.title}</span>
-            {s.waiting ? <span className="nav-badge waiting">Needs you</span> : s.running ? <span className="pulse-dot" aria-label="Working" /> : <span className="nav-when" aria-hidden="true">{shortWhen(s.when)}</span>}
-          </button>;
-        })}
-        {sessions.length > shownSessions.length && <button className="nav-more" aria-label={'All ' + sessions.length + ' conversations'} title="Every conversation: search, usage and the trash" onClick={() => onSection('agent')}>All {sessions.length}<Icon name="chevron" size={11} stroke={2} /></button>}
-      </div> : <p className="nav-files-note nav-none">No conversations yet</p>}
+      {sessions.length > 0
+        ? <ConversationNavigation projectId={project.id} sessions={sessions} current={current} talking={talking}
+            onOpen={id => onLayout(id)} onRename={onRenameSession} onAll={() => onSection('agent')} />
+        : <p className="nav-files-note nav-none">No conversations yet</p>}
     </section>
     {(layouts.length > 0 || onNewLayout) && <section className="nav-section nav-workspaces-section" aria-label="Workspaces">
       <div className="nav-heading">

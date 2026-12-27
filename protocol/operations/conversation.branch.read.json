@@ -83,7 +83,7 @@
               },
               "snapshots": {
                 "items": {
-                  "$ref": "shared.json#/definitions/snapshotItem_7d092bac"
+                  "$ref": "shared.json#/definitions/snapshotItem_577b8249"
                 },
                 "maxItems": 16,
                 "type": "array"
@@ -112,13 +112,13 @@
         "$ref": "shared.json#/definitions/childrenItem_3b42e827"
       },
       "incoming": {
-        "$ref": "shared.json#/definitions/incoming_0b8013df"
+        "$ref": "shared.json#/definitions/incoming_f647b42b"
       },
       "limits": {
         "type": "object"
       },
       "outgoing": {
-        "$ref": "shared.json#/definitions/incoming_0b8013df"
+        "$ref": "shared.json#/definitions/incoming_f647b42b"
       },
       "parent": {
         "anyOf": [
@@ -139,7 +139,7 @@
       "preview": {
         "anyOf": [
           {
-            "$ref": "shared.json#/definitions/snapshotItem_7d092bac"
+            "$ref": "shared.json#/definitions/snapshotItem_577b8249"
           },
           {
             "type": "null"

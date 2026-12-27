@@ -6,9 +6,10 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { atomicBytes, atomicJson, confined, digest, Fault, readJson, requireThat, stateDirectory } from '@rho-workspace/plugin-contracts';
 import type { AddedTo } from './agent-connect.js';
+import { manuscriptFile, type ManuscriptSetting } from './manuscript.js';
 export interface SourceFolder { id: string; root: string; name: string }
 export interface FolderSelection extends SourceFolder { principalId: string; expiresAt: number }
-export interface Project { id: string; root: string; openedAt: string; nativeSelected?: true; name?: string; sources?: SourceFolder[]; workspace?: true; visibilityRoot?: string; creation?: { id: string; digest: string; author: string }; example?: { version: string } }
+export interface Project { manuscript?: ManuscriptSetting; id: string; root: string; openedAt: string; nativeSelected?: true; name?: string; sources?: SourceFolder[]; workspace?: true; visibilityRoot?: string; creation?: { id: string; digest: string; author: string }; example?: { version: string } }
 export interface Principal { id: string; tokenHash: string; projectId?: string; methods: string[]; kind?: 'browser'; profile?: 'layered-business' | 'layered-presentation'; defaultGrant?: boolean; pluginFilter?: string[]; projectRoot?: string; selectedProjects?: string[]; expiresAt?: string; label?: string; conversationId?: string; added?: AddedTo; client?: { name: string; version?: string } }
 export const rhoFolderNote = `# .rho
 
@@ -98,6 +99,7 @@ export class State {
   private folderSelections: FolderSelection[] = [];
   private releases: (() => Promise<void>)[] = [];
   private principalWrites: Promise<void> = Promise.resolve();
+  private projectWrites: Promise<void> = Promise.resolve();
   constructor(public root: string, public directory: string, private onAcquired?: (project: Project, nonce: string) => void | Promise<void>, private checkFormat = checkProjectFormat) {}
   async init() {
     this.root = await fs.realpath(this.root);
@@ -107,6 +109,27 @@ export class State {
     this.projects = await readJson(path.join(this.directory, 'projects.json'), []);
     this.principals = await readJson(path.join(this.directory, 'principals.json'), []);
     this.removed = await readJson(path.join(this.directory, 'removed-projects.json'), []);
+  }
+  private persistProjects() {
+    const write = this.projectWrites.catch(() => {}).then(() => atomicJson(path.join(this.directory, 'projects.json'), this.projects));
+    this.projectWrites = write;
+    return write;
+  }
+  async setManuscript(project: Project, input: { path: string | null; expectedVersion: number; changeId: string }) {
+    const previous = project.manuscript;
+    if (previous?.changeId === input.changeId) {
+      requireThat(previous.version === input.expectedVersion + 1 && previous.path === (input.path === null ? null : input.path.replace(/\\/g, '/').trim()), 'conflict', 'This manuscript request identity was already used with different input.');
+      return { version: previous.version, path: previous.path, replayed: true };
+    }
+    requireThat((previous?.version ?? 0) === input.expectedVersion, 'stale', 'The final manuscript selection changed in another window. Refresh it before saving.');
+    const selectedPath = input.path === null ? null : (await manuscriptFile(project, input.path)).path;
+    requireThat((project.manuscript?.version ?? 0) === input.expectedVersion, 'stale', 'The final manuscript selection changed while reading the file. Refresh before saving.');
+    const version = input.expectedVersion + 1;
+    const next: ManuscriptSetting = { version, path: selectedPath, updatedAt: new Date().toISOString(), changeId: input.changeId };
+    project.manuscript = next;
+    try { await this.persistProjects(); }
+    catch (error) { project.manuscript = previous; throw error; }
+    return { version, path: selectedPath, replayed: false };
   }
   private persistPrincipals() {
     // Agent grants and browser pairing use different request queues, but share

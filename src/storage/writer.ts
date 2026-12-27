@@ -149,9 +149,10 @@ function idleCheckpoint() {
   return { complete: true };
 }
 function execute(job: WriterJob) {
-  // When the project itself was deleted, release unlinked handles without
-  // recreating the directory or trying to recover an absent lease.
-  if (job.op === 'close' && !existsSync(file) && !existsSync(lock)) { db.close(); return; }
+  // A deleted project directory may leave its database handle visible on
+  // Windows until this worker closes. If the lease is gone, release the
+  // connection without checkpointing or recreating files in that directory.
+  if (job.op === 'close' && !existsSync(lock)) { db.close(); return; }
   owns();
   if (job.op === 'checkpoint') return checkpoint();
   if (job.op === 'idle-checkpoint') return idleCheckpoint();

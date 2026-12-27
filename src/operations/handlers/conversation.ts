@@ -12,6 +12,26 @@ export async function conversationRead(this: ServicePorts, { principal, b, p }: 
   return this.conversations.read(p, b);
 }
 
+export async function conversationBranchRead(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(principal.id === localBrowserId, 'unauthorized', 'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.');
+  return this.conversations.branchRead(p, b);
+}
+
+export async function conversationBranchSync(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(principal.id === localBrowserId, 'unauthorized', 'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.');
+  return this.conversations.branchSync(p, principal.id, b);
+}
+
+export async function conversationHandoffSubmit(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(principal.id === localBrowserId, 'unauthorized', 'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.');
+  return this.conversations.handoffSubmit(p, principal.id, b);
+}
+
+export async function conversationHandoffReview(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(principal.id === localBrowserId, 'unauthorized', 'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.');
+  return this.conversations.handoffReview(p, principal.id, b);
+}
+
 export async function conversationPermission(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
   requireThat(
     principal.id === localBrowserId,

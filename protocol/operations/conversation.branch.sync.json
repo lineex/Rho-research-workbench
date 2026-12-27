@@ -45,7 +45,7 @@
         "$ref": "shared.json#/definitions/childrenItem_3b42e827"
       },
       "snapshot": {
-        "$ref": "shared.json#/definitions/snapshotItem_7d092bac"
+        "$ref": "shared.json#/definitions/snapshotItem_577b8249"
       }
     },
     "required": [

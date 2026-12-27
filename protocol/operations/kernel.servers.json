@@ -127,6 +127,10 @@
           "program": {
             "minLength": 1,
             "type": "string"
+          },
+          "version": {
+            "minLength": 1,
+            "type": "string"
           }
         },
         "required": [

@@ -286,9 +286,14 @@ export class ProjectStore {
     this.used = 0;
     if (this.closed || !this.worker) return;
     const ended = new Promise<void>(resolve => this.worker.once('exit', () => resolve()));
+    // A project may be removed while its store is still registered. Once the
+    // lease disappears there is no safe checkpoint target; the worker must
+    // only release its SQLite handles and let the service forget the store.
+    const lock = path.resolve(this.options.file, '../../service.lock');
+    const leaseGone = await fs.stat(lock).then(() => false, error => error?.code === 'ENOENT');
     const closing = this.run<void>({ op: 'close' });
     this.closed = true;
-    try { await closing; await fs.rm(this.dirty, { force: true }); }
+    try { await closing; if (!leaseGone) await fs.rm(this.dirty, { force: true }); }
     finally { await ended; }
   }
 }

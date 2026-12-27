@@ -106,7 +106,9 @@ function assertArchive(bytes: Uint8Array) {
   }
 }
 export class DocxState {
-  private async stateRoot(project: Project) { return stateDirectory(project.root, '.rho/rho/docx'); }
+  // `.rho/rho` is Rho's storage-format marker after SQLite migration, so DOCX
+  // history must live beside (not under) that marker.
+  private async stateRoot(project: Project) { return stateDirectory(project.root, '.rho/docx'); }
   private async paths(project: Project, relative: string) {
     const root = await this.stateRoot(project), key = digest(relative), directory = path.join(root, key);
     await fs.mkdir(directory, { recursive: true, mode: 0o700 });

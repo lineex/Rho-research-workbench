@@ -63,6 +63,8 @@ import { checkServiceBuildFreshness, processBuildStamp } from './build-stamp.js'
 import { foundationPathsForState, type FoundationProcessRecord } from './foundation.js';
 import { inspectRhoProcesses, isEphemeralStatePath, pruneRhoProcesses, stopRhoProcessByPid } from './processes.js';
 import { spawn } from 'node:child_process';
+import { DocxState, docxLimits } from './docx-state.js';
+import { ZoteroDocuments } from './zotero-documents.js';
 
 export interface ServiceProcessRegistry {
   register(record: Omit<FoundationProcessRecord, 'owner' | 'startedAt'> & Partial<Pick<FoundationProcessRecord, 'owner' | 'startedAt'>>): Promise<unknown>;
@@ -115,6 +117,8 @@ function clientOf(header: string | string[] | undefined) {
 }
 export class RhoService {
   extensions: Extensions; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
+  docxState = new DocxState();
+  zoteroDocuments = new ZoteroDocuments();
   // What the start did about the project Rho ships, if anything.
   example: ExampleSeed | null = null;
   private barrier = new ProjectWriteBarrier();
@@ -722,6 +726,73 @@ export class RhoService {
       requireThat(!this.closing, 'unavailable', 'The service is closing; preserve original identities and reconnect to observe.');
       const url = new URL(req.url ?? '/', this.url);
       requireThat(req.headers.host === new URL(this.url).host && (!req.headers.origin || req.headers.origin === this.url), 'origin', 'Host or Origin is not authorized for this local service.');
+      if (url.pathname.startsWith('/api/rho/zotero-document/')) {
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Zotero document requests use JSON POST without query parameters.');
+        const principal = this.authenticate(req, 'document.read');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Zotero document dialogs belong to the local person.');
+        const body = await this.readBody(req, 2 * 1024 * 1024);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body) && typeof body.projectId === 'string' && typeof body.path === 'string', 'invalid', 'A project and DOCX path are required.');
+        const project = await this.state.project(body.projectId, principal);
+        const status = await this.docxState.status(project, body.path);
+        const owner = { principalId: principal.id, projectId: project.id, path: status.path };
+        const action = url.pathname.slice('/api/rho/zotero-document/'.length);
+        const value = action === 'start' ? this.zoteroDocuments.start(owner, body.id, body.command, body.docId)
+          : action === 'poll' ? this.zoteroDocuments.poll(owner, body.id)
+          : action === 'respond' ? this.zoteroDocuments.respond(owner, body.id, body.sequence, body.value)
+          : action === 'cancel' ? this.zoteroDocuments.cancel(owner, body.id) : undefined;
+        requireThat(value, 'not_found', 'Unknown Zotero document operation.');
+        this.json(res, 200, { apiVersion, ok: true, value }); return;
+      }
+      if (url.pathname.startsWith('/api/rho/docx/')) {
+        requireThat(!url.search || url.pathname === '/api/rho/docx/save', 'invalid', 'DOCX requests do not accept extra query parameters.');
+        const action = url.pathname.slice('/api/rho/docx/'.length);
+        const readActions = new Set(['status', 'read']), historyActions = new Set(['history', 'history/read']);
+        requireThat(readActions.has(action) || historyActions.has(action) || action === 'save', 'not_found', 'Unknown DOCX file operation.');
+        const method = action === 'save' ? 'document.save' : historyActions.has(action) ? 'document.history' : 'document.read';
+        const principal = this.authenticate(req, method);
+        if (action === 'save') {
+          requireThat(principal.id === localBrowserId || principal.id === 'operator', 'unauthorized', 'DOCX editing is available to the local person at this machine.');
+          requireThat(req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'invalid', 'DOCX saves use a binary DOCX POST.');
+          const allowed = new Set(['projectId', 'path', 'expectedDigest', 'contentDigest', 'changeId']);
+          const query = url.searchParams;
+          requireThat([...query.keys()].every(key => allowed.has(key)) && [...allowed].every(key => query.has(key)), 'invalid', 'DOCX save metadata is incomplete or contains unknown fields.');
+          const projectId = query.get('projectId')!, filePath = query.get('path')!, expectedDigest = query.get('expectedDigest')!, contentDigest = query.get('contentDigest')!, changeId = query.get('changeId')!;
+          const bytes = new Uint8Array(await this.readRawBody(req, docxLimits.maxArchiveBytes));
+          const project = await this.state.project(projectId, principal), arrivalEpoch = this.barrier.epoch(project.id);
+          const result = await this.serial(project.id, async () => {
+            this.barrier.assertWritable(project.id, arrivalEpoch);
+            const saved = await this.docxState.save(project, { path: filePath, expectedDigest, contentDigest, changeId, bytes }, principal.id);
+            await this.emit(project, 'project.files.changed', project.id);
+            if (project.manuscript?.path === saved.path) await this.emit(project, 'project.manuscript.changed', project.id);
+            return saved;
+          });
+          this.json(res, 200, { apiVersion, ok: true, value: result }); return;
+        }
+        requireThat(req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'DOCX reads use POST with application/json.');
+        const body = await this.readBody(req, 4096);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body) && typeof body.projectId === 'string' && typeof body.path === 'string', 'invalid', 'DOCX requests require projectId and path.');
+        const project = await this.state.project(body.projectId, principal);
+        if (action === 'status') {
+          const value = await this.docxState.status(project, body.path);
+          this.json(res, 200, { apiVersion, ok: true, value }); return;
+        }
+        if (action === 'history') {
+          const value = await this.docxState.versions(project, body.path);
+          this.json(res, 200, { apiVersion, ok: true, value }); return;
+        }
+        if (action === 'history/read') {
+          requireThat(typeof body.version === 'string', 'invalid', 'DOCX history reads require a version digest.');
+          const value = await this.docxState.readVersion(project, body.path, body.version);
+          res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-length': value.bytes.byteLength,
+            'x-rho-docx-version': value.version.version, 'x-rho-docx-created-at': value.version.createdAt, 'x-rho-docx-bytes': value.bytes.byteLength });
+          res.end(Buffer.from(value.bytes)); return;
+        }
+        const value = await this.docxState.read(project, body.path);
+        res.writeHead(200, { 'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'content-length': value.bytes.byteLength,
+          'x-rho-docx-digest': value.status.digest, 'x-rho-docx-path': encodeURIComponent(value.status.path),
+          'x-rho-docx-modified-at': value.status.modifiedAt, 'x-rho-docx-bytes': value.status.bytes });
+        res.end(Buffer.from(value.bytes)); return;
+      }
       if (url.pathname === '/api/browser/pair') {
         requireThat(req.headers.origin === this.url, 'origin', 'Pair from the same-origin browser entry.');
         requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Pairing uses a same-origin JSON POST without URL credentials.');
@@ -933,6 +1004,19 @@ export class RhoService {
     let size = 0; const chunks: Buffer[] = [];
     for await (const b of req.iterator({ destroyOnReturn: false })) { size += b.length; if (size > max) { req.resume(); throw new Fault('limit', 'Request exceeds the configured byte limit.', { limit: 'maxRequestBytes', maximum: max }); } chunks.push(b); }
     try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new Fault('invalid', 'Request is not valid JSON.'); }
+  }
+  private async readRawBody(req: http.IncomingMessage, max: number): Promise<Buffer> {
+    const declared = Number(req.headers['content-length'] ?? 0);
+    requireThat(!declared || Number.isSafeInteger(declared) && declared <= max, 'limit', 'DOCX upload exceeds the 64 MiB file limit.', { limit: 'maxArchiveBytes', maximum: max });
+    let size = 0;
+    const chunks: Buffer[] = [];
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      const part = Buffer.from(chunk);
+      size += part.length;
+      if (size > max) { req.resume(); throw new Fault('limit', 'DOCX upload exceeds the 64 MiB file limit.', { limit: 'maxArchiveBytes', maximum: max }); }
+      chunks.push(part);
+    }
+    return Buffer.concat(chunks, size);
   }
   private json(res: http.ServerResponse, status: number, data: unknown) { if (!res.destroyed) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data)); } }
   private observeRecords<T>(projectId: string, execute: () => Promise<T>) {
@@ -1239,6 +1323,7 @@ export class RhoService {
   }
   async close(options: { stopSessions?: boolean } = {}) {
     this.closing = true;
+    this.zoteroDocuments.close();
     const workersClosed = this.extensions.close();
     this.folderPicker.close();
     for (const s of this.subscribers) s.response.end();

@@ -9,6 +9,8 @@ import { homedir } from 'node:os';
 import { projectWork } from '../../project-work.js';
 import { describeProjectPaths } from '../../project-paths.js';
 import { type ServicePorts, type ProjectCall, type ServiceCall } from '../context.js';
+import { readManuscript } from '../../manuscript.js';
+import { zoteroCitation, zoteroSearch, zoteroStyles } from '../../zotero.js';
 import { runFacts } from '../facts.js';
 import { projectRemovalLimits } from '../limits.js';
 
@@ -203,6 +205,14 @@ export async function projectMembership(this: ServicePorts, { method, principal,
   this.workGraph.closeProject(p.id);
   this.visualLens.clearProject(p.id);
   return this.serial('projects', async () => {
+    // A removed project must release its SQLite writer before its folder is
+    // forgotten. This also matters for `rho remove --missing`: on Windows an
+    // open SQLite handle can otherwise keep the deleted .rho/db files locked.
+    const records = this.plugins.records.get(p.id);
+    if (records) {
+      await records.store.close();
+      this.plugins.records.delete(p.id);
+    }
     await this.state.remove(p, limits.kept);
     this.runtimes.invalidate(p.id);
     this.plugins.sourceFolders.delete(p.id);
@@ -296,6 +306,35 @@ export async function projectWorkRead(this: ServicePorts, { principal, b, p, own
     readObserved: agent?.readExternalSession,
     inspect: agent?.observeSessionFiles,
   });
+}
+
+export async function projectManuscriptRead(this: ServicePorts, { principal, p, owners }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Final manuscript selection belongs to the person at this machine.');
+  return readManuscript(p, await owners.documentSummaries());
+}
+
+export async function projectManuscriptSet(this: ServicePorts, { principal, b, p }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Final manuscript selection belongs to the person at this machine.');
+  return this.serial('projects', async () => {
+    const result = await this.state.setManuscript(p, b);
+    if (!result.replayed) await this.emit(p, 'project.manuscript.changed', p.id);
+    return result;
+  });
+}
+
+export async function zoteroSearchRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
+  return zoteroSearch(b.q, b.limit ?? 20, b.offset ?? 0);
+}
+
+export async function zoteroStylesRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
+  return zoteroStyles(b.filter);
+}
+
+export async function zoteroCitationRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
+  return zoteroCitation(b.itemKeys, b.style, b.mode);
 }
 
 export async function projectTableSnapshot(this: ServicePorts, { principal, b, p, owners }: ProjectCall) {

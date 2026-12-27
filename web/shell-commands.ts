@@ -18,6 +18,8 @@ export type ShellConversationItem = {
   originAgent: string | null;
   lastAt: string;
   state: string;
+  parentId?: string | null;
+  depth?: number;
 };
 
 export function buildShellCommandGroups(opts: {

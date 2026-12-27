@@ -3,8 +3,7 @@ export { walkLimits };
 import { useEffect, useRef, useState } from 'react';
 import type { BrowserClient } from '../src/browser.js';
 import type { Entry } from './project.js';
-import { isActivityCapturePath } from '@rho-workspace/plugin-agent/ui';
-import { mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
+import { mediaMimeTypeForPath } from './media-formats.js';
 
 // What a project holds, by the kind of file a person looks for. Kinds come from the file
 // name only; nothing is opened or parsed to decide them.
@@ -25,7 +24,9 @@ export function kindOf(path: string): SourceKind | null {
 }
 // Files the canvas can show in their own owner view; anything else that is text opens as a document.
 export const tablePath = (path: string) => /\.(csv|tsv|tab)$/i.test(path);
-export const capturable = isActivityCapturePath;
+// Keep this in step with the Agent plugin's activity.capture declaration:
+// Tables accept CSV/TSV/TAB; Media accepts PNG/JPEG/SVG/PDF.
+export const capturable = (path: string) => /\.(?:csv|tsv|tab|png|jpe?g|svg|pdf)$/i.test(path);
 
 export interface ProjectFile extends Entry { category: SourceKind | null }
 export interface ProjectFiles { files: ProjectFile[]; truncated: boolean; reading: boolean; problem: string; readAt: number; refresh(): void }
@@ -190,6 +191,7 @@ export function useProjectManuscript(client: BrowserClient, projectId: string | 
   };
   return { ...state, refresh, setPath };
 }
+export type ProjectManuscript = ReturnType<typeof useProjectManuscript>;
 // Of several versions of one result, the one its latest run made, as the Results list orders them.
 export function sourceItems(row: SourceRow, files: ProjectFile[], resources: ResourceLike[], project: ProjectLike, runs: Array<{ operationId: string; acceptedAt: string }> = [], manuscriptPath: string | null = null): SourceItem[] {
   const items = new Map<string, SourceItem>();

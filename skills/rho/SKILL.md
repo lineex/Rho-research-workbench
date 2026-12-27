@@ -48,6 +48,7 @@ Without `rho`, or when `rho open` is unknown (versions up to 0.5.7), see
   select points in a figure ([analysis](references/analysis.md)).
 - Once connected, read the immutable operation Skill matching the work (via `rho_resolve`, `skills/list` & `skills/get`, `skill.list` / `skill.read`, or `rho tool skills [ID] --as NAME`):
   - `rho.work-graph`: orient on work lines, multi-session history, stale claims and file provenance (`rho_graph_read` / `graph.read` / `rho graph`).
+  - `rho.research-workbench`: organize a study across the shared research question, task map, conversations, analysis runs, artifacts and review records.
   - `rho.visual-lens`: inspect the live browser tab or deep-linked WebUI visual tree and multimodal screenshots (`rho_visual_read` / `visual.read` / `rho visual`).
   - `rho.workspace`: application-wide discovery, schemas and request identity rules.
   - `rho.analysis-run`: live Notebook R/Python session practice and checkpoints.

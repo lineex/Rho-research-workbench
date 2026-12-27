@@ -42,7 +42,7 @@
         "$ref": "shared.json#/definitions/choicesEntry_5b52447b"
       },
       "conversation": {
-        "$ref": "shared.json#/definitions/conversation_0c3b11ed"
+        "$ref": "shared.json#/definitions/childrenItem_3b42e827"
       },
       "first": {
         "minimum": 0,
@@ -53,7 +53,7 @@
       },
       "turns": {
         "items": {
-          "$ref": "shared.json#/definitions/turn_98d060b1"
+          "$ref": "shared.json#/definitions/turn_fc75b897"
         },
         "type": "array"
       }

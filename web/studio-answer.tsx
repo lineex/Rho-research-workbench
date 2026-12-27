@@ -12,7 +12,7 @@ import { useProcess, type Process } from './process-context.js';
 import { ReviewDialog } from './review-dialog.js';
 import { Snapshot } from './snapshot.js';
 import { tablePath } from './sources.js';
-import { isTiffMimeType, mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
+import { isTiffMimeType, mediaMimeTypeForPath } from './media-formats.js';
 import { clock } from './timeline-kinds.js';
 import './review.css';
 import './studio-answer.css';

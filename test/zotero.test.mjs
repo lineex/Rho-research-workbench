@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { zoteroSearch, zoteroStyles, zoteroCitation } from '../dist/zotero.js';
-import { browserMethods, conversationMethods, localBrowserPrincipal, writingMethods } from '../dist/browser-access.js';
+import { browserMethods, localBrowserPrincipal } from '../dist/browser-access.js';
+import { operationRules } from '../dist/operations/definitions.js';
 
 const packet = value => ({ jsonrpc: '2.0', id: 'fixture', result: { content: [{ type: 'text', text: JSON.stringify(value) }] } });
 const withFetch = async (fetcher, work) => {
@@ -51,9 +52,14 @@ test('malformed Zotero results and provider failures remain errors, and oversize
 
 test('writing operations belong only to the local browser', () => {
   const local = localBrowserPrincipal('/fixture');
+  const writingMethods = ['project.manuscript.read', 'project.manuscript.set', 'zotero.search', 'zotero.styles', 'zotero.citation'];
   for (const method of writingMethods) {
+    const rule = operationRules[method];
+    assert.ok(rule, method);
+    assert.equal(rule.local, true, method);
+    assert.equal(rule.paired, false, method);
+    assert.equal(rule.agent, 'never', method);
     assert.ok(local.methods.includes(method));
     assert.equal(browserMethods.includes(method), false);
-    assert.equal(conversationMethods.includes(method), false);
   }
 });
