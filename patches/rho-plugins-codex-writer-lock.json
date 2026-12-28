@@ -2,20 +2,25 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/YuLab-SMU/Rho-plugins.git",
-    "commit": "9e24173f48a789f34be34f2608381882b136138a"
+    "commit": "102b517eb2e44df672feb0280b97fabdd11d7395"
   },
   "patch": "rho-plugins-codex-writer-lock.patch",
-  "sha256": "dbb2391f96f8a26aaf2d4bb51d4f0a7a64df6dc9042ce5628a9de36cf9ef67f1",
+  "sha256": "38c45f30ea7a94bd80bd1d98aecfbb3cab5ad9ef6a8fba99ea2f123502eeae47",
   "files": [
     {
       "path": "plugins/agent/src/native-sessions.ts",
       "beforeSha256": "1e7df68ddddeb812732a385c4b10502575728ca044d57b73a778ea4fb27b7caa",
-      "afterSha256": "d7b2a912f9ea6c5c39896b385dc27273255ba115641a0a70e857fbdd01a73754"
+      "afterSha256": "7d865813b1b189ebc22998f0cdc038b92099278fd1b2b896dd2ee86836c0815a"
     },
     {
       "path": "test/codex-writer-lock.test.mjs",
       "beforeSha256": null,
       "afterSha256": "3f3cb475bea1853008738179088f09ab8838ddda29cf8cae9ceb40ea1dfb443e"
+    },
+    {
+      "path": "test/native-sessions.test.mjs",
+      "beforeSha256": "220a81717446e251db93a700e1f641118a9543cdd9ae01329d51643b9885eb63",
+      "afterSha256": "d5ab95fa93436ab035b9b98506aff9ef4e0a5c11d83944af16ed8f009d7be30b"
     }
   ],
   "license": "AGPL-3.0-only"

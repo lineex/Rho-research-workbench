@@ -48,8 +48,10 @@ test('the person has a terminal in the project folder, and an Agent may read its
   };
   if (windows) {
     await shows(/>$/m);
-    await call('console.terminal.write', { terminalId: terminal.terminalId, data: 'mode con | findstr "Lines Columns" & cd & set /a 6*7\r' });
-    await shows(/Lines:\s+20\n\s*Columns:\s+90\n.*rho-terminal-.*project\n42/);
+    // `mode con` labels depend on the Windows UI language. Inspect ConPTY itself instead.
+    const size = `"${process.execPath}" -p "process.stdout.rows+'x'+process.stdout.columns"`;
+    await call('console.terminal.write', { terminalId: terminal.terminalId, data: size + ' & cd & set /a 6*7\r' });
+    await shows(/^20x90\n.*rho-terminal-.*project\n42/m);
   } else {
     await call('console.terminal.write', { terminalId: terminal.terminalId, data: 'stty size && pwd && echo "answer=$((6 * 7))"\n' });
     await until(/20 90\r\n.*rho-terminal-.*project\r\nanswer=42\r\n/s);

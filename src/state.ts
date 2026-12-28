@@ -441,6 +441,9 @@ export class State {
     const index = this.projects.indexOf(project);
     requireThat(index >= 0, 'not_found', 'Project is not registered.');
     const selectedBy = this.principals.filter(p => p.selectedProjects?.includes(project.id)).map(p => p.id);
+    // The service closed the removed project’s record store. Keep the lease, not
+    // the completed acquisition: reopening must attach a new reader and writer.
+    this.acquired.delete(project.id);
     this.projects.splice(index, 1);
     for (const p of this.principals) if (p.selectedProjects?.includes(project.id)) p.selectedProjects = p.selectedProjects.filter(id => id !== project.id);
     this.removed = [...this.removed.filter(r => r.project.id !== project.id), { project, index, selectedBy, at: new Date().toISOString() }].slice(-Math.max(0, kept));
@@ -485,6 +488,8 @@ export class State {
   private async acquireProject(project: Project) {
     await this.checkFormat(project.root);
     const directory = await stateDirectory(project.root, '.rho');
+    const held = this.leaseIdentity(project.id);
+    if (held) { await this.onAcquired?.(project, held); return; }
     const release = await lease(directory);
     this.projectLeases.set(project.id, release.owns);
     this.leaseIdentities.set(project.id, release.nonce);

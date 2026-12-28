@@ -8,7 +8,7 @@ import { pruneBundled } from './prune-bundled.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const { values } = parseArgs({ options: { core: { type: 'string', multiple: true }, 'core-source': { type: 'string' }, 'core-composition': { type: 'string' }, plugins: { type: 'string' }, destination: { type: 'string' }, 'platform-candidates': { type: 'boolean', default: false }, 'platform-release': { type: 'boolean', default: false }, 'allow-dirty': { type: 'boolean', default: false }, 'select-plugins': { type: 'string' } } });
 if (!values.core?.length || !values['core-source']) throw new Error('Select --core [PLATFORM=]BINARY, once per platform, and --core-source REPOSITORY. The builds must already have completed.');
-const pluginRoot = path.resolve(values.plugins ?? path.join(root, '../Rho-plugins'));
+const pluginRoot = path.resolve(values.plugins ?? path.join(root, '../Rho-plugins-integrated'));
 const coreRoot = path.resolve(values['core-source']);
 const destination = path.resolve(values.destination ?? path.join(root, 'work/package-' + Date.now()));
 const stage = path.join(destination, 'stage');

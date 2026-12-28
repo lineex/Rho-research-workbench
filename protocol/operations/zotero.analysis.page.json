@@ -1,0 +1,148 @@
+{
+  "method": "zotero.analysis.page",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "collection": {
+        "pattern": "^[A-Z0-9]{8}$",
+        "type": "string"
+      },
+      "limit": {
+        "maximum": 30,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "offset": {
+        "maximum": 1000000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "coverage": {
+        "additionalProperties": true,
+        "properties": {
+          "attachmentCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attachmentCountsKnown": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "attachmentReadability": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "detailsComplete": {
+            "type": "boolean"
+          },
+          "detailsFailures": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "itemsAbstractUnknown": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "itemsScanned": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "itemsWithAbstract": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "itemsWithAttachments": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "itemsWithoutAbstract": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itemsScanned",
+          "itemsWithAbstract",
+          "itemsWithoutAbstract",
+          "itemsAbstractUnknown",
+          "attachmentCountsKnown",
+          "itemsWithAttachments",
+          "attachmentCount",
+          "attachmentReadability",
+          "detailsFailures",
+          "detailsComplete"
+        ],
+        "type": "object"
+      },
+      "items": {
+        "items": {
+          "$ref": "shared.json#/definitions/itemItem_0152d2f6"
+        },
+        "type": "array"
+      },
+      "pagination": {
+        "additionalProperties": true,
+        "properties": {
+          "complete": {
+            "type": "boolean"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "limit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nextOffset": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "offset",
+          "limit",
+          "total",
+          "hasMore",
+          "complete",
+          "nextOffset"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "items",
+      "pagination",
+      "coverage"
+    ],
+    "type": "object"
+  },
+  "description": "Read one page of local Zotero metadata and abstracts. Follow pagination.nextOffset until complete. Report detail failures and unknown attachment coverage separately; file readability is not checked."
+}

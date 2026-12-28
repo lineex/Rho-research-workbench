@@ -2,25 +2,35 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/YuLab-SMU/Rho-plugins.git",
-    "commit": "9e24173f48a789f34be34f2608381882b136138a"
+    "commit": "102b517eb2e44df672feb0280b97fabdd11d7395"
   },
   "patch": "rho-plugins-workbench.patch",
-  "sha256": "085544b99a7b1f4b0c01d745691fb23b8c33ecee78616137f40de9351e3d06c3",
+  "sha256": "720ffb35ca2caba0328ee9dedeb000408bc4b9cc97e951f48a54e901b18a5dce",
   "files": [
     {
       "path": "package-lock.json",
       "beforeSha256": "7e0530c3d0284a0841436e09770b8fd0e1f7be71cdbe884c9f234aed679318a5",
-      "afterSha256": "96e77da3ec41ab4acf292fa415ea629286a9a12d876f8daca4b541dcd73afe50"
+      "afterSha256": "8b53a388f049090df2140f5c1475bd6b06dc4dd0c323c9c647122bc961c54bf1"
+    },
+    {
+      "path": "package.json",
+      "beforeSha256": "3ab2c3f1630d194de16a964050e307e6c1addaa6817ca790635c4548ee0c3a32",
+      "afterSha256": "d7ee19116144761f81d741abe477ee975f7bd0d13d6f157b6448f7081bdb9b0f"
     },
     {
       "path": "packages/contracts/src/zh-CN.ts",
-      "beforeSha256": "f17152d868dedf6e3887e8aca524c5cab4395f281db2bcdf6ec37272bb75237e",
-      "afterSha256": "f253196ff5e69f959287247ab903add7bdae5861b04e358dd79eb4d18090cbcb"
+      "beforeSha256": "eacf20399f0301441dfa232a4c8ca76ad4621d8d6f5fdbed6a40242d24a75352",
+      "afterSha256": "6fe626c95725a7be393d396bc220ae22b77d0e90ac1b63a6ad47e39c584cc183"
     },
     {
       "path": "plugins/agent/package.json",
       "beforeSha256": "d7fcbbe1430d3f08755df7f6fe3e0d27de002540426f233f610f0040e633e3af",
       "afterSha256": "1f225ef7c98934d7cdcf6389fe308d30bb4c591914cfb704e5c70f490c3ee650"
+    },
+    {
+      "path": "plugins/agent/src/acp-command.ts",
+      "beforeSha256": "904d20faab2bc6118a3dee58c46eac47d2801ec14deb3935f3a5589fe8b54860",
+      "afterSha256": "121674224d4eaa3c29231e1922731ff00519012ee4e41f37dd27c4ff82ab02b9"
     },
     {
       "path": "plugins/agent/src/activity-api.ts",
@@ -93,9 +103,104 @@
       "afterSha256": "6a5a0c6913ac8946cd7c4d4f660918f327b6bed2cec8316963f25790bbee978f"
     },
     {
+      "path": "plugins/r/src/index.ts",
+      "beforeSha256": "65b92670f71c76ce7dd5c45713f0a8d5923e0189a48e0d87821bafe299bbe085",
+      "afterSha256": "96159b349a7c0b8a1a79ee2f3894ed56a6775fdf3edc4aa98c06953e105cd367"
+    },
+    {
+      "path": "plugins/zotero/LICENSE",
+      "beforeSha256": null,
+      "afterSha256": "8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef"
+    },
+    {
+      "path": "plugins/zotero/README.md",
+      "beforeSha256": null,
+      "afterSha256": "267ddf9496910921fc7d84064416acf1f98d5aa22fc52dfc894f6995b1af9841"
+    },
+    {
+      "path": "plugins/zotero/package.json",
+      "beforeSha256": null,
+      "afterSha256": "8773f77346811dba03178ffbdc373975519eee77986576b9abb136cfcb7e87f9"
+    },
+    {
+      "path": "plugins/zotero/rho-ui.json",
+      "beforeSha256": null,
+      "afterSha256": "50e7fcf3444922a30cf8e9fd88e2841c1e8e5b833bd3f935053c7f178415e89f"
+    },
+    {
+      "path": "plugins/zotero/src/ui.tsx",
+      "beforeSha256": null,
+      "afterSha256": "fae5fdf9daf91d8395441a2738bf0458d0b28946bd8d66f92b4d104ce1323c77"
+    },
+    {
+      "path": "plugins/zotero/tsconfig.json",
+      "beforeSha256": null,
+      "afterSha256": "6a586c7894587b54944450726e57847552f176f83bb5d207d91e7bab056cd97c"
+    },
+    {
+      "path": "scripts/build.mjs",
+      "beforeSha256": "0560fb04111a8ebfd748d3639a0a0ac7433a8b9780a49500e9fda1bb703ba074",
+      "afterSha256": "70095e8d6d986e12e51ac0fc7971a5abcee1e65947e4502c00b4b14ce582575e"
+    },
+    {
+      "path": "scripts/pack.mjs",
+      "beforeSha256": "173783360e1f3335f9b40184468428ecd7415093a31198548708b8bbaf15e4c3",
+      "afterSha256": "31b107b766ff2000583a69510e45eb3e48f3a50b4a47e129834bd49d5f309fdd"
+    },
+    {
       "path": "test/activity-api.test.mjs",
       "beforeSha256": "0a24c38cc99cb4c25a0a353bdc660d746d4b12d3f723953278128b76c90a41ec",
-      "afterSha256": "16cb3d40f72283a892bbc849dc03fa8084a052421832e7483a48d2eaf34bd15b"
+      "afterSha256": "edfc143e0c136e4a5a0081e2f030eafb197b39ead19a2aeb6a2bc4a8b30530d3"
+    },
+    {
+      "path": "test/activity-observation.test.mjs",
+      "beforeSha256": "cfd1e0be62159f29c4d0d51dc08c5e1c6b270100024a6b85c261b5057e14b0c1",
+      "afterSha256": "4fd6b38544120fc953a3473e148f7bbf112c9e7f41a4c3a67bf3e803704287af"
+    },
+    {
+      "path": "test/agent-acp.test.mjs",
+      "beforeSha256": "cf43099be889d72d27592f4f116015b74114a09b1e0532be7207faf191307191",
+      "afterSha256": "b22e0346a59bf5fc2ac054b98eee805b420acfb299121a169609ede311bb7b64"
+    },
+    {
+      "path": "test/capture.test.mjs",
+      "beforeSha256": "b95f0f0b08c9492995308b4cadb16bc5f713439e54212690f280b7505297c472",
+      "afterSha256": "fe30d5a17914a3b078909ef97c2cba3a4d7b3b0ea5b285904023ce101b092b26"
+    },
+    {
+      "path": "test/console.test.mjs",
+      "beforeSha256": "c849e4bd6a401a7df5a19c2afea7f2b71fc7927c039d774b241b5746d5186ca9",
+      "afterSha256": "8edaee4c2be4f94d41794b526a4e581f53db935f481ed63194e7281e57410a4c"
+    },
+    {
+      "path": "test/declared-skills.test.mjs",
+      "beforeSha256": "18d165aa6e7492ec18bc3bbfcecaaf1343bc2724f7e288efe26d174ead1f6bae",
+      "afterSha256": "35d4d4adbccf6b25fc2550b65974d3e390df90cad7cf4591e755e9935aa41057"
+    },
+    {
+      "path": "test/documents.test.mjs",
+      "beforeSha256": "235cf3924b91fd5775f3081ea7f632b7ae2b66fa2b9a84c831a494808a49f6a4",
+      "afterSha256": "1d03890e4ab48e81c88c50fdbd889d47716234fe4a74b6115cb45f8d949439f6"
+    },
+    {
+      "path": "test/external-acp.test.mjs",
+      "beforeSha256": "ef0669505a2b2f1b45a8070b7272d3160a853ae81b83981993bd59313f4216bd",
+      "afterSha256": "d8bd08e30a32a0da12b369388d2bfcedc53e04ee0464cb479b6283a50cf05944"
+    },
+    {
+      "path": "test/fixtures/linked-file.mjs",
+      "beforeSha256": null,
+      "afterSha256": "7f62cac2b75a1b68c042f9909f3c01cabc399e40eee34fd8ef3299beca5c2d0a"
+    },
+    {
+      "path": "test/kernel-explore-code.test.mjs",
+      "beforeSha256": "5a8520248e99bd4776996fc5c307934451fa7ad0dc586435c916cec67c1037d7",
+      "afterSha256": "4b8734f47f7080efd5ba5ec369c0697660e6ef70a3a9a176e2f05294fc7f559c"
+    },
+    {
+      "path": "test/local-skills.test.mjs",
+      "beforeSha256": "881a6c138c78e54dbeccd75350b690c2e24d47a6d3e23bbf41c2e8a53a69fd52",
+      "afterSha256": "f3b4f11ddcae15ed427a22cae561b3d0917ca09773f966f3922b82230569934d"
     },
     {
       "path": "test/media-ui.test.mjs",
@@ -103,9 +208,49 @@
       "afterSha256": "f6b1b0409735f86cc1f06f47a7916b1fc498d8edcb19b131df526572124c099c"
     },
     {
+      "path": "test/presentation.test.mjs",
+      "beforeSha256": "f885441379400ba842065a2d64429467e4e8d04b6623ab4ed977d069ac2dad14",
+      "afterSha256": "002f5abcd08b93494cbeedb3479e397ae772ba1837f1a11c3de1360d662800b5"
+    },
+    {
+      "path": "test/r-observation.test.mjs",
+      "beforeSha256": "53073aa35082be60f1284a895cbdcb17bb6482fe97b3da1ed795a87124f75895",
+      "afterSha256": "49c5964d6aab7046f260e64da8af980b03a2be3298de347b289e2da2e6e03560"
+    },
+    {
+      "path": "test/resources.test.mjs",
+      "beforeSha256": "a513a5f28a2c0e5fc3d8c3cba3d3306e621fdc23e696217f9e52ab3e784d3a43",
+      "afterSha256": "35fe51d1541b0c5f4a9346987758a7f94334cd95faa342548a0c6f50ff6badec"
+    },
+    {
+      "path": "test/semantic-figures.test.mjs",
+      "beforeSha256": "02532e872c638da1047acbd842a3f3f9d04b7bc931d8cf8bb009e331b91b42ac",
+      "afterSha256": "af07235f0ed0adf27fa7963cfda946c567b6e732d36ae50a560059c7fa091852"
+    },
+    {
+      "path": "test/session-files.test.mjs",
+      "beforeSha256": "9585f5c2596dc7d1660e31a99afa839952864865fad648cbbf5e34dbe66bb453",
+      "afterSha256": "4b120fd2fba320a2f8641f7b55f6cef92992bc2b635afb1c8819030d3ef2070a"
+    },
+    {
+      "path": "test/skills.test.mjs",
+      "beforeSha256": "e3036bfa2e49368617ad2860492583ec2465a8300acc6e5e456426ef3562f857",
+      "afterSha256": "e36d5ff34cdd13cf1a61a4244a06988be006fce99fffe576da2a3f5e2e06a559"
+    },
+    {
+      "path": "test/source-folders.test.mjs",
+      "beforeSha256": "a760c8e7b76fd10280e788f26d9ab12a1c29d2f62532664f2436019399674e98",
+      "afterSha256": "a0af190fadd4b349f5d5141a137c819b3228aea3b89f9be964e0115027b1cbc9"
+    },
+    {
       "path": "test/ui-language.test.mjs",
       "beforeSha256": "4537723758279f5d63ff01467addf13008aacbd450be1351f86467e7357a0f90",
       "afterSha256": "e2b54eff7d9b4cfdd2b417f3ff6c7c28dc2d2abd5d689234048f94f72f6304c5"
+    },
+    {
+      "path": "test/zotero-ui.test.mjs",
+      "beforeSha256": null,
+      "afterSha256": "5c065cab39cb085df9e9a99b2f56fad63e636bbe233fd2a98ef9197955610b7a"
     }
   ],
   "license": "AGPL-3.0-only"

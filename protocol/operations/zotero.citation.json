@@ -70,5 +70,5 @@
     ],
     "type": "object"
   },
-  "description": "Person at this machine only: format selected local Zotero records as plain text citation or bibliography. Does not modify the library or document."
+  "description": "Format selected local Zotero records as a plain text citation or bibliography. Does not modify the library or document."
 }

@@ -49,7 +49,7 @@ test('HTTP auth, origins, scope, project read has no Host, and two callers share
     assert.ok(activity.entries.every(e => !('input' in e) && !('token' in e)));
     const other = await human.call('project.create', { name: 'other' });
     await assert.rejects(agent.call('document.read', { projectId: other.id, documentId: first.id }), e => e.error.kind === 'scope');
-    await fs.symlink(root, path.join(project.root, 'linked'));
+    await fs.symlink(root, path.join(project.root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
     await assert.rejects(agent.call('document.open', { path: 'linked/agent.json' }), e => e.error.kind === 'scope');
   } finally { await service.close(); }
 });

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { RhoService } from '../dist/server.js';
 import { CheckedClient } from './checked-client.mjs';
+import { grantV12, grantV13 } from './support/legacy-grants.mjs';
 
 const expected = JSON.parse(await fs.readFile(new URL('default-grants.json', import.meta.url), 'utf8'));
 
@@ -37,17 +38,34 @@ test('a large explicit grant stays scoped across restart, including an older unm
   const selected = [...expected.agent.slice(0, 62), 'observation.snapshot', 'project.entries'];
   const current = await grant('current', selected);
   const older = await grant('legacy', selected);
+  // Historical full-install records exceed the current 64-method explicit API limit.
+  // Seed identities normally, then model the records on disk before restarting.
+  const records = [
+    { ...await grant('explicit'), methods: grantV12, defaultGrant: false },
+    { ...await grant('missing'), methods: grantV12.filter(method => method !== 'kernel.run') },
+    { ...await grant('mixed'), methods: expected.agent.filter(method => !['graph.read', 'skill.list', 'skill.read'].includes(method)) },
+    { ...await grant('mismatch'), methods: grantV12, fileMethods: grantV12.filter(method => method !== 'document.save') },
+  ];
   await service.close();
   const file = path.join(config.stateDir, 'principals.json');
   const principals = JSON.parse(await fs.readFile(file, 'utf8'));
   delete principals.find(p => p.label === 'legacy').defaultGrant;
+  for (const record of records) {
+    const principal = principals.find(p => p.label === record.externalSessionId);
+    principal.methods = record.methods;
+    principal.defaultGrant = record.defaultGrant;
+    const connection = JSON.parse(await fs.readFile(record.connectionFile, 'utf8'));
+    connection.methods = record.fileMethods ?? record.methods;
+    await fs.writeFile(record.connectionFile, JSON.stringify(connection));
+  }
   await fs.writeFile(file, JSON.stringify(principals));
   const next = await restart();
-  for (const original of [current, older]) {
+  for (const original of [{ ...current, defaultGrant: false }, older, ...records]) {
     const connection = JSON.parse(await fs.readFile(original.connectionFile, 'utf8'));
     const principal = next.state.principals.find(p => p.label === original.externalSessionId);
+    assert.equal(principal.defaultGrant, original.defaultGrant);
     assert.deepEqual([...principal.methods].sort(), [...original.methods].sort());
-    assert.deepEqual([...connection.methods].sort(), [...original.methods].sort());
+    assert.deepEqual([...connection.methods].sort(), [...(original.fileMethods ?? original.methods)].sort());
   }
 });
 
@@ -63,11 +81,12 @@ test('unclassified methods are closed and the grant schema matches issuance', as
     'notes.merge', 'protocol.describe', 'requirements.prepare',
     'workspace.enhance', 'workspace.observe', 'workspace.restore'
   ]);
-  const old = expected.agent.filter(m => !['annotation.delete', 'annotation.update', 'graph.digest', 'notes.append', 'notes.branches',
-    'notes.propose', 'project.paths', 'skill.list', 'skill.read', 'visual.read', 'workspace.preview.clear', 'workspace.preview.set'].includes(m));
-  assert.equal(isLegacyDefault(old.reverse()), true);
-  assert.equal(isLegacyDefault(old.filter(m => m !== 'kernel.run')), false);
+  assert.equal(isLegacyDefault([...grantV13].reverse()), true);
+  assert.equal(isLegacyDefault(grantV13.filter(m => m !== 'kernel.run')), false);
+  assert.equal(isLegacyDefault([...grantV13, 'zotero.search']), false);
   assert.equal(isLegacyDefault(expected.agent.filter(m => m !== 'document.save')), false);
+  assert.equal(isLegacyDefault(['capability.index', 'capability.resolve', 'document.read']), false);
+  assert.equal(isLegacyDefault(['capability.index', 'capability.resolve']), false, 'a subset of a current default is not legacy default scope');
 });
 
 test('person-only operations are refused at grant issuance, including an explicit grant', async t => {

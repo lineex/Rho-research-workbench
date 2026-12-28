@@ -21,7 +21,11 @@ async function fixture(t) {
   const root = path.join(dir, 'project'), stateDir = path.join(dir, '.service');
   const project = { root, id: 'isolated' };
   await fs.mkdir(root);
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const owners = [];
+  t.after(async () => {
+    for (const owner of owners.reverse()) await owner.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
   const put = (file, text) => fs.writeFile(path.join(root, file), text);
   const write = (...files) => put('project-notes.md', notes(...files));
   for (const item of ['first', 'prior', 'latest']) await put(item + '.csv', 'v\n1\n');
@@ -29,21 +33,21 @@ async function fixture(t) {
   const rows = async () => JSON.parse(await fs.readFile(file, 'utf8')).entries;
   const reader = ledgerLimits => {
     const graph = new WorkLayersService({ ledgerLimits });
-    t.after(() => graph.close());
+    owners.push(graph);
     return ports => graph.syncProject(project, ports);
   };
   const args = (sub = 'read', ...flags) => [cli, 'graph', sub, root, '--state-dir', stateDir, '--json', ...flags];
   const cold = (...options) => JSON.parse(execFileSync(process.execPath, args(...options), { encoding: 'utf8' }));
-  return { dir, root, stateDir, file, rows, write, put, reader, args, cold };
+  return { dir, root, stateDir, file, rows, write, put, reader, args, cold, owners };
 }
 
 for (const online of [true, false]) {
   test('an old CLI proposal cannot replace a newer ' + (online ? 'service' : 'offline CLI') + ' binding', async t => {
-    const { dir, stateDir, write, rows: legacyRows, args, cold } = await fixture(t);
+    const { dir, stateDir, write, rows: legacyRows, args, cold, owners } = await fixture(t);
     let read = cold, rows = legacyRows;
     if (online) {
       const service = await new RhoService({ root: dir, stateDir, example: false }).start();
-      t.after(() => service.close());
+      owners.push(service);
       const client = new RhoClient({ url: service.url, token: service.adminToken });
       const project = await client.call('project.open', { path: 'project' });
       rows = () => service.plugins.records.get(project.id).value('rho/claims-ledger.json').entries;

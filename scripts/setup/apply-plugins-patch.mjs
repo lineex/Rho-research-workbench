@@ -11,7 +11,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const manifestPath = path.join(repo, 'patches', 'rho-plugins-workbench.json');
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
 const selected = JSON.parse(fs.readFileSync(path.join(repo, 'components.json'), 'utf8')).plugins.commit;
-const plugin = path.resolve(repo, '..', 'Rho-plugins');
+const plugin = path.resolve(repo, '..', 'Rho-plugins-integrated');
 if (!fs.existsSync(path.join(plugin, '.git'))) throw new Error('Expected the sibling Rho-plugins checkout at ' + plugin);
 if (selected !== manifest.upstream.commit) throw new Error('The patch base differs from components.json; review and regenerate the selected component patch.');
 const git = args => execFileSync('git', ['-C', plugin, ...args], { encoding: 'utf8' }).trim();

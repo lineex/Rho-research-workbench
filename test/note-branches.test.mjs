@@ -259,7 +259,7 @@ test('the notes panel preserves a resolution on refresh and requires a new check
   await submit(r);
   const { browser } = await launchCaptureBrowser();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const button = name => page.getByRole('button', { name, exact: true });

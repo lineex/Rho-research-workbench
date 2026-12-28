@@ -1,42 +1,63 @@
 # Research workbench
 
-Rho's Research page is a first-party view over existing project state. It adds no
-parallel study database, server, plugin, or DSH compatibility path.
+Rho's Research page reads existing project state. It does not maintain a second
+study database. The optional external tools and the Zotero Library view described
+below are separate from the Research page's project records.
 
 ## Local source selection
 
-This workbench integrates `lineex/Rho-research-workbench` at `b3704fb6` with
-`YuLab-SMU/Rho` at `e0df57ddab88f8356c7bef460440f477d55309af` (Rho 0.5.45,
-Desktop source 0.5.49). `components.json` selects Rho Core `19b7ed71` and the
-Plugins revision below. Use these pins instead of the older 0.5.23 example
-in the repository README. The source version does not indicate that a running
-service or a desktop installation has been replaced.
+This local integration retains the `lineex/Rho-research-workbench` changes
+from `b3704fb6` and uses the following upstream sources:
 
-Start in a **fresh copy of this workbench revision**, with an unused sibling
-directory for Plugins. The Windows checks used Node 24.24.0. In PowerShell,
-use `npm.cmd` in place of `npm` where required.
+| Component | Source revision |
+| --- | --- |
+| `YuLab-SMU/Rho` (Rho 0.5.50, Desktop source 0.5.54) | `619e4fb64d179ba32b12dbcbbe04eadd38483e5e` |
+| `YuLab-SMU/Rho-core` | `19b7ed71c349df44b9f15e44b65022e09128876b` |
+| `YuLab-SMU/Rho-plugins` before the two workbench patches | `102b517eb2e44df672feb0280b97fabdd11d7395` |
+
+`components.json` pins Core and Plugins. The application and lockfile resolve
+plugin packages from **`../Rho-plugins-integrated`**. The source versions do not
+identify the service already running on your machine or update an installed
+desktop application.
+
+Start in a **fresh copy of this integrated workbench**, with an unused sibling
+directory for Plugins. Use Node 22.22.3+ on 22.x, 24.15.0+ on 24.x, or 26.x.
+In Windows PowerShell, use `npm.cmd` in place of `npm` where required.
 
 ```sh
-git clone https://github.com/YuLab-SMU/Rho-plugins.git ../Rho-plugins
-git -C ../Rho-plugins checkout --detach 9e24173f48a789f34be34f2608381882b136138a
+git clone https://github.com/YuLab-SMU/Rho-plugins.git ../Rho-plugins-integrated
+git -C ../Rho-plugins-integrated switch --detach 102b517eb2e44df672feb0280b97fabdd11d7395
 node scripts/setup/apply-plugins-patch.mjs
-# Optional Windows Codex writer check, selected in the local verification:
 node scripts/setup/apply-codex-writer-lock-patch.mjs
-npm --prefix ../Rho-plugins ci
-npm --prefix ../Rho-plugins run build
+npm --prefix ../Rho-plugins-integrated ci
+npm --prefix ../Rho-plugins-integrated run build
 npm ci
 npm run build
 npm run check:contracts
 npm run check:pack
 ```
 
-The first patch supplies the workbench's media formats, file handling, activity
-and Markdown citation support. It includes the former Zotero patch. The second
-is the independent [Codex writer check](records/CODEX-WRITER-LOCK.md).
-Both scripts verify their own input and output hashes. They leave the selected
-changes staged in the Plugins checkout, whose HEAD stays at the upstream pin.
-Build Plugins before the application: an unpatched checkout lacks the format
-exports used by the workbench.
+The scripts apply two independent patches from `patches/`:
+
+- `rho-plugins-workbench.patch` supplies the Zotero Library UI package, Markdown
+  citations, media formats, file handling, Agent activity, translations and tests.
+- `rho-plugins-codex-writer-lock.patch` updates Windows native session handling
+  and its tests. See the [writer-lock incident](records/CODEX-WRITER-LOCK.md)
+  for background; use the pin and paths above for this build.
+
+Each matching `.json` manifest records the patch SHA-256 and the before/after
+hashes for its files. Both scripts leave the changes staged at the pinned HEAD.
+They can run in either order and verify an already applied patch on repeat.
+If a target differs from both the base and the expected result, preserve the
+local changes and review them before proceeding. Build Plugins first: the
+application needs the additional packages and format exports.
+
+For a separate local trial, use fresh project and state directories with the
+built CLI. This starts the workbench service and opens the browser, not Electron:
+
+```sh
+node dist/cli.js --root ../trial-projects --state-dir ../trial-state --example on --open
+```
 
 ## Native state
 
@@ -69,8 +90,51 @@ existing unsaved edits, and save only when the buffer was already clean.
 
 Use **Settings & tools** to switch between English and Simplified Chinese.
 An editable local project exposes **Manuscript** even before a final draft is
-selected. See [Writing](WRITING.md) for the DOCX and citation controls and
+selected. See [Writing](WRITING.md) for the Zotero Library, metadata and
+abstract scans, DOCX review, and Windows conversion of a legacy DOC to an
+editable DOCX copy. See
 [Research work tree](CONVERSATION-BRANCHES.md) for returning branch results.
+
+## WebDAV snapshots
+
+Open **Settings & tools → WebDAV sync** in the local browser, not a paired
+tab. Each Rho service has its own profile. Use a separate remote directory
+for each independent workspace.
+
+1. Enter an existing writable HTTPS folder, your WebDAV username and app
+   password. Choose a separate encryption passphrase of at least 10 characters.
+   Keep the passphrase somewhere independent of the computer and the server.
+   Windows protects the local settings for the current Windows account.
+2. Expand **Projects included**. By default, only registered projects under
+   the root and managed workspaces are selected. **Include registered projects
+   outside the root** also covers future registrations outside it. Save edits
+   and pause jobs that write related files: SQLite databases use online
+   backups, but the snapshot is not a transaction across files.
+3. **Test connection** creates the `rho-sync-v1` directories and checks a
+   temporary object, not project files. The server must support strong ETags
+   and conditional writes. **Save settings** does not start an upload.
+   Choose **Sync now → Confirm upload**. Optional uploads run every 5–1440
+   minutes while the service is running. Each successful upload publishes
+   a verified index last; unchanged content reuses existing encrypted blocks.
+4. Choose **View snapshots → Restore a copy** and confirm a version. The list
+   shows up to 100 recent versions. Use **Open folder** on a project under
+   `Rho-WebDAV-restore-…/projects/`. The copy has a new project identity;
+   original events may retain their source IDs. It does not merge changes
+   between devices. **Forget settings** leaves the remote files intact.
+
+The upload includes saved project files, project history, a portable catalogue,
+available layout templates and filtered Agent settings. Plugin inventory and
+aggregate receipt counts are for reference only, not automatic reinstallation
+or replay. Attached sources are not followed, including nested source folders.
+A directory explicitly registered as its own project is evaluated separately.
+External Zotero libraries are not scanned. To include a metadata export, save
+the [JSONL file](WRITING.md#scan-metadata-abstracts-and-attachment-coverage)
+inside a selected project before uploading.
+
+Unsaved buffers, browser preferences, machine credentials, session leases,
+linked files, Git metadata and caches are outside the backup. Filename filters
+do not redact private information embedded in ordinary files or project history.
+Check the excluded path count and test a restore before relying on a remote copy.
 
 ## Checks
 
@@ -85,6 +149,19 @@ in Studio, opens and closes the Review drawer, and checks the narrow viewport fo
 overflow. It needs a local Rho Core, Rscript and Chrome or Edge; configure
 `RHO_CORE_BINARY`, `RHO_RSCRIPT`, or `RHO_UI_CHROME` when they are not discoverable.
 The check owns its service and state directory and does not restart a user's Rho.
-The second browser scenario changes language while editing an idea, selects
+The other browser scenario changes language while editing an idea, selects
 a Chinese-named manuscript and opens the DOCX citation controls. It verifies
 that merely opening the document leaves the file byte-for-byte unchanged.
+
+After building both repositories, run the focused checks from this directory:
+
+```sh
+node --test test/plugin-view-selection.test.mjs test/zotero.test.mjs ../Rho-plugins-integrated/test/zotero-ui.test.mjs
+node --test test/word-copy.test.mjs test/docx-review.test.mjs test/docx-zotero-browser.test.mjs test/docx-zotero-controls.test.mjs
+```
+
+These tests use fixtures, not your Zotero library. For a separate Windows
+round trip, save and close Word first, then run `node scripts/checks/word-roundtrip.mjs`
+with desktop Word, PowerShell 7 and Chrome available. It creates a temporary
+DOC, converts it, edits and reviews the DOCX in Rho, and checks a legacy export
+in Word. It does not exercise a live Zotero citation dialog.

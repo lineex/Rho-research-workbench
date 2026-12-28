@@ -1,4 +1,5 @@
 import { ObservationClient, httpObservation, type observationLimits, type ConversationDelta, type FullSnapshot, type FullSnapshotInput, type WorkspaceSnapshot } from './observation.js';
+import { requestTimeout } from './request-timeout.js';
 
 // This entry deliberately imports neither Node, the DOM nor optional owners.
 // A tab opened on this machine needs no credential: the service authorizes the same-origin
@@ -147,6 +148,131 @@ export interface BrowserProcessRestartReply {
   url: string;
   buildId?: string;
 }
+export type WebdavAction = 'status' | 'test' | 'save' | 'sync' | 'preview' | 'restore' | 'forget';
+export interface WebdavStatus {
+  configured: boolean; url: string; username: string; intervalMinutes: number; includeExternal: boolean;
+  hasPassword: boolean; persistent: boolean; root: string; projects: number; external: number;
+  scope?: Array<{ id: string; name: string; external: boolean }>;
+  busy: string; error?: string;
+  last?: { at: string; action: string; files: number; bytes: number; uploaded: number; skipped: number; folder?: string; version?: string };
+  versions?: Array<{ id: string; at: string; files: number; bytes: number }>;
+}
+export type LocalAppIcon =
+  | 'grid'
+  | 'server'
+  | 'chart'
+  | 'prompt'
+  | 'globe'
+  | 'layers'
+  | 'spark'
+  | 'monitor'
+  | 'workflow';
+export interface LocalAppSummary {
+  id: string;
+  kind: 'builtin-hoploom' | 'custom';
+  name: string;
+  description: string;
+  icon: LocalAppIcon;
+  available: boolean;
+  unavailableReason?: string;
+  url?: string;
+  command?: string;
+  cwd?: string;
+  status: 'stopped' | 'starting' | 'running' | 'error';
+  managed: boolean;
+  pid?: number;
+  startedAt?: string;
+  lastError?: string;
+  logsTail?: string;
+  embedUrl?: string;
+}
+export interface SaveLocalAppInput {
+  id?: string;
+  name: string;
+  url: string;
+  command?: string;
+  cwd?: string;
+  icon?: LocalAppIcon;
+  description?: string;
+}
+export type LocalMcpSourceId =
+  | 'project-mcp'
+  | 'claude-project'
+  | 'claude-code'
+  | 'codex'
+  | 'antigravity'
+  | 'cursor'
+  | 'cursor-project'
+  | 'opencode'
+  | 'opencode-project'
+  | 'gemini-cli'
+  | 'workbuddy'
+  | 'codebuddy'
+  | 'claude-desktop'
+  | 'deepseek-harness';
+export type LocalMcpTransport = 'stdio' | 'http' | 'sse' | 'unknown';
+export interface LocalMcpSourceSummary {
+  id: LocalMcpSourceId;
+  label: string;
+  agent: string;
+  scope: 'project' | 'user';
+  path: string;
+  exists: boolean;
+  writable: boolean;
+  format: 'mcpServers-json' | 'claude-project-json' | 'opencode-json' | 'codex-toml' | 'dsh-yaml';
+  serverCount: number;
+  problem?: string;
+}
+export interface LocalMcpServerSummary {
+  id: string;
+  sourceId: LocalMcpSourceId;
+  sourceLabel: string;
+  agent: string;
+  scope: 'project' | 'user';
+  configPath: string;
+  writable: boolean;
+  name: string;
+  transport: LocalMcpTransport;
+  enabled: boolean;
+  command?: string;
+  args?: string[];
+  url?: string;
+  cwd?: string;
+  envKeys: string[];
+  headerKeys: string[];
+  isRhoServer: boolean;
+}
+export interface LocalMcpInventory {
+  sources: LocalMcpSourceSummary[];
+  servers: LocalMcpServerSummary[];
+  scannedAt: string;
+}
+export interface SaveLocalMcpInput {
+  projectId?: string;
+  sourceId: LocalMcpSourceId;
+  name: string;
+  previousName?: string;
+  transport: 'stdio' | 'http' | 'sse';
+  command?: string;
+  args?: string[];
+  url?: string;
+  cwd?: string;
+  enabled?: boolean;
+  env?: Record<string, string | null>;
+  headers?: Record<string, string | null>;
+}
+export interface TestLocalMcpResult {
+  ok: boolean;
+  transport: LocalMcpTransport;
+  latencyMs: number;
+  status?: number;
+  protocolVersion?: string;
+  serverInfo?: { name: string; version?: string };
+  toolCount?: number;
+  tools?: Array<{ name: string; description?: string }>;
+  note?: string;
+  error?: string;
+}
 // The error half of the envelope comes from the contract's published error object.
 
 // Owner paths carry the host separator, so a Windows root arrives as C:\work\atlas.
@@ -193,7 +319,7 @@ export class BrowserClient {
     const fetcher = this.fetcher;
     const response = await fetcher(new URL('/api/v2/' + method, this.connection.url), {
       method: 'POST', credentials: 'omit', headers: { ...(this.connection.token ? { authorization: 'Bearer ' + this.connection.token } : {}), 'content-type': 'application/json' },
-      body: JSON.stringify(input), signal: signal ?? AbortSignal.timeout(30000),
+      body: JSON.stringify(input), signal: signal ?? AbortSignal.timeout(requestTimeout(method)),
     });
     const result = await response.json();
     if (!result.ok) throw new BrowserApiError(result.error);
@@ -211,6 +337,9 @@ export class BrowserClient {
   }
   async zoteroDocument(action: 'start' | 'poll' | 'respond' | 'cancel', input: Record<string, unknown>): Promise<{ id: string; sequence: number; pending: boolean; done: boolean; cancelled: boolean; error?: string; request?: { command: string; arguments: unknown[] } }> {
     return this.browserPost('/api/rho/zotero-document/' + action, input);
+  }
+  async convertWordCopy(projectId: string, path: string, confirmed: true): Promise<{ path: string }> {
+    return this.browserPost('/api/rho/docx/convert', { projectId, path, confirmed }, AbortSignal.timeout(110000));
   }
   async docxStatus(projectId: string, path: string, signal?: AbortSignal): Promise<DocxStatus> {
     const fetcher = this.fetcher;
@@ -256,6 +385,43 @@ export class BrowserClient {
   }
   async restartService(input: { ifStale?: boolean; stopSessions?: boolean } = {}, signal?: AbortSignal): Promise<BrowserProcessRestartReply> {
     return this.browserPost('/api/browser/processes/restart', input, signal);
+  }
+  async webdav(action: WebdavAction, input: Record<string, unknown> = {}, signal?: AbortSignal): Promise<WebdavStatus> {
+    const transfer = action === 'sync' || action === 'restore';
+    return this.browserPost('/api/browser/webdav/' + action, input, signal ?? AbortSignal.timeout(transfer ? 6 * 3600_000 : 90_000));
+  }
+  async localAppsList(signal?: AbortSignal): Promise<{ apps: LocalAppSummary[] }> {
+    return this.browserPost('/api/browser/apps/list', {}, signal);
+  }
+  async localAppOpen(input: { id: string; projectId?: string; restart?: boolean }, signal?: AbortSignal): Promise<{ app: LocalAppSummary; embedUrl?: string }> {
+    return this.browserPost('/api/browser/apps/open', input, signal);
+  }
+  async localAppStop(input: { id: string }, signal?: AbortSignal): Promise<{ app: LocalAppSummary | null; apps: LocalAppSummary[] }> {
+    return this.browserPost('/api/browser/apps/stop', input, signal);
+  }
+  async localAppSave(input: SaveLocalAppInput, signal?: AbortSignal): Promise<{ app: LocalAppSummary; apps: LocalAppSummary[] }> {
+    return this.browserPost('/api/browser/apps/save', input as unknown as Record<string, unknown>, signal);
+  }
+  async localAppRemove(input: { id: string }, signal?: AbortSignal): Promise<{ apps: LocalAppSummary[] }> {
+    return this.browserPost('/api/browser/apps/remove', input, signal);
+  }
+  async localMcpList(input: { projectId?: string } = {}, signal?: AbortSignal): Promise<LocalMcpInventory> {
+    return this.browserPost('/api/browser/mcp/list', input, signal);
+  }
+  async localMcpSave(input: SaveLocalMcpInput, signal?: AbortSignal): Promise<LocalMcpInventory> {
+    return this.browserPost('/api/browser/mcp/save', input as unknown as Record<string, unknown>, signal);
+  }
+  async localMcpToggle(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string; enabled: boolean }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+    return this.browserPost('/api/browser/mcp/toggle', input, signal);
+  }
+  async localMcpRemove(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+    return this.browserPost('/api/browser/mcp/remove', input, signal);
+  }
+  async localMcpSync(input: { projectId?: string; fromSourceId: LocalMcpSourceId; toSourceId: LocalMcpSourceId; name: string; targetName?: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+    return this.browserPost('/api/browser/mcp/sync', input, signal);
+  }
+  async localMcpTest(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string }, signal?: AbortSignal): Promise<TestLocalMcpResult> {
+    return this.browserPost('/api/browser/mcp/test', input, signal);
   }
   private async browserPost<T>(pathname: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const fetcher = this.fetcher;

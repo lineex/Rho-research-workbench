@@ -219,17 +219,25 @@ test('doctor repair reconciles a missing manifest-owned shim without touching an
     const packageRoot = path.join(f.root, 'package');
     const target = path.join(packageRoot, 'dist', 'cli.js');
     const shim = path.join(f.root, 'bin', process.platform === 'win32' ? 'rho.cmd' : 'rho');
-    const unrelated = path.join(f.root, 'bin', 'other');
+    const other = path.join(f.root, 'bin', 'other');
+    let unrelated = other;
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.mkdir(path.dirname(shim), { recursive: true });
     await fs.writeFile(target, '#!/usr/bin/env node\n');
-    await fs.symlink(target, unrelated);
+    try { await fs.symlink(target, other); }
+    catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      await fs.symlink(path.dirname(target), other, 'junction');
+      unrelated = path.join(other, path.basename(target));
+    }
+    assert.ok((await fs.lstat(other)).isSymbolicLink());
     await writeFoundationJson(f.paths.manifest, { schemaVersion: 1, product: 'Rho', installationId: 'fixture', paths: {}, bins: [{ name: 'rho', path: shim, target }], profiles: {}, hosts: [], operations: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const before = await repairFoundation(f.paths);
     assert.ok(before.repaired.includes('bin:rho'));
     const targetReal = await fs.realpath(target);
     if (process.platform === 'win32') assert.match(await fs.readFile(shim, 'utf8'), /cli\.js/);
     else assert.equal(await fs.realpath(shim), targetReal);
+    assert.ok((await fs.lstat(other)).isSymbolicLink());
     assert.equal(await fs.realpath(unrelated), targetReal);
   } finally { await f.cleanup(); }
 });

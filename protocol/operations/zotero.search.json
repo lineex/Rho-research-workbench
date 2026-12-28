@@ -3,6 +3,10 @@
   "inputSchema": {
     "additionalProperties": false,
     "properties": {
+      "collection": {
+        "pattern": "^[A-Z0-9]{8}$",
+        "type": "string"
+      },
       "limit": {
         "maximum": 30,
         "minimum": 1,
@@ -108,5 +112,5 @@
     ],
     "type": "object"
   },
-  "description": "Person at this machine only: search the local Zotero library through its loopback MCP endpoint. Returns bounded bibliographic metadata."
+  "description": "Search the local Zotero library by query and optional collection. Returns paginated bibliographic metadata and item keys for citation or export."
 }

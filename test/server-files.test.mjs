@@ -58,7 +58,7 @@ esac
   ];
   await call('composition.apply', { compositionId: 'workspace', expectedVersion: 0, changeId: 'open', operations: [{ op: 'replace', rootId: 'layout', nodes }] });
   try { ({ browser } = await launchCaptureBrowser()); } catch { return t.skip('Local Chrome unavailable'); }
-  const page = await browser.newPage({ viewport: { width: 1320, height: 790 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1320, height: 790 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.setDefaultTimeout(9000);

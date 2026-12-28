@@ -116,7 +116,7 @@ test('Episode 2 ("Can a person read the answer?"): stale Project notes badges, 1
     const afterGraph = await admin.call('graph.read', { projectId: proj.id, mode: 'overview' });
     assert.equal(afterGraph.staleClaims.total, 1, 'server work graph must detect 1 stale claim after CSV mutation');
 
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     page.on('pageerror', err => pageErrors.push(String(err)));
     page.on('console', msg => {

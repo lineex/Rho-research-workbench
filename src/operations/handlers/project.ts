@@ -10,7 +10,16 @@ import { projectWork } from '../../project-work.js';
 import { describeProjectPaths } from '../../project-paths.js';
 import { type ServicePorts, type ProjectCall, type ServiceCall } from '../context.js';
 import { readManuscript } from '../../manuscript.js';
-import { zoteroCitation, zoteroSearch, zoteroStyles } from '../../zotero.js';
+import {
+  zoteroAnalysisPage,
+  zoteroCitation,
+  zoteroCollections,
+  zoteroDetails,
+  zoteroExport,
+  zoteroImportAttachment,
+  zoteroSearch,
+  zoteroStyles,
+} from '../../zotero.js';
 import { runFacts } from '../facts.js';
 import { projectRemovalLimits } from '../limits.js';
 
@@ -218,6 +227,7 @@ export async function projectMembership(this: ServicePorts, { method, principal,
   this.workGraph.closeProject(p.id);
   this.visualLens.clearProject(p.id);
   return this.serial('projects', async () => {
+    await this.hosts.releaseProject(p.id);
     // A removed project must release its SQLite writer before its folder is
     // forgotten. This also matters for `rho remove --missing`: on Windows an
     // open SQLite handle can otherwise keep the deleted .rho/db files locked.
@@ -358,19 +368,53 @@ export async function projectManuscriptSet(this: ServicePorts, { principal, b, p
   });
 }
 
+function localZoteroReader(principal: ProjectCall['principal']) {
+  requireThat(principal.id === localBrowserId || principal.id.startsWith('agent:'), 'scope', 'Local Zotero is available only to this machine and its connected Agent.');
+}
+
 export async function zoteroSearchRoute(this: ServicePorts, { principal, b }: ProjectCall) {
-  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
-  return zoteroSearch(b.q, b.limit ?? 20, b.offset ?? 0);
+  localZoteroReader(principal);
+  return zoteroSearch(b.q, b.limit ?? 20, b.offset ?? 0, b.collection);
 }
 
 export async function zoteroStylesRoute(this: ServicePorts, { principal, b }: ProjectCall) {
-  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
+  localZoteroReader(principal);
   return zoteroStyles(b.filter);
 }
 
 export async function zoteroCitationRoute(this: ServicePorts, { principal, b }: ProjectCall) {
-  requireThat(principal.id === localBrowserId, 'scope', 'Local Zotero belongs to the browser on this machine.');
+  localZoteroReader(principal);
   return zoteroCitation(b.itemKeys, b.style, b.mode);
+}
+
+export async function zoteroCollectionsRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  localZoteroReader(principal);
+  return zoteroCollections(b.limit ?? 100, b.offset ?? 0, b.parentCollection);
+}
+
+export async function zoteroDetailsRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  localZoteroReader(principal);
+  return zoteroDetails(b.itemKey);
+}
+
+export async function zoteroExportRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  localZoteroReader(principal);
+  return zoteroExport(b.itemKeys, b.format ?? 'biblatex');
+}
+
+export async function zoteroAnalysisPageRoute(this: ServicePorts, { principal, b }: ProjectCall) {
+  localZoteroReader(principal);
+  return zoteroAnalysisPage(b.limit ?? 20, b.offset ?? 0, b.collection);
+}
+
+export async function zoteroImportRoute(this: ServicePorts, { principal, b, p }: ProjectCall) {
+  requireThat(principal.id === localBrowserId, 'scope', 'Only the local browser can import a project file into Zotero.');
+  requireThat(!b.path.split(/[\\/]/).some((part: string) => ['.rho', '.git'].includes(part)), 'scope', 'Rho owner and Git metadata are not importable project documents.');
+  const target = await confined(p.root, b.path.replace(/\\/g, '/'));
+  const stat = await fs.lstat(target);
+  requireThat(stat.isFile() && !stat.isSymbolicLink(), 'invalid', 'Choose a regular project file to import into Zotero.');
+  requireThat(stat.size <= 100 * 1024 * 1024, 'limit', 'The selected Zotero attachment exceeds 100 MiB.', { limit: 'zotero.importBytes', maximum: 100 * 1024 * 1024 });
+  return zoteroImportAttachment(target, b.itemKey, b.linkMode ?? 'imported_file');
 }
 
 export async function projectTableSnapshot(this: ServicePorts, { principal, b, p, owners }: ProjectCall) {

@@ -30,7 +30,8 @@ test('project.reveal reveals a listed project folder only for the local browser'
     // Operator token and external Agent grants are refused.
     await assert.rejects(operator.call('project.reveal', { projectId: project.id }), kind('unauthorized'));
     const grant = await operator.call('session.grant', { projectId: project.id, externalSessionId: 'agent-reveal-test', methods: ['project.entries'] });
-    const agent = new RhoClient({ url: service.url, token: grant.token });
+    const agent = await RhoClient.fromFile(grant.connectionFile);
+    assert.ok(Array.isArray((await agent.call('project.entries', { projectId: project.id })).entries));
     await assert.rejects(agent.call('project.reveal', { projectId: project.id }), e => ['unauthorized', 'scope'].includes(e?.error?.kind));
 
     // Paired browser links are refused because project.reveal is local-only.
@@ -59,7 +60,11 @@ test('project.reveal reveals a listed project folder only for the local browser'
     assert.deepEqual(revealed, [project.root]);
 
     // Missing project folders return a clean not_found refusal without calling the OS helper.
-    await fs.rm(project.root, { recursive: true, force: true });
+    // Release the live SQLite writer before simulating a folder removed outside Rho on Windows.
+    // Keep the project listed and the service running for the same local browser request.
+    assert.equal(await fs.realpath(project.root), path.join(await fs.realpath(root), 'alpha'));
+    await service.plugins.records.get(project.id)?.store.close();
+    await fs.rm(project.root, { recursive: true, force: true, maxRetries: 5 });
     const missing = await localCall(service.url, 'project.reveal', { projectId: project.id });
     assert.equal(missing.ok, false);
     assert.equal(missing.error.kind, 'not_found');

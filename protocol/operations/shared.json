@@ -3140,11 +3140,29 @@
       ],
       "type": "object"
     },
-    "closeOutput_5270acc2": {
+    "clonedFrom_d9a65b97": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "closeOutput_4f81a0c1": {
       "additionalProperties": false,
       "properties": {
         "terminal": {
-          "$ref": "shared.json#/definitions/terminal_5ec046a6"
+          "$ref": "shared.json#/definitions/terminal_30449af2"
         }
       },
       "required": [
@@ -4166,14 +4184,14 @@
       ],
       "type": "object"
     },
-    "decideOutput_a5b210ca": {
+    "decideOutput_f749184c": {
       "additionalProperties": true,
       "properties": {
         "conversation": {
           "$ref": "shared.json#/definitions/childrenItem_3b42e827"
         },
         "turn": {
-          "$ref": "shared.json#/definitions/turn_1336fb70"
+          "$ref": "shared.json#/definitions/turn_67425b06"
         }
       },
       "required": [
@@ -4474,6 +4492,42 @@
         "question",
         "compositionId"
       ],
+      "type": "object"
+    },
+    "defaults_fd0e8995": {
+      "additionalProperties": false,
+      "properties": {
+        "sidePanel": {
+          "enum": [
+            "agent",
+            "notes",
+            "none"
+          ]
+        },
+        "studioMode": {
+          "enum": [
+            "split",
+            "time"
+          ]
+        },
+        "themeMode": {
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "themePreset": {
+          "enum": [
+            "ink",
+            "sage",
+            "warm-paper",
+            "graphite",
+            "obsidian"
+          ]
+        }
+      },
+      "required": [],
       "type": "object"
     },
     "deleteInput_3e9ad2a2": {
@@ -6531,6 +6585,93 @@
       "maxItems": 128,
       "type": "array"
     },
+    "itemItem_0152d2f6": {
+      "additionalProperties": true,
+      "properties": {
+        "abstract": {
+          "type": "string"
+        },
+        "abstractAvailable": {
+          "type": "boolean"
+        },
+        "abstractKnown": {
+          "type": "boolean"
+        },
+        "attachments": {
+          "anyOf": [
+            {
+              "items": {
+                "additionalProperties": true,
+                "properties": {
+                  "contentType": {
+                    "type": "string"
+                  },
+                  "key": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "linkMode": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "title",
+                  "contentType",
+                  "linkMode"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creators": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "doi": {
+          "type": "string"
+        },
+        "itemType": {
+          "type": "string"
+        },
+        "key": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "publicationTitle": {
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "title",
+        "creators",
+        "date",
+        "publicationTitle",
+        "doi",
+        "itemType",
+        "abstract",
+        "abstractAvailable",
+        "abstractKnown",
+        "attachments"
+      ],
+      "type": "object"
+    },
     "items_71171dc2": {
       "items": {
         "additionalProperties": false,
@@ -6924,6 +7065,64 @@
         "digest"
       ],
       "type": "object"
+    },
+    "markets_92abc7d9": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "checkedAt": {
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fetchedAt": {
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "templates": {
+            "$ref": "shared.json#/definitions/templates_029e3ab7"
+          },
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "title",
+          "revision",
+          "digest",
+          "fetchedAt",
+          "checkedAt",
+          "error",
+          "templates"
+        ],
+        "type": "object"
+      },
+      "type": "array"
     },
     "markets_e4f01a6b": {
       "items": {
@@ -7509,6 +7708,84 @@
           "type": "object"
         }
       ]
+    },
+    "nodes_bb282d21": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": "array"
+          },
+          "component": {
+            "maxLength": 96,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "group",
+              "view"
+            ]
+          },
+          "presentation": {
+            "additionalProperties": false,
+            "properties": {
+              "axis": {
+                "enum": [
+                  "horizontal",
+                  "vertical"
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "tabs",
+                  "split"
+                ]
+              },
+              "weights": {
+                "items": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100,
+                  "type": "number"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "required": [
+              "mode"
+            ],
+            "type": "object"
+          },
+          "props": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "version": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "maxItems": 64,
+      "minItems": 1,
+      "type": "array"
     },
     "nodes_c5ae7c3b": {
       "items": {
@@ -9976,6 +10253,38 @@
       },
       "type": "array"
     },
+    "recommendedPlugins_2c21985f": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,95}$",
+            "type": "string"
+          },
+          "marketUrl": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
     "region_b3dab454": {
       "additionalProperties": false,
       "properties": {
@@ -10944,6 +11253,24 @@
         }
       ]
     },
+    "schema_1b53976e": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "const": "add"
+        },
+        "url": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "url"
+      ],
+      "type": "object"
+    },
     "schema_3e53d23d": {
       "additionalProperties": false,
       "properties": {
@@ -11429,135 +11756,7 @@
       ],
       "type": "object"
     },
-    "sessionItem_a9183645": {
-      "additionalProperties": false,
-      "properties": {
-        "agentRole": {
-          "type": "string"
-        },
-        "bytes": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "continueWith": {
-          "anyOf": [
-            {
-              "enum": [
-                "claude-acp",
-                "codex-acp",
-                "acp",
-                null
-              ]
-            },
-            {
-              "pattern": "^acp:[a-z0-9][a-z0-9-]{0,39}$",
-              "type": "string"
-            }
-          ]
-        },
-        "conversationId": {
-          "type": "string"
-        },
-        "id": {
-          "pattern": "^x-[a-f0-9]{64}$",
-          "type": "string"
-        },
-        "inputOwner": {
-          "const": "external"
-        },
-        "lastAt": {
-          "type": "string"
-        },
-        "observedAt": {
-          "type": "string"
-        },
-        "omittedTurns": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "open": {
-          "anyOf": [
-            {
-              "type": "null"
-            },
-            {
-              "additionalProperties": false,
-              "properties": {
-                "pid": {
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "since": {
-                  "type": "string"
-                },
-                "where": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "where"
-              ],
-              "type": "object"
-            }
-          ]
-        },
-        "parentSessionId": {
-          "type": "string"
-        },
-        "problem": {
-          "type": "string"
-        },
-        "producer": {
-          "type": "string"
-        },
-        "resume": {
-          "type": "string"
-        },
-        "sessionId": {
-          "type": "string"
-        },
-        "sourceCursor": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "state": {
-          "enum": [
-            "running",
-            "completed",
-            "failed",
-            "stopped",
-            "unknown"
-          ]
-        },
-        "subagent": {
-          "type": "boolean"
-        },
-        "title": {
-          "type": "string"
-        },
-        "turns": {
-          "minimum": 0,
-          "type": "integer"
-        },
-        "where": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "producer",
-        "sessionId",
-        "title",
-        "lastAt",
-        "observedAt",
-        "state",
-        "turns",
-        "sourceCursor",
-        "omittedTurns"
-      ],
-      "type": "object"
-    },
-    "sessionItem_d37a273c": {
+    "sessionItem_93d8cad5": {
       "additionalProperties": false,
       "properties": {
         "cells": {
@@ -11620,6 +11819,17 @@
           "enum": [
             "r",
             "python"
+          ]
+        },
+        "lastHeartbeatAt": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "loginHost": {
@@ -11834,7 +12044,135 @@
       ],
       "type": "object"
     },
-    "setOutput_0a876003": {
+    "sessionItem_a9183645": {
+      "additionalProperties": false,
+      "properties": {
+        "agentRole": {
+          "type": "string"
+        },
+        "bytes": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "continueWith": {
+          "anyOf": [
+            {
+              "enum": [
+                "claude-acp",
+                "codex-acp",
+                "acp",
+                null
+              ]
+            },
+            {
+              "pattern": "^acp:[a-z0-9][a-z0-9-]{0,39}$",
+              "type": "string"
+            }
+          ]
+        },
+        "conversationId": {
+          "type": "string"
+        },
+        "id": {
+          "pattern": "^x-[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "inputOwner": {
+          "const": "external"
+        },
+        "lastAt": {
+          "type": "string"
+        },
+        "observedAt": {
+          "type": "string"
+        },
+        "omittedTurns": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "open": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "pid": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "since": {
+                  "type": "string"
+                },
+                "where": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "where"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "parentSessionId": {
+          "type": "string"
+        },
+        "problem": {
+          "type": "string"
+        },
+        "producer": {
+          "type": "string"
+        },
+        "resume": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sourceCursor": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "running",
+            "completed",
+            "failed",
+            "stopped",
+            "unknown"
+          ]
+        },
+        "subagent": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "turns": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "where": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "producer",
+        "sessionId",
+        "title",
+        "lastAt",
+        "observedAt",
+        "state",
+        "turns",
+        "sourceCursor",
+        "omittedTurns"
+      ],
+      "type": "object"
+    },
+    "setOutput_52b33c5d": {
       "additionalProperties": false,
       "properties": {
         "copies": {
@@ -11877,6 +12215,17 @@
               "label": {
                 "minLength": 1,
                 "type": "string"
+              },
+              "lastHeartbeatAt": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "placeId": {
                 "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$",
@@ -12423,11 +12772,11 @@
       },
       "type": "array"
     },
-    "startOutput_01f8b8cd": {
+    "startOutput_4ebcc7a4": {
       "additionalProperties": false,
       "properties": {
         "session": {
-          "$ref": "shared.json#/definitions/sessionItem_d37a273c"
+          "$ref": "shared.json#/definitions/sessionItem_93d8cad5"
         }
       },
       "required": [
@@ -12801,7 +13150,198 @@
       ],
       "type": "object"
     },
-    "terminal_5ec046a6": {
+    "templateItem_dabc16b0": {
+      "additionalProperties": true,
+      "properties": {
+        "author": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "clonedFrom": {
+          "$ref": "shared.json#/definitions/clonedFrom_d9a65b97"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "defaults": {
+          "$ref": "shared.json#/definitions/defaults_fd0e8995"
+        },
+        "description": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "format": {
+          "const": "rho.workspace-template/1"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "market": {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "id": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            "url": {
+              "maxLength": 1024,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "url",
+            "digest"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "nodes": {
+          "$ref": "shared.json#/definitions/nodes_bb282d21"
+        },
+        "recipe": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "recommendedPlugins": {
+          "$ref": "shared.json#/definitions/recommendedPlugins_2c21985f"
+        },
+        "rootId": {
+          "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "shipped",
+            "user",
+            "market"
+          ]
+        },
+        "tags": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string"
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "id",
+        "name",
+        "description",
+        "source",
+        "rootId",
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "template_32222286": {
+      "additionalProperties": false,
+      "properties": {
+        "author": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "clonedFrom": {
+          "$ref": "shared.json#/definitions/clonedFrom_d9a65b97"
+        },
+        "defaults": {
+          "$ref": "shared.json#/definitions/defaults_fd0e8995"
+        },
+        "description": {
+          "maxLength": 400,
+          "minLength": 1,
+          "type": "string"
+        },
+        "format": {
+          "const": "rho.workspace-template/1"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        "nodes": {
+          "$ref": "shared.json#/definitions/nodes_bb282d21"
+        },
+        "recipe": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "recommendedPlugins": {
+          "$ref": "shared.json#/definitions/recommendedPlugins_2c21985f"
+        },
+        "rootId": {
+          "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 12,
+          "type": "array"
+        },
+        "version": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "id",
+        "name",
+        "description",
+        "rootId",
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "templates_029e3ab7": {
+      "items": {
+        "$ref": "shared.json#/definitions/templateItem_dabc16b0"
+      },
+      "type": "array"
+    },
+    "terminal_30449af2": {
       "additionalProperties": false,
       "properties": {
         "by": {
@@ -12851,6 +13391,48 @@
         "recording": {
           "type": "boolean"
         },
+        "remote": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "folder": {
+                  "maxLength": 1024,
+                  "type": "string"
+                },
+                "host": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "label": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "placeId": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "via": {
+                  "enum": [
+                    "hoploom",
+                    "serverctl",
+                    "ssh"
+                  ]
+                }
+              },
+              "required": [
+                "via",
+                "host",
+                "label"
+              ],
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "rows": {
           "maximum": 300,
           "minimum": 1,
@@ -12888,7 +13470,7 @@
       ],
       "type": "object"
     },
-    "turn_1336fb70": {
+    "turn_67425b06": {
       "additionalProperties": true,
       "properties": {
         "branchContext": {
@@ -13887,6 +14469,76 @@
               "minimum": 0,
               "type": "integer"
             },
+            "executionEnvironment": {
+              "additionalProperties": false,
+              "properties": {
+                "destination": {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                "explicit": {
+                  "type": "boolean"
+                },
+                "folder": {
+                  "maxLength": 512,
+                  "type": "string"
+                },
+                "label": {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "lastHeartbeatAt": {
+                  "anyOf": [
+                    {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "placeId": {
+                  "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                  "type": "string"
+                },
+                "problem": {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                "slurm": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "enum": [
+                    "online",
+                    "offline",
+                    "unchecked"
+                  ]
+                },
+                "via": {
+                  "enum": [
+                    "local",
+                    "ssh",
+                    "hoploom",
+                    "serverctl"
+                  ]
+                }
+              },
+              "required": [
+                "placeId",
+                "label",
+                "via",
+                "status",
+                "explicit"
+              ],
+              "type": "object"
+            },
+            "executionPlace": {
+              "pattern": "^[a-z][a-z0-9-]{0,31}$",
+              "type": "string"
+            },
             "figure": {
               "$ref": "shared.json#/definitions/figure_1d99e5c1"
             },
@@ -14085,7 +14737,7 @@
         }
       ]
     },
-    "uiContext_d99b171f": {
+    "uiContext_ec3df741": {
       "additionalProperties": false,
       "properties": {
         "compositionId": {
@@ -14095,6 +14747,10 @@
         "compositionVersion": {
           "minimum": 0,
           "type": "integer"
+        },
+        "executionPlace": {
+          "pattern": "^[a-z][a-z0-9-]{0,31}$",
+          "type": "string"
         },
         "figure": {
           "$ref": "shared.json#/definitions/figure_1d99e5c1"

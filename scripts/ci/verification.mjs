@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const plugins = path.resolve(root, '../Rho-plugins');
+const plugins = path.resolve(root, '../Rho-plugins-integrated');
 
 export function summarize(tap, exitCode) {
   const count = key => {

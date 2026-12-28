@@ -53,7 +53,8 @@ test('an open workspace, plugin search and table controls follow language withou
     await page.screenshot({ path: join(process.env.RHO_LANGUAGE_CAPTURE, name + '.png') });
   };
   await page.goto(service.url + '/#project=' + opened.id);
-  await exact('技能').click();
+  await page.locator('.nav-tools-trigger').click();
+  await page.locator('.nav-tools-pop').getByRole('menuitem', { name: '技能', exact: true }).click();
   const skillSearch = page.getByPlaceholder('搜索技能…');
   const query = 'Open 保存 🌱';
   await skillSearch.fill(query);
@@ -116,7 +117,7 @@ test('an open workspace, plugin search and table controls follow language withou
   assert.deepEqual(errors, []);
 });
 
-const extensionPath = fileURLToPath(new URL('../../Rho-plugins/plugins/semantic-figures', import.meta.url));
+const extensionPath = fileURLToPath(new URL('../../Rho-plugins-integrated/plugins/semantic-figures', import.meta.url));
 test('an installed HTML plugin keeps its input, figure and selection across language changes',
   { timeout: 45000, skip: !existsSync(extensionPath) && 'Needs the optional semantic-figures source' }, async t => {
     const { browser } = await launchCaptureBrowser();

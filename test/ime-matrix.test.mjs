@@ -9,7 +9,7 @@ import { CheckedClient as RhoClient } from './checked-client.mjs';
 import { launchCaptureBrowser } from '../dist/capture/browser.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
-const pluginsRoot = path.resolve(repoRoot, '..', 'Rho-plugins');
+const pluginsRoot = path.resolve(repoRoot, '..', 'Rho-plugins-integrated');
 
 test('static IME guardrails: no wall-clock 50ms heuristic, opt-in terminal Option-as-Meta, and uniform guards across key input files', async () => {
   const platformSrc = await fs.readFile(path.join(repoRoot, 'web', 'platform.ts'), 'utf8');
@@ -125,7 +125,7 @@ test('real Chrome IME matrix (CommandPalette, AnswerBoard AskBox, StickyNoteComp
     const bike = allProjects.find(p => p.id !== airq.id);
     assert.ok(bike, 'bundled example project must exist alongside r-airq');
 
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     page.on('pageerror', err => pageErrors.push(String(err)));
     page.on('console', msg => {

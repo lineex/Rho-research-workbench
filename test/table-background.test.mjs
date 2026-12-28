@@ -39,7 +39,7 @@ async function withTable(t, run) {
           props: { title: 'input.csv' }, bindings: { data: { id, version } } },
       ] }],
     });
-    const ctx = await browser.newContext({ viewport: { width: 1040, height: 738 }, reducedMotion: 'reduce' });
+    const ctx = await browser.newContext({ locale: 'en-US', viewport: { width: 1040, height: 738 }, reducedMotion: 'reduce' });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));

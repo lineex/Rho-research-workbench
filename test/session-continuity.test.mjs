@@ -145,14 +145,25 @@ test('the next message continues the same session; a held session is refused unl
   // Codex's writer lock names no process. While Rho's own connection keeps the thread open, the
   // lock is that connection's: the next message goes on in the same session.
   const lock = path.join(process.env.CODEX_HOME, 'thread-writer-locks', codexId + '.lock');
-  await fs.mkdir(path.dirname(lock), { recursive: true }); await fs.writeFile(lock, '');
-  assert.equal((await call('agent.sessions.list')).sessions.find(s => s.sessionId === codexId).open, null);
-  await call('conversation.send', { conversationId: viaCodex.conversation.conversationId, changeId: 'codex-next', text: 'More.' });
-  assert.equal((await answered(call, viaCodex.conversation.conversationId)).turns.at(-1).state, 'completed');
-  // Without that connection, a held thread is another window's.
-  process.kill((await requests()).findLast(r => r.method === 'session/prompt').pid, 'SIGKILL');
-  for (let i = 0; i < 200 && !(await call('agent.sessions.list')).sessions.find(s => s.sessionId === codexId).open; i++) await new Promise(r => setTimeout(r, 20));
-  await assert.rejects(call('conversation.send', { conversationId: viaCodex.conversation.conversationId, changeId: 'codex-held', text: 'More.' }), e => e.error?.kind === 'condition' && /open in Codex/.test(e.message));
+  await fs.mkdir(path.dirname(lock), { recursive: true });
+  // Windows distinguishes a live writer handle from an empty lock file left over after exit.
+  const writer = await fs.open(lock, 'wx+');
+  const holder = async () => (await call('agent.sessions.list')).sessions.find(s => s.sessionId === codexId).open;
+  try {
+    assert.equal(await holder(), null);
+    await call('conversation.send', { conversationId: viaCodex.conversation.conversationId, changeId: 'codex-next', text: 'More.' });
+    assert.equal((await answered(call, viaCodex.conversation.conversationId)).turns.at(-1).state, 'completed');
+    // Without that connection, a held thread is another window's.
+    process.kill((await requests()).findLast(r => r.method === 'session/prompt').pid, 'SIGKILL');
+    const deadline = Date.now() + 5000;
+    let opened;
+    while (!(opened = await holder()) && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+    assert.match(opened?.where ?? '', /^Codex/);
+    await assert.rejects(call('conversation.send', { conversationId: viaCodex.conversation.conversationId, changeId: 'codex-held', text: 'More.' }), e => e.error?.kind === 'condition' && /open in Codex/.test(e.message));
+  } finally {
+    await writer.close();
+  }
+  if (process.platform === 'win32') assert.equal(await holder(), null, 'a stale writer lock is not a live session');
   await fs.rm(lock);
 });
 
@@ -198,8 +209,17 @@ test('a session held open by the Agent the conversation\'s adapter started is th
   assert.deepEqual(read.turns.map(turn => turn.state), ['completed', 'completed']);
 });
 
-test('Antigravity sessions in the project folder are listed and read via agent.sessions.*, isolated per project, and stay read-only', async t => {
+test('Antigravity sessions in the project folder are listed and read via agent.sessions.*, isolated per project, and stay read-only without agy', async t => {
   const { root, antigravity, p, call, requests, admin, person } = await setup(t);
+  // A locally installed agy would enable native continuation. Isolate both CLI search paths.
+  const previous = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, PATH: process.env.PATH };
+  t.after(() => {
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  process.env.HOME = process.env.USERPROFILE = process.env.PATH = root;
   const agyId = 'a1b2c3d4-1111-4222-8333-444455556666';
   await fs.mkdir(path.join(antigravity, 'brain', agyId, '.system_generated', 'logs'), { recursive: true });
   const db = new Database(path.join(antigravity, 'conversation_summaries.db'));
@@ -243,6 +263,7 @@ test('Antigravity sessions in the project folder are listed and read via agent.s
   // Continuing an Antigravity session in Rho is explicitly refused as read-only.
   await assert.rejects(call('conversation.start', { changeId: 'agy-no-continue', text: 'Continue.', continue: { session: agy.id } }),
     e => e.error?.kind === 'condition' && /Antigravity/.test(e.message));
+  assert.deepEqual(await requests(), [], 'native continuation without agy starts no Agent');
 
   // Project isolation: a second project cannot list or read the Antigravity session.
   await fs.mkdir(path.join(root, 'other-agy'));

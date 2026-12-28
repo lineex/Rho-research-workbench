@@ -16,155 +16,6 @@ export interface OwnerContractSnapshot {
   readonly selected: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   readonly provenance: Readonly<Record<string, OwnerContractProvenance>>;
 }
-const _s_c19f285aa2: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "cpus": { "maximum": 1024, "minimum": 1, "type": "integer" },
-    "memoryMiB": { "maximum": 16777216, "minimum": 1, "type": "integer" },
-    "minutes": { "maximum": 525600, "minimum": 1, "type": "integer" },
-    "partition": { "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$", "type": "string" }
-  },
-  "required": ["partition", "cpus", "memoryMiB", "minutes"],
-  "type": "object"
-};
-const _s_5cf2815cf6: unknown = {
-  "anyOf": [
-    {
-      "additionalProperties": false,
-      "properties": {
-        "destination": { "pattern": "^[A-Za-z0-9_.%+@:\\[\\]/][A-Za-z0-9_.%+@:\\[\\]/-]{0,254}$", "type": "string" },
-        "folder": { "minLength": 1, "type": "string" },
-        "label": { "minLength": 1, "type": "string" },
-        "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
-        "slurm": _s_c19f285aa2
-      },
-      "required": ["placeId", "label", "destination", "folder"],
-      "type": "object"
-    },
-    { "type": "null" }
-  ]
-};
-const _s_713a3b93af: unknown = {
-  "anyOf": [
-    {
-      "additionalProperties": false,
-      "properties": { "at": { "minLength": 1, "type": "string" }, "by": { "minLength": 1, "type": "string" } },
-      "required": ["by", "at"],
-      "type": "object"
-    },
-    { "type": "null" }
-  ]
-};
-const _s_4d0400616b: unknown = {
-  "items": {
-    "additionalProperties": false,
-    "properties": {
-      "bytes": { "minimum": 0, "type": "number" },
-      "name": { "minLength": 1, "type": "string" },
-      "size": { "type": "string" },
-      "summary": { "type": "string" },
-      "type": { "type": "string" }
-    },
-    "required": ["name", "type", "size", "bytes", "summary"],
-    "type": "object"
-  },
-  "type": "array"
-};
-const _s_d37a273c72: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "cells": { "minimum": 0, "type": "integer" },
-    "checkpointId": { "anyOf": [{ "pattern": "^ckpt-[a-f0-9]{16}$", "type": "string" }, { "type": "null" }] },
-    "endedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "ending": {
-      "anyOf": [
-        { "enum": ["stopped", "exited", "disconnected", "rho-closed", "not-started"] },
-        { "type": "null" }
-      ]
-    },
-    "host": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "jobId": { "minLength": 1, "type": "string" },
-    "language": { "enum": ["r", "python"] },
-    "loginHost": { "minLength": 1, "type": "string" },
-    "notebook": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$", "type": "string" },
-    "pid": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
-    "place": _s_5cf2815cf6,
-    "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "program": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "restoredFrom": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "afterCellId": { "anyOf": [{ "pattern": "^k-[a-f0-9]{16}$", "type": "string" }, { "type": "null" }] },
-            "afterCellNumber": { "minimum": 0, "type": "integer" },
-            "checkpointId": { "pattern": "^ckpt-[a-f0-9]{16}$", "type": "string" },
-            "count": { "minimum": 0, "type": "integer" },
-            "missingPackages": { "items": { "type": "string" }, "type": "array" },
-            "restoredAt": { "minLength": 1, "type": "string" },
-            "sessionId": { "pattern": "^s-[a-f0-9]{16}$", "type": "string" },
-            "skippedCount": { "minimum": 0, "type": "integer" }
-          },
-          "required": [
-            "checkpointId",
-            "sessionId",
-            "afterCellId",
-            "afterCellNumber",
-            "restoredAt",
-            "count",
-            "skippedCount"
-          ],
-          "type": "object"
-        },
-        { "type": "null" }
-      ]
-    },
-    "sessionId": { "pattern": "^s-[a-f0-9]{16}$", "type": "string" },
-    "slurmTime": {
-      "additionalProperties": false,
-      "properties": {
-        "endAt": { "minLength": 1, "type": "string" },
-        "saveAt": { "minLength": 1, "type": "string" },
-        "source": { "enum": ["scheduler", "request"] },
-        "status": { "enum": ["scheduled", "waiting", "saving", "saved", "empty", "failed", "missed"] }
-      },
-      "required": ["endAt", "saveAt", "source", "status"],
-      "type": "object"
-    },
-    "startedAt": { "minLength": 1, "type": "string" },
-    "startedBy": { "minLength": 1, "type": "string" },
-    "state": { "enum": ["starting", "idle", "busy", "ended"] },
-    "stop": _s_713a3b93af,
-    "variables": _s_4d0400616b,
-    "variablesAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "variablesOmitted": { "minimum": 0, "type": "integer" },
-    "version": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
-  },
-  "required": [
-    "sessionId",
-    "language",
-    "state",
-    "version",
-    "pid",
-    "startedAt",
-    "startedBy",
-    "endedAt",
-    "ending",
-    "stop",
-    "problem",
-    "variables",
-    "variablesOmitted",
-    "variablesAt",
-    "cells"
-  ],
-  "type": "object"
-};
-const _s_01f8b8cde2: unknown = {
-  "additionalProperties": false,
-  "properties": { "session": _s_d37a273c72 },
-  "required": ["session"],
-  "type": "object"
-};
 const _s_0642b16617: unknown = {
   "additionalProperties": false,
   "properties": {
@@ -334,92 +185,6 @@ const _s_09f62fe403: unknown = {
     "version": { "minimum": 1, "type": "integer" }
   },
   "required": ["id", "path", "version", "content", "diskDigest", "dirty", "author", "acknowledgedAt", "undo"],
-  "type": "object"
-};
-const _s_74eadcae93: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "by": { "minLength": 1, "type": "string" },
-    "bytes": { "minimum": 0, "type": "integer" },
-    "copiedAt": { "minLength": 1, "type": "string" },
-    "modifiedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "path": { "minLength": 1, "type": "string" },
-    "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
-    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
-    "to": { "minLength": 1, "type": "string" }
-  },
-  "required": ["placeId", "path", "to", "bytes", "modifiedAt", "sha256", "copiedAt", "by"],
-  "type": "object"
-};
-const _s_f2818e4151: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "at": { "minLength": 1, "type": "string" },
-    "by": { "minLength": 1, "type": "string" },
-    "folder": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "hasSlurm": { "type": "boolean" },
-    "host": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "jsonlite": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
-    "matplotlib": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
-    "ms": { "minimum": 0, "type": "integer" },
-    "ok": { "type": "boolean" },
-    "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "python": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "r": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "system": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
-  },
-  "required": [
-    "at",
-    "by",
-    "ok",
-    "ms",
-    "system",
-    "host",
-    "folder",
-    "r",
-    "jsonlite",
-    "python",
-    "matplotlib",
-    "problem"
-  ],
-  "type": "object"
-};
-const _s_99f61a8a76: unknown = {
-  "python": { "pattern": "^[a-z][a-z0-9-]{0,31}$", "type": "string" },
-  "r": { "pattern": "^[a-z][a-z0-9-]{0,31}$", "type": "string" }
-};
-const _s_0a8760034a: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "copies": { "items": _s_74eadcae93, "type": "array" },
-    "places": {
-      "items": {
-        "additionalProperties": false,
-        "properties": {
-          "at": { "minLength": 1, "type": "string" },
-          "by": { "minLength": 1, "type": "string" },
-          "check": { "anyOf": [_s_f2818e4151, { "type": "null" }] },
-          "destination": { "pattern": "^[A-Za-z0-9_.%+@:\\[\\]/][A-Za-z0-9_.%+@:\\[\\]/-]{0,254}$", "type": "string" },
-          "folder": { "maxLength": 1024, "pattern": "^(~|~/[^\\n\\u0000]*|/[^\\n\\u0000]*)$", "type": "string" },
-          "label": { "minLength": 1, "type": "string" },
-          "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
-          "setup": { "maxLength": 4096, "type": "string" },
-          "slurm": _s_c19f285aa2,
-          "via": { "enum": ["ssh", "hoploom", "serverctl"] }
-        },
-        "required": ["placeId", "label", "via", "destination", "folder", "setup", "by", "at", "check"],
-        "type": "object"
-      },
-      "type": "array"
-    },
-    "use": {
-      "additionalProperties": false,
-      "properties": _s_99f61a8a76,
-      "required": ["r", "python"],
-      "type": "object"
-    }
-  },
-  "required": ["places", "use", "copies"],
   "type": "object"
 };
 const _s_0ba9351925: unknown = {
@@ -811,6 +576,82 @@ const _s_2fa04ee9f6: unknown = {
   "required": ["column", "descending"],
   "type": "object"
 };
+const _s_b694c7055f: unknown = {
+  "anyOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "code": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+        "signal": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+      },
+      "required": ["code", "signal"],
+      "type": "object"
+    },
+    { "type": "null" }
+  ]
+};
+const _s_713a3b93af: unknown = {
+  "anyOf": [
+    {
+      "additionalProperties": false,
+      "properties": { "at": { "minLength": 1, "type": "string" }, "by": { "minLength": 1, "type": "string" } },
+      "required": ["by", "at"],
+      "type": "object"
+    },
+    { "type": "null" }
+  ]
+};
+const _s_30449af24d: unknown = {
+  "additionalProperties": false,
+  "properties": {
+    "by": { "minLength": 1, "type": "string" },
+    "bytes": { "minimum": 0, "type": "integer" },
+    "cols": { "maximum": 500, "minimum": 2, "type": "integer" },
+    "cwd": { "type": "string" },
+    "endedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+    "exit": _s_b694c7055f,
+    "kept": { "minimum": 0, "type": "integer" },
+    "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "recording": { "type": "boolean" },
+    "remote": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "folder": { "maxLength": 1024, "type": "string" },
+            "host": { "minLength": 1, "type": "string" },
+            "label": { "minLength": 1, "type": "string" },
+            "placeId": { "maxLength": 64, "minLength": 1, "type": "string" },
+            "via": { "enum": ["hoploom", "serverctl", "ssh"] }
+          },
+          "required": ["via", "host", "label"],
+          "type": "object"
+        },
+        { "type": "null" }
+      ]
+    },
+    "rows": { "maximum": 300, "minimum": 1, "type": "integer" },
+    "shell": { "minLength": 1, "type": "string" },
+    "startedAt": { "minLength": 1, "type": "string" },
+    "terminalId": { "pattern": "^t-[a-f0-9]{16}$", "type": "string" },
+    "typedBy": _s_713a3b93af
+  },
+  "required": [
+    "terminalId",
+    "by",
+    "shell",
+    "cwd",
+    "cols",
+    "rows",
+    "startedAt",
+    "endedAt",
+    "exit",
+    "bytes",
+    "kept",
+    "problem"
+  ],
+  "type": "object"
+};
 const _s_34f5821dba: unknown = {
   "additionalProperties": false,
   "properties": {
@@ -1046,6 +887,151 @@ const _s_49e2d0706b: unknown = {
   ],
   "type": "object"
 };
+const _s_4d0400616b: unknown = {
+  "items": {
+    "additionalProperties": false,
+    "properties": {
+      "bytes": { "minimum": 0, "type": "number" },
+      "name": { "minLength": 1, "type": "string" },
+      "size": { "type": "string" },
+      "summary": { "type": "string" },
+      "type": { "type": "string" }
+    },
+    "required": ["name", "type", "size", "bytes", "summary"],
+    "type": "object"
+  },
+  "type": "array"
+};
+const _s_c19f285aa2: unknown = {
+  "additionalProperties": false,
+  "properties": {
+    "cpus": { "maximum": 1024, "minimum": 1, "type": "integer" },
+    "memoryMiB": { "maximum": 16777216, "minimum": 1, "type": "integer" },
+    "minutes": { "maximum": 525600, "minimum": 1, "type": "integer" },
+    "partition": { "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$", "type": "string" }
+  },
+  "required": ["partition", "cpus", "memoryMiB", "minutes"],
+  "type": "object"
+};
+const _s_5cf2815cf6: unknown = {
+  "anyOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "destination": { "pattern": "^[A-Za-z0-9_.%+@:\\[\\]/][A-Za-z0-9_.%+@:\\[\\]/-]{0,254}$", "type": "string" },
+        "folder": { "minLength": 1, "type": "string" },
+        "label": { "minLength": 1, "type": "string" },
+        "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
+        "slurm": _s_c19f285aa2
+      },
+      "required": ["placeId", "label", "destination", "folder"],
+      "type": "object"
+    },
+    { "type": "null" }
+  ]
+};
+const _s_93d8cad51d: unknown = {
+  "additionalProperties": false,
+  "properties": {
+    "cells": { "minimum": 0, "type": "integer" },
+    "checkpointId": { "anyOf": [{ "pattern": "^ckpt-[a-f0-9]{16}$", "type": "string" }, { "type": "null" }] },
+    "endedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+    "ending": {
+      "anyOf": [
+        { "enum": ["stopped", "exited", "disconnected", "rho-closed", "not-started"] },
+        { "type": "null" }
+      ]
+    },
+    "host": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "jobId": { "minLength": 1, "type": "string" },
+    "language": { "enum": ["r", "python"] },
+    "lastHeartbeatAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+    "loginHost": { "minLength": 1, "type": "string" },
+    "notebook": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$", "type": "string" },
+    "pid": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
+    "place": _s_5cf2815cf6,
+    "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "program": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "restoredFrom": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "afterCellId": { "anyOf": [{ "pattern": "^k-[a-f0-9]{16}$", "type": "string" }, { "type": "null" }] },
+            "afterCellNumber": { "minimum": 0, "type": "integer" },
+            "checkpointId": { "pattern": "^ckpt-[a-f0-9]{16}$", "type": "string" },
+            "count": { "minimum": 0, "type": "integer" },
+            "missingPackages": { "items": { "type": "string" }, "type": "array" },
+            "restoredAt": { "minLength": 1, "type": "string" },
+            "sessionId": { "pattern": "^s-[a-f0-9]{16}$", "type": "string" },
+            "skippedCount": { "minimum": 0, "type": "integer" }
+          },
+          "required": [
+            "checkpointId",
+            "sessionId",
+            "afterCellId",
+            "afterCellNumber",
+            "restoredAt",
+            "count",
+            "skippedCount"
+          ],
+          "type": "object"
+        },
+        { "type": "null" }
+      ]
+    },
+    "sessionId": { "pattern": "^s-[a-f0-9]{16}$", "type": "string" },
+    "slurmTime": {
+      "additionalProperties": false,
+      "properties": {
+        "endAt": { "minLength": 1, "type": "string" },
+        "saveAt": { "minLength": 1, "type": "string" },
+        "source": { "enum": ["scheduler", "request"] },
+        "status": { "enum": ["scheduled", "waiting", "saving", "saved", "empty", "failed", "missed"] }
+      },
+      "required": ["endAt", "saveAt", "source", "status"],
+      "type": "object"
+    },
+    "startedAt": { "minLength": 1, "type": "string" },
+    "startedBy": { "minLength": 1, "type": "string" },
+    "state": { "enum": ["starting", "idle", "busy", "ended"] },
+    "stop": _s_713a3b93af,
+    "variables": _s_4d0400616b,
+    "variablesAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+    "variablesOmitted": { "minimum": 0, "type": "integer" },
+    "version": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+  },
+  "required": [
+    "sessionId",
+    "language",
+    "state",
+    "version",
+    "pid",
+    "startedAt",
+    "startedBy",
+    "endedAt",
+    "ending",
+    "stop",
+    "problem",
+    "variables",
+    "variablesOmitted",
+    "variablesAt",
+    "cells"
+  ],
+  "type": "object"
+};
+const _s_4ebcc7a44a: unknown = {
+  "additionalProperties": false,
+  "properties": { "session": _s_93d8cad51d },
+  "required": ["session"],
+  "type": "object"
+};
+const _s_4f81a0c1d8: unknown = {
+  "additionalProperties": false,
+  "properties": { "terminal": _s_30449af24d },
+  "required": ["terminal"],
+  "type": "object"
+};
 const _s_52021ffc36: unknown = {
   "items": {
     "additionalProperties": false,
@@ -1055,58 +1041,91 @@ const _s_52021ffc36: unknown = {
   },
   "type": "array"
 };
-const _s_b694c7055f: unknown = {
-  "anyOf": [
-    {
-      "additionalProperties": false,
-      "properties": {
-        "code": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
-        "signal": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
-      },
-      "required": ["code", "signal"],
-      "type": "object"
-    },
-    { "type": "null" }
-  ]
-};
-const _s_5ec046a6ef: unknown = {
+const _s_74eadcae93: unknown = {
   "additionalProperties": false,
   "properties": {
     "by": { "minLength": 1, "type": "string" },
     "bytes": { "minimum": 0, "type": "integer" },
-    "cols": { "maximum": 500, "minimum": 2, "type": "integer" },
-    "cwd": { "type": "string" },
-    "endedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "exit": _s_b694c7055f,
-    "kept": { "minimum": 0, "type": "integer" },
+    "copiedAt": { "minLength": 1, "type": "string" },
+    "modifiedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+    "path": { "minLength": 1, "type": "string" },
+    "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
+    "sha256": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
+    "to": { "minLength": 1, "type": "string" }
+  },
+  "required": ["placeId", "path", "to", "bytes", "modifiedAt", "sha256", "copiedAt", "by"],
+  "type": "object"
+};
+const _s_f2818e4151: unknown = {
+  "additionalProperties": false,
+  "properties": {
+    "at": { "minLength": 1, "type": "string" },
+    "by": { "minLength": 1, "type": "string" },
+    "folder": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "hasSlurm": { "type": "boolean" },
+    "host": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "jsonlite": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+    "matplotlib": { "anyOf": [{ "type": "boolean" }, { "type": "null" }] },
+    "ms": { "minimum": 0, "type": "integer" },
+    "ok": { "type": "boolean" },
     "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "recording": { "type": "boolean" },
-    "rows": { "maximum": 300, "minimum": 1, "type": "integer" },
-    "shell": { "minLength": 1, "type": "string" },
-    "startedAt": { "minLength": 1, "type": "string" },
-    "terminalId": { "pattern": "^t-[a-f0-9]{16}$", "type": "string" },
-    "typedBy": _s_713a3b93af
+    "python": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "r": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
+    "system": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
   },
   "required": [
-    "terminalId",
+    "at",
     "by",
-    "shell",
-    "cwd",
-    "cols",
-    "rows",
-    "startedAt",
-    "endedAt",
-    "exit",
-    "bytes",
-    "kept",
+    "ok",
+    "ms",
+    "system",
+    "host",
+    "folder",
+    "r",
+    "jsonlite",
+    "python",
+    "matplotlib",
     "problem"
   ],
   "type": "object"
 };
-const _s_5270acc246: unknown = {
+const _s_99f61a8a76: unknown = {
+  "python": { "pattern": "^[a-z][a-z0-9-]{0,31}$", "type": "string" },
+  "r": { "pattern": "^[a-z][a-z0-9-]{0,31}$", "type": "string" }
+};
+const _s_52b33c5dff: unknown = {
   "additionalProperties": false,
-  "properties": { "terminal": _s_5ec046a6ef },
-  "required": ["terminal"],
+  "properties": {
+    "copies": { "items": _s_74eadcae93, "type": "array" },
+    "places": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "at": { "minLength": 1, "type": "string" },
+          "by": { "minLength": 1, "type": "string" },
+          "check": { "anyOf": [_s_f2818e4151, { "type": "null" }] },
+          "destination": { "pattern": "^[A-Za-z0-9_.%+@:\\[\\]/][A-Za-z0-9_.%+@:\\[\\]/-]{0,254}$", "type": "string" },
+          "folder": { "maxLength": 1024, "pattern": "^(~|~/[^\\n\\u0000]*|/[^\\n\\u0000]*)$", "type": "string" },
+          "label": { "minLength": 1, "type": "string" },
+          "lastHeartbeatAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+          "placeId": { "pattern": "^(?!local$)[a-z][a-z0-9-]{0,31}$", "type": "string" },
+          "setup": { "maxLength": 4096, "type": "string" },
+          "slurm": _s_c19f285aa2,
+          "via": { "enum": ["ssh", "hoploom", "serverctl"] }
+        },
+        "required": ["placeId", "label", "via", "destination", "folder", "setup", "by", "at", "check"],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "use": {
+      "additionalProperties": false,
+      "properties": _s_99f61a8a76,
+      "required": ["r", "python"],
+      "type": "object"
+    }
+  },
+  "required": ["places", "use", "copies"],
   "type": "object"
 };
 const _s_55055f856f: unknown = {
@@ -2934,6 +2953,27 @@ export const ownerContracts: OwnerContractSnapshot = {
               "namespace": { "type": ["string", "null"] },
               "nextOffset": { "minimum": 0, "type": "integer" },
               "offset": { "minimum": 0, "type": "integer" },
+              "parseNote": {
+                "additionalProperties": false,
+                "properties": {
+                  "addedColumn": { "minLength": 1, "type": "string" },
+                  "delimiter": { "enum": [",", "\t"] },
+                  "headerFields": { "minimum": 1, "type": "integer" },
+                  "kind": { "enum": ["rowname-header", "tab-in-csv", "lenient"] },
+                  "maxRowFields": { "minimum": 1, "type": "integer" },
+                  "minRowFields": { "minimum": 0, "type": "integer" },
+                  "quoteIssueLines": { "items": { "minimum": 1, "type": "integer" }, "maxItems": 5, "type": "array" },
+                  "quoteIssueRows": { "minimum": 1, "type": "integer" },
+                  "raggedLines": { "items": { "minimum": 1, "type": "integer" }, "maxItems": 5, "type": "array" },
+                  "raggedRows": { "minimum": 1, "type": "integer" },
+                  "rawFirstHeader": { "type": "string" },
+                  "relaxedQuotes": { "type": "boolean" },
+                  "rowFields": { "minimum": 1, "type": "integer" },
+                  "trimmedLeadingTab": { "type": "boolean" }
+                },
+                "required": ["kind", "headerFields", "rowFields", "delimiter"],
+                "type": "object"
+              },
               "resource": _s_49e2d0706b,
               "rows": { "items": { "type": "object" }, "type": "array" },
               "total": { "minimum": 0, "type": "integer" }
@@ -4156,7 +4196,7 @@ export const ownerContracts: OwnerContractSnapshot = {
             "required": ["terminalId"],
             "type": "object"
           },
-          "outputSchema": _s_5270acc246,
+          "outputSchema": _s_4f81a0c1d8,
           "requires": []
         },
         "console.terminal.commands": {
@@ -4230,7 +4270,7 @@ export const ownerContracts: OwnerContractSnapshot = {
           "inputSchema": { "additionalProperties": false, "properties": {}, "required": [], "type": "object" },
           "outputSchema": {
             "additionalProperties": false,
-            "properties": { "terminals": { "items": _s_5ec046a6ef, "type": "array" } },
+            "properties": { "terminals": { "items": _s_30449af24d, "type": "array" } },
             "required": ["terminals"],
             "type": "object"
           },
@@ -4243,12 +4283,16 @@ export const ownerContracts: OwnerContractSnapshot = {
             "properties": {
               "cols": { "maximum": 500, "minimum": 2, "type": "integer" },
               "cwd": { "maxLength": 1024, "type": "string" },
-              "rows": { "maximum": 300, "minimum": 1, "type": "integer" }
+              "host": { "maxLength": 200, "minLength": 1, "type": "string" },
+              "label": { "maxLength": 80, "minLength": 1, "type": "string" },
+              "placeId": { "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$", "type": "string" },
+              "rows": { "maximum": 300, "minimum": 1, "type": "integer" },
+              "via": { "enum": ["hoploom", "serverctl", "ssh"] }
             },
             "required": ["cols", "rows"],
             "type": "object"
           },
-          "outputSchema": _s_5270acc246,
+          "outputSchema": _s_4f81a0c1d8,
           "requires": []
         },
         "console.terminal.output": {
@@ -4323,7 +4367,7 @@ export const ownerContracts: OwnerContractSnapshot = {
               "more": { "type": "boolean" },
               "nextOffset": { "minimum": 0, "type": "integer" },
               "offset": { "minimum": 0, "type": "integer" },
-              "terminal": _s_5ec046a6ef
+              "terminal": _s_30449af24d
             },
             "required": ["data", "offset", "nextOffset", "dropped", "more", "terminal"],
             "type": "object"
@@ -4342,7 +4386,7 @@ export const ownerContracts: OwnerContractSnapshot = {
             "required": ["terminalId", "cols", "rows"],
             "type": "object"
           },
-          "outputSchema": _s_5270acc246,
+          "outputSchema": _s_4f81a0c1d8,
           "requires": []
         },
         "console.terminal.screen": {
@@ -4372,7 +4416,7 @@ export const ownerContracts: OwnerContractSnapshot = {
               "offset": { "minimum": 0, "type": "integer" },
               "omitted": { "minimum": 0, "type": "integer" },
               "quiet": { "type": "boolean" },
-              "terminal": _s_5ec046a6ef
+              "terminal": _s_30449af24d
             },
             "required": ["lines", "omitted", "cursor", "fullScreen", "offset", "quiet", "terminal"],
             "type": "object"
@@ -4760,6 +4804,7 @@ export const ownerContracts: OwnerContractSnapshot = {
             "additionalProperties": false,
             "minProperties": 1,
             "properties": {
+              "force": { "type": "boolean" },
               "place": {
                 "additionalProperties": false,
                 "properties": {
@@ -4780,13 +4825,13 @@ export const ownerContracts: OwnerContractSnapshot = {
             "required": [],
             "type": "object"
           },
-          "outputSchema": _s_0a8760034a,
+          "outputSchema": _s_52b33c5dff,
           "requires": []
         },
         "kernel.places": {
           "effect": "read",
           "inputSchema": { "additionalProperties": false, "properties": {}, "required": [], "type": "object" },
-          "outputSchema": _s_0a8760034a,
+          "outputSchema": _s_52b33c5dff,
           "requires": []
         },
         "kernel.plot": {
@@ -4830,7 +4875,7 @@ export const ownerContracts: OwnerContractSnapshot = {
               "cells": { "items": _s_82260dbc55, "type": "array" },
               "checkpoints": { "items": _s_68c937f347, "type": "array" },
               "omitted": { "minimum": 0, "type": "integer" },
-              "sessions": { "items": _s_d37a273c72, "type": "array" }
+              "sessions": { "items": _s_93d8cad51d, "type": "array" }
             },
             "required": ["sessions", "cells", "omitted"],
             "type": "object"
@@ -4858,7 +4903,7 @@ export const ownerContracts: OwnerContractSnapshot = {
           },
           "outputSchema": {
             "additionalProperties": false,
-            "properties": { "cell": _s_82260dbc55, "session": _s_d37a273c72 },
+            "properties": { "cell": _s_82260dbc55, "session": _s_93d8cad51d },
             "required": ["cell", "session"],
             "type": "object"
           },
@@ -5035,7 +5080,7 @@ export const ownerContracts: OwnerContractSnapshot = {
             "required": ["language"],
             "type": "object"
           },
-          "outputSchema": _s_01f8b8cde2,
+          "outputSchema": _s_4ebcc7a44a,
           "requires": []
         },
         "kernel.stop": {
@@ -5049,7 +5094,7 @@ export const ownerContracts: OwnerContractSnapshot = {
             "required": ["sessionId"],
             "type": "object"
           },
-          "outputSchema": _s_01f8b8cde2,
+          "outputSchema": _s_4ebcc7a44a,
           "requires": []
         }
       }
@@ -5367,9 +5412,9 @@ export const ownerContracts: OwnerContractSnapshot = {
       "packageVersion": "0.5.4",
       "entry": "./operations",
       "entryPath": "@rho-workspace/plugin-tables/dist/operations.js",
-      "entrySha256": "f2a43174b033807c7035b11a55d19ae4a0010e4dbdfb3703f688e942a943cc95",
+      "entrySha256": "eb3e6290e8f9a1b892237171e0b1c9f3a180c93803a4a40996c77e53c1d49257",
       "exports": {
-        "operationContracts": "c1b1d3277bb3504ba9c7e893753f18f9e032f0d7c74108a7dd7a60a53ec14338"
+        "operationContracts": "f4118eac1eda1a13e5e05b6401a31bc143adc50b5309622050d0a02862affd26"
       }
     },
     "media": {
@@ -5449,9 +5494,9 @@ export const ownerContracts: OwnerContractSnapshot = {
       "packageVersion": "0.3.9",
       "entry": "./operations",
       "entryPath": "@rho-workspace/plugin-console/dist/operations.js",
-      "entrySha256": "a74dbb5005a0160a0e474fa4009ba2d061759dead8adc0fa8be3a482161a2abc",
+      "entrySha256": "ee5b711ff522c5e3055fc97b5e3fa073a5aa23d5a7b0ec2c102fd663db44601e",
       "exports": {
-        "operationContracts": "863982da784d0762b2e351c731dca436bdf07b274c8701300d7c642fb6f24934"
+        "operationContracts": "4c3475ea9f75ae80440ec1f3763e89b6737133b3104fbefa517780e0916c0530"
       }
     },
     "kernel": {
@@ -5459,9 +5504,9 @@ export const ownerContracts: OwnerContractSnapshot = {
       "packageVersion": "0.5.34",
       "entry": "./operations",
       "entryPath": "@rho-workspace/plugin-kernel/dist/operations.js",
-      "entrySha256": "24a2773533ed3aae39cdae69c75db409c039f5331524df2793332f3f84a068b7",
+      "entrySha256": "5857f73a5789f06672eeab8e5264dac6f1656b8f2a4c4d5a4f73ccae51752c5c",
       "exports": {
-        "operationContracts": "a3101fd81f8caf7163dc6778dddb6ad480239301fb83c64f8c9d3d56d4234252"
+        "operationContracts": "851bfbd8d0a7b067ee67b420bed5be59103ca54fe3d24134e68c3065a1ce044c"
       }
     },
     "figures": {

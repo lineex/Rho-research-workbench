@@ -48,7 +48,7 @@ esac
     { id: 'servers', kind: 'view', component: 'rho.servers', version: '1', props: { title: 'Servers' }, bindings: {} }];
   await admin.call('composition.apply', { projectId, compositionId: 'workspace', expectedVersion: 0, changeId: 'open', operations: [{ op: 'replace', rootId: 'group', nodes }] });
   try { ({ browser } = await launchCaptureBrowser()); } catch { return t.skip('Local Chrome unavailable'); }
-  const page = await browser.newPage({ viewport: { width: 390, height: 940 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 940 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(10000);
   await page.goto(service.url + '/#project=' + projectId + '&page=studio&workspace=workspace&panel=none');
   await page.getByRole('tab', { name: 'Sessions' }).click();
@@ -114,7 +114,7 @@ esac
     const local = menu.getByRole('button', { name: 'This machine' });
     await local.waitFor();
     await local.click({ trial: true });
-    await menu.getByRole('button', { name: 'Research', exact: true }).click({ trial: true });
+    await menu.getByRole('button', { name: /^Research\b/ }).click({ trial: true });
     const rect = await menu.boundingBox();
     assert.ok(rect.x >= 0 && rect.x + rect.width <= width && rect.y >= 0 && rect.y + rect.height <= page.viewportSize().height);
     await page.keyboard.press('Escape');

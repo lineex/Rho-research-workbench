@@ -3,7 +3,7 @@
 //   1. Checks Rho build outputs and bundle/contract size budgets (same budgets as check-pack.mjs,
 //      without failing on local development symlink overrides).
 //   2. Validates components.json pins are immutable 40-hex commit SHAs.
-//   3. If ../Rho-plugins is present, statically verifies every plugin's `package.json` `files`
+//   3. In the selected plugin checkout, statically verifies every plugin's `package.json` `files`
 //      against `Rho-plugins/scripts/pack.mjs`'s runner allowlist and leak guard — catching issues
 //      like a new runner script missing from `runners[id]` in < 100 ms locally or in Linux CI.
 import { checkPackBudgets } from './pack-budgets.mjs';
@@ -42,15 +42,16 @@ for (const owner of ['core', 'plugins']) {
 const sizes = await checkPackBudgets(root);
 
 // 3. Static Rho-plugins pack.mjs allowlist & leak check (when sibling checkout is present)
-const pluginsRepo = path.resolve(root, '..', 'Rho-plugins');
+const pluginsRepo = path.resolve(root, '..', 'Rho-plugins-integrated');
 const pluginsPackScript = path.join(pluginsRepo, 'scripts/pack.mjs');
+if (!await exists(pluginsPackScript)) throw new Error(`Missing integrated plugin checkout: ${pluginsRepo}`);
 let checkedPlugins = 0;
 if (await exists(pluginsPackScript)) {
   const packSrc = await fs.readFile(pluginsPackScript, 'utf8');
   const idsMatch = packSrc.match(/const\s+ids\s*=\s*(\[[^\]]+\])/);
   const runnersMatch = packSrc.match(/const\s+runners\s*=\s*(\{[^}]+\})/);
   if (!idsMatch || !runnersMatch) {
-    throw new Error('Could not parse ids/runners allowlist from ../Rho-plugins/scripts/pack.mjs');
+    throw new Error(`Could not parse ids/runners allowlist from ${pluginsPackScript}`);
   }
   const ids = Function(`"use strict"; return (${idsMatch[1]});`)();
   const runners = Function(`"use strict"; return (${runnersMatch[1]});`)();

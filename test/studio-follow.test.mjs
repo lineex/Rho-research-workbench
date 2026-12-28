@@ -71,7 +71,7 @@ test('Graph follows text before files exist and Studio keeps a selected table as
     const person = new BrowserClient({ url: service.url });
     const project = await client.call('project.open', { path: 'Orders' });
     const { conversation } = await person.call('conversation.start', { projectId: project.id, changeId: 'orders', text: 'Check regional totals.' });
-    const page = await browser.newPage({ viewport: { width: 1400, height: 860 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1400, height: 860 }, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     const url = service.url + '/#project=' + project.id + '&conversation=' + conversation.conversationId;

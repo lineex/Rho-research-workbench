@@ -1,0 +1,102 @@
+{
+  "method": "zotero.collections",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "offset": {
+        "maximum": 100000,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "parentCollection": {
+        "pattern": "^[A-Z0-9]{8}$",
+        "type": "string"
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "collections": {
+        "items": {
+          "additionalProperties": true,
+          "properties": {
+            "itemCount": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "key": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "name": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "parentKey": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "name",
+            "parentKey",
+            "itemCount"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "pagination": {
+        "additionalProperties": true,
+        "properties": {
+          "hasMore": {
+            "type": "boolean"
+          },
+          "limit": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "offset": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "limit",
+          "offset",
+          "total",
+          "hasMore"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "collections",
+      "pagination"
+    ],
+    "type": "object"
+  },
+  "description": "List local Zotero collections. A root collection has an empty parentKey. Supply parentCollection to list its children."
+}

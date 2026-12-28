@@ -135,7 +135,7 @@ export class RuntimeHosts {
         pending = setTimeout(() => {
           pending = undefined;
           void this.callbacks.serial(p.id, async () => {
-            if (layout.lastNotebookEvent === cursor) await this.callbacks.emit(p, 'kernel.changed', p.id, localBrowserId);
+            if (this.plugins.records.get(p.id) === layout && layout.lastNotebookEvent === cursor) await this.callbacks.emit(p, 'kernel.changed', p.id, localBrowserId);
           }).catch(() => {});
         }, 250);
       };
@@ -248,6 +248,17 @@ export class RuntimeHosts {
       terminals: this.terminals.get(p.id)?.list().terminals.filter(t => !t.endedAt) ?? [],
       commands: (await this.consoles.get(p.id)?.list(commandsRead))?.commands.filter(c => c.state === 'running') ?? [],
     };
+  }
+
+  // Called only after project removal has confirmed that no work is active.
+  // Hosts capture record-store ports; keeping them after closing SQLite would
+  // make a restored project's next cell write through the previous lease.
+  async releaseProject(id: string) {
+    await this.consoles.get(id)?.close(); this.consoles.delete(id);
+    await this.terminals.get(id)?.shutdown(); this.terminals.delete(id);
+    await this.kernels.get(id)?.close(); this.kernels.delete(id);
+    await this.skillHosts.get(id)?.close(); this.skillHosts.delete(id);
+    this.figures.delete(id);
   }
 
   async closeAll(projects: readonly Project[], stopSessions: boolean): Promise<void> {

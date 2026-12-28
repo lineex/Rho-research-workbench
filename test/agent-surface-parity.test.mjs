@@ -11,6 +11,7 @@ import { mcpToolsForConnection } from '@rho-workspace/plugin-agent/mcp-entry';
 import { RhoService } from '../dist/server.js';
 import { BrowserClient } from '../dist/browser.js';
 import { CheckedClient as RhoClient } from './checked-client.mjs';
+import { grantV12 } from './support/legacy-grants.mjs';
 import { doctorFoundation, foundationPaths, refreshInstalledRhoSkills, repairFoundation } from '../dist/foundation.js';
 import { installSkill, serviceStatus } from '../dist/background.js';
 import { announce, withdraw } from '../dist/running.js';
@@ -93,16 +94,15 @@ test('Upgrade continuity: existing default grants reconcile new methods without 
     narrowFile = path.join(stateDir, 'agent-' + digest(project.id + ':narrow-agent') + '.json');
     await service.agentConnection(project.id, 'narrow-agent', narrowFile, ['document.read']);
 
-    // Simulate a pre-0.5.13 grant on disk (missing graph.read, skill.list, skill.read, and without defaultGrant flag).
+    // Simulate v0.5.12, before graph.read and the defaultGrant marker existed.
     const conn = JSON.parse(await fs.readFile(defaultFile, 'utf8'));
     defaultToken = conn.token;
-    const oldMethods = conn.methods.filter(m => !['graph.read', 'skill.list', 'skill.read'].includes(m));
-    await fs.writeFile(defaultFile, JSON.stringify({ ...conn, methods: oldMethods }, null, 2));
+    await fs.writeFile(defaultFile, JSON.stringify({ ...conn, methods: grantV12 }, null, 2));
     const principalsPath = path.join(stateDir, 'principals.json');
     const principals = JSON.parse(await fs.readFile(principalsPath, 'utf8'));
     const updatedPrincipals = principals.map(p => {
       if (p.tokenHash !== digest(defaultToken)) return p;
-      const copy = { ...p, methods: oldMethods };
+      const copy = { ...p, methods: grantV12 };
       delete copy.defaultGrant;
       return copy;
     });
@@ -119,6 +119,8 @@ test('Upgrade continuity: existing default grants reconcile new methods without 
     assert.equal(afterConn.token, defaultToken, 'existing bearer token must be preserved on upgrade reconciliation');
     assert.ok(afterConn.methods.includes('graph.read'), 'reconciled default grant gains graph.read');
     assert.ok(afterConn.methods.includes('skill.list') && afterConn.methods.includes('skill.read'), 'reconciled default grant gains skill.list/skill.read');
+    assert.ok(afterConn.methods.includes('layout.template.list') && afterConn.methods.includes('layout.template.manage'), 'reconciled default grant gains layout template operations');
+    assert.ok(afterConn.methods.includes('zotero.search') && !afterConn.methods.includes('zotero.import'), 'only default Zotero methods are granted');
 
     const afterNarrow = JSON.parse(await fs.readFile(narrowFile, 'utf8'));
     assert.deepEqual(afterNarrow.methods.filter(m => !['capability.index', 'capability.resolve'].includes(m)), ['document.read'], 'narrow explicit grant must never be widened on upgrade');

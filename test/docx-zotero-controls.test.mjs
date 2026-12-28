@@ -47,7 +47,10 @@ test('DOCX citation controls use scoped Rho routes, save/reopen structured field
     if(url.endsWith('execCommand')){commands.push(body.command);flow=script(body.command,body.docId);return Response.json(flow.next().value);}
     return Response.json(flow.next(body).value??{command:'Document.complete',arguments:[]});
   });
-  const vite=await createServer({root:process.cwd(),server:{port:0,proxy:{'/api':{target:service.url,changeOrigin:true,headers:{origin:service.url}}}},plugins:[{name:'docx-controls-fixture',configureServer(s){s.middlewares.use('/citation-controls',async(_,res)=>{res.setHeader('content-type','text/html');res.end(await s.transformIndexHtml('/citation-controls',`<html lang="en"><style>html,body,#root{margin:0;height:100%;font-family:Arial}*{box-sizing:border-box}button{cursor:pointer}</style><div id="root"></div><script type="module">
+  // No live reload: a concurrent contract check must not reset the in-memory
+  // draft or leave a restarted server listening after fixture teardown.
+  const vite=await createServer({root:process.cwd(),cacheDir:'node_modules/.vite-docx-controls',
+    server:{port:0,watch:null,hmr:false,proxy:{'/api':{target:service.url,changeOrigin:true,headers:{origin:service.url}}}},plugins:[{name:'docx-controls-fixture',configureServer(s){s.middlewares.use('/citation-controls',async(_,res)=>{res.setHeader('content-type','text/html');res.end(await s.transformIndexHtml('/citation-controls',`<html lang="en"><style>html,body,#root{margin:0;height:100%;font-family:Arial}*{box-sizing:border-box}button{cursor:pointer}</style><div id="root"></div><script type="module">
 import React from 'react';import{createRoot}from'react-dom/client';import{DocxEditor}from'/web/docx-editor.tsx';import{BrowserClient}from'/src/browser.ts';
 const root=createRoot(document.getElementById('root')),client=new BrowserClient({url:location.origin,token:${JSON.stringify(service.adminToken)}});
 window.showDraft=visible=>root.render(visible?React.createElement(DocxEditor,{client,projectId:${JSON.stringify(project.id)},path:'draft.docx'}):null);
@@ -55,7 +58,7 @@ window.showDraft(true);
 </script></html>`));});}}]});
   await vite.listen();t.after(()=>vite.close());
   const browser=await chromium.launch({headless:true,...(process.env.RHO_UI_CHROME?{executablePath:process.env.RHO_UI_CHROME}:{channel:process.platform==='win32'?'msedge':'chrome'})});t.after(()=>browser.close());
-  const page=await browser.newPage({viewport:{width:1500,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const page=await browser.newPage({locale: 'en-US', viewport:{width:1500,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(vite.resolvedUrls.local[0]+'citation-controls');
   const success=async()=>page.getByText('Zotero citations updated in the current draft.',{exact:false}).waitFor({timeout:20000});
   const cite=page.getByRole('button',{name:'Zotero Citations',exact:true});await cite.waitFor({state:'visible',timeout:60000});await cite.click();

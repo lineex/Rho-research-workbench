@@ -1,3 +1,5 @@
+import { WebdavSync } from './webdav.js';
+import { explainFailure } from './failure.js';
 import { openProjectRecords } from './storage/migration.js';
 import { paths as recordPaths, preflight } from './storage/format.js';
 import { hasStagedChanges, metadata, stageEvent, transactMetadata } from './storage/metadata.js';
@@ -12,6 +14,18 @@ import { walkProjectFiles } from './project-walk.js';
 import { recoverableProjects } from './project-format.js';
 import { Shutdown } from './shutdown.js';
 import { Extensions, extensionLimits } from './extensions.js';
+import { LocalApps, localAppLimits } from './local-apps.js';
+import {
+  listLocalMcpServers,
+  localMcpLimits,
+  removeLocalMcpServer,
+  saveLocalMcpServer,
+  syncLocalMcpServer,
+  testLocalMcpServer,
+  toggleLocalMcpServer,
+  type LocalMcpSourceId,
+} from './local-mcp.js';
+import { LayoutTemplates, layoutTemplateLimits } from './layout-templates.js';
 import { evidenceExportLimits } from './evidence-export.js';
 import { VisualLensService } from './visual/index.js';
 import { Discovery, preseedProjectContracts } from './discovery.js';
@@ -72,6 +86,7 @@ import { foundationPathsForState, type FoundationProcessRecord } from './foundat
 import { inspectRhoProcesses, isEphemeralStatePath, pruneRhoProcesses, stopRhoProcessByPid } from './processes.js';
 import { spawn } from 'node:child_process';
 import { DocxState, docxLimits } from './docx-state.js';
+import { prepareWordCopy } from './word-copy.js';
 import { ZoteroDocuments } from './zotero-documents.js';
 
 export interface ServiceProcessRegistry {
@@ -84,35 +99,12 @@ export interface NativeAdapterRegistration {
   externalSessionId: string; transportCapabilities: Record<string, unknown>;
   proof: { kind: 'claude-code-init'; sessionId: string; clientVersion: string };
 }
-export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { figures?: Partial<import('@rho-workspace/plugin-figures').FigureLimits>; storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; graphSynthesis?: GraphSynthesisConfig; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
+export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { figures?: Partial<import('@rho-workspace/plugin-figures').FigureLimits>; storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; localApps?: Partial<typeof localAppLimits>; layoutTemplates?: Partial<typeof layoutTemplateLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; graphSynthesis?: GraphSynthesisConfig; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
 const ajv = new Ajv({ allErrors: true, strict: false, allowUnionTypes: true });
 // The same timestamp check every published contract uses; an unknown format would be skipped silently.
 ajv.addFormat('date-time', { type: 'string', validate: isNativeTime });
 
 const validators = Object.fromEntries(Object.entries(operations).map(([k, v]) => [k, ajv.compile<any>(v)]));
-// Filesystem and platform refusals say what to change; anything else keeps the
-// conservative "inspect its state" wording, because the effect is genuinely unknown.
-function explainFailure(e: any): [string, string, Record<string, unknown>] {
-  const code = e?.code as string | undefined, target = e?.path as string | undefined;
-  const where = target ? ` ${target}` : '';
-  switch (code) {
-    case 'CSV_RECORD_INCONSISTENT_FIELDS_LENGTH':
-    case 'CSV_RECORD_INCONSISTENT_COLUMNS':
-      return ['invalid', 'Rows have different numbers of fields. Open Text to inspect the separators and quotes.', { code }];
-    case 'CSV_QUOTE_NOT_CLOSED':
-    case 'CSV_INVALID_CLOSING_QUOTE':
-    case 'INVALID_OPENING_QUOTE':
-      return ['invalid', 'The table has inconsistent quoting. Open Text to inspect the original lines.', { code }];
-    case 'ENOENT': return ['not_found', `Nothing exists at${where || ' the requested path'}.`, { code, path: target }];
-    case 'EACCES':
-    case 'EPERM': return ['scope', `Rho may not write${where}. Check the folder's permissions, or run Rho outside a restricting sandbox.`, { code, path: target, remedy: 'Grant the process write access to that folder, or select a folder it already owns.' }];
-    case 'ENOSPC': return ['limit', 'The disk has no space left for this write.', { code, limit: 'disk' }];
-    case 'EROFS': return ['scope', `The volume holding${where} is read-only.`, { code, path: target }];
-    case 'EMFILE':
-    case 'ENFILE': return ['limit', 'Too many files are open for this process.', { code }];
-    default: return ['storage', 'The operation could not be confirmed; retain the original identity and inspect its state.', { code }];
-  }
-}
 // `x-rho-client: name/version`, each part URI-encoded: the MCP client's own name for itself.
 // Printable text only, bounded; anything else is ignored rather than shown.
 function clientOf(header: string | string[] | undefined) {
@@ -124,7 +116,8 @@ function clientOf(header: string | string[] | undefined) {
   } catch { return null; }
 }
 export class RhoService {
-  extensions: Extensions; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
+  extensions: Extensions; localApps: LocalApps; layoutTemplates: LayoutTemplates; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
+  private webdav: WebdavSync;
   docxState = new DocxState();
   zoteroDocuments = new ZoteroDocuments();
   // What the start did about the project Rho ships, if anything.
@@ -328,6 +321,13 @@ export class RhoService {
       if (typeof value === 'number') requireThat(Number.isSafeInteger(value) && (key === 'port' ? value >= 0 && value <= 65535 : value > 0), 'invalid', 'Invalid service budget.', { field: key });
     }
     this.extensions = new Extensions(path.join(config.stateDir, 'plugins'), config.extensions);
+    this.localApps = new LocalApps(path.join(config.stateDir, 'local-apps.json'), {
+      stateDir: config.stateDir,
+      hoploom: config.hoploom ?? config.serverctl,
+      rhoOrigin: () => this.url,
+      limits: config.localApps,
+    });
+    this.layoutTemplates = new LayoutTemplates(path.join(config.stateDir, 'layouts'), config.layoutTemplates);
     this.plugins = new Plugins(config);
     this.workGraph = new ComputeService(config, projectId => this.filesChanged(projectId), id => this.plugins.records.get(id));
     this.state = new State(config.root, config.stateDir, async (p, nonce) => {
@@ -372,6 +372,7 @@ export class RhoService {
       }).catch(() => {});
     });
     this.browser = new BrowserAccess(this.state, config.browser);
+    this.webdav = new WebdavSync(this.state);
     this.hosts = new RuntimeHosts(config, this.plugins, this.bridge, {
       emit: (project, type, subject, principalId) => this.emit(project, type, subject, principalId),
       serial: (key, execute) => this.serial(key, execute),
@@ -392,7 +393,8 @@ export class RhoService {
       // observation is frozen, before the conversation is recorded or launched.
       uiContext: (project, location, limits) => captureUiContext(project, location,
         id => this.runtimes.get(project).base.workspace.read(id), limits,
-        this.plugins.optional('figures') ? (ref, selectionId, rows) => this.hosts.figuresFor(project).brief(ref, selectionId, rows) : undefined),
+        this.plugins.optional('figures') ? (ref, selectionId, rows) => this.hosts.figuresFor(project).brief(ref, selectionId, rows) : undefined,
+        this.plugins.optional('kernel') ? () => this.hosts.readPlaces(project) : undefined),
       context: async (project, id) => {
         const context = await this.plugins.project(project.root, project.id).need('agent').peekContext(id);
         requireThat(context.projectId === project.id, 'scope', 'The context belongs to another project.');
@@ -606,6 +608,8 @@ export class RhoService {
     await this.state.init();
     for (const project of this.state.projects) this.deferred.add(project.id);
     await this.extensions.init();
+    await this.localApps.init();
+    await this.layoutTemplates.init();
     // A person who starts Rho on a fresh state sees one finished study beside their own work.
     // It is copied into the projects folder once and is otherwise an ordinary project.
     this.example = await seedExampleProject(this.state, { enabled: this.config.example === true }).catch(() => null);
@@ -673,6 +677,7 @@ export class RhoService {
     for (const journal of await listRestoreJournals(this.state.directory).catch(() => [] as RestoreJournalRecord[])) {
       this.tornRestores.set(journal.projectId, journal);
     }
+    await this.webdav.start();
     return this;
     } catch (e) {
       if (this.server.listening) await new Promise<void>(resolve => this.server.close(() => resolve()));
@@ -709,17 +714,20 @@ export class RhoService {
         const hash = digest(connection.token);
         const principal = this.state.principals.find(p => p.tokenHash === hash && p.projectId === connection.projectId && p.profile === 'layered-business' && !p.pluginFilter && !(p.expiresAt && Date.parse(p.expiresAt) <= Date.now()));
         if (!principal) continue;
-        // Identify default grants explicitly marked or pre-0.5.14 full grants (narrow custom grants stay untouched).
+        // Never infer default scope from the currently installed capabilities. For unmarked
+        // grants, both records must agree on one complete, fixed historical profile.
         const isDefault = principal.defaultGrant === true || (principal.defaultGrant === undefined && isLegacyDefault(principal.methods)
           && Array.isArray(connection.methods) && canonical([...principal.methods].sort()) === canonical([...connection.methods].sort()));
         if (!isDefault) continue;
         const project = projects.find(p => p.id === principal.projectId);
         if (!project || !await fs.stat(project.root).then(s => s.isDirectory(), () => false)) continue;
         const desired = this.defaultLayeredBusinessMethods(await this.runtimes.get(project).capabilities.availableMethods());
-        const samePrincipal = canonical([...principal.methods].sort()) === canonical([...desired].sort()) && principal.defaultGrant === true;
-        const sameFile = Array.isArray(connection.methods) && canonical([...connection.methods].sort()) === canonical([...desired].sort());
-        if (!samePrincipal) await this.state.updatePrincipal(principal.id, { methods: desired, defaultGrant: true });
-        if (!sameFile) await atomicJson(file, { ...connection, methods: desired });
+        // Both layered-business records include the discovery methods, as at issuance.
+        const desiredGrant = [...new Set(['capability.index', 'capability.resolve', ...desired])];
+        const samePrincipal = canonical([...principal.methods].sort()) === canonical([...desiredGrant].sort()) && principal.defaultGrant === true;
+        const sameFile = Array.isArray(connection.methods) && canonical([...connection.methods].sort()) === canonical([...desiredGrant].sort());
+        if (!samePrincipal) await this.state.updatePrincipal(principal.id, { methods: desiredGrant, defaultGrant: true });
+        if (!sameFile) await atomicJson(file, { ...connection, methods: desiredGrant });
       } catch { /* leave unrecognized or unreadable files untouched */ }
     }
   }
@@ -786,7 +794,7 @@ export class RhoService {
   private async handle(req: http.IncomingMessage, res: http.ServerResponse) {
     res.setHeader('cache-control', 'no-store'); res.setHeader('x-content-type-options', 'nosniff');
     res.setHeader('referrer-policy', 'no-referrer');
-    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    res.setHeader('content-security-policy', "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self' blob: http://127.0.0.1:*; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     res.setHeader('cross-origin-opener-policy', 'same-origin');
     res.setHeader('cross-origin-resource-policy', 'same-origin');
     let apiVersion = '2.0';
@@ -794,6 +802,15 @@ export class RhoService {
       requireThat(!this.closing, 'unavailable', 'The service is closing; preserve original identities and reconnect to observe.');
       const url = new URL(req.url ?? '/', this.url);
       requireThat(req.headers.host === new URL(this.url).host && (!req.headers.origin || req.headers.origin === this.url), 'origin', 'Host or Origin is not authorized for this local service.');
+      if (url.pathname.startsWith('/api/browser/webdav/')) {
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'WebDAV settings use a local JSON POST.');
+        const principal = this.authenticate(req, 'project.list');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Only the local person can manage WebDAV.');
+        const body = await this.readBody(req, 16384);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Use a JSON object.');
+        const action = url.pathname.slice('/api/browser/webdav/'.length);
+        this.json(res, 200, { apiVersion, ok: true, value: await this.webdav.run(action, body) }); return;
+      }
       if (url.pathname.startsWith('/api/rho/zotero-document/')) {
         requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Zotero document requests use JSON POST without query parameters.');
         const principal = this.authenticate(req, 'document.read');
@@ -809,6 +826,24 @@ export class RhoService {
           : action === 'respond' ? this.zoteroDocuments.respond(owner, body.id, body.sequence, body.value)
           : action === 'cancel' ? this.zoteroDocuments.cancel(owner, body.id) : undefined;
         requireThat(value, 'not_found', 'Unknown Zotero document operation.');
+        this.json(res, 200, { apiVersion, ok: true, value }); return;
+      }
+      if (url.pathname === '/api/rho/docx/convert') {
+        requireThat(req.headers.origin === this.url, 'origin', 'Start Word conversion from the local browser.');
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Word conversion uses a local JSON POST.');
+        const principal = this.authenticate(req, 'document.save');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Only the local person can convert DOC files.');
+        const body = await this.readBody(req, 8192);
+        requireThat(body && Object.keys(body).length === 3 && typeof body.projectId === 'string' && typeof body.path === 'string' && body.confirmed === true, 'invalid', 'Choose a project DOC file and confirm conversion.');
+        const project = await this.state.project(body.projectId, principal), arrivalEpoch = this.barrier.epoch(project.id);
+        this.barrier.assertWritable(project.id, arrivalEpoch);
+        const publish = await prepareWordCopy(project, body.path);
+        const value = await this.serial(project.id, async () => {
+          this.barrier.assertWritable(project.id, arrivalEpoch);
+          const result = await publish();
+          await this.emit(project, 'project.files.changed', project.id);
+          return result;
+        });
         this.json(res, 200, { apiVersion, ok: true, value }); return;
       }
       if (url.pathname.startsWith('/api/rho/docx/')) {
@@ -867,6 +902,136 @@ export class RhoService {
         const body = await this.readBody(req, 1024);
         requireThat(body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 && 'code' in body, 'invalid', 'Pairing accepts only the one-time code.');
         this.json(res, 200, { apiVersion: '2.0', ok: true, value: await this.serial('browser:sessions', () => this.browser.pair(body.code)) }); return;
+      }
+      if (url.pathname.startsWith('/api/browser/apps/')) {
+        const principal = this.authenticate(req, 'project.list');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Embedded local apps belong to the person at this machine.');
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Local app requests use a same-origin JSON POST without URL credentials.');
+        const body = await this.readBody(req, 16384);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Request body must be a JSON object.');
+        const action = url.pathname.slice('/api/browser/apps/'.length);
+        if (action === 'list') {
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: { apps: await this.localApps.list() } });
+          return;
+        }
+        if (action === 'open') {
+          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
+          req.setTimeout(30000);
+          res.setTimeout(30000);
+          let projectRoot: string | undefined;
+          if (typeof body.projectId === 'string' && body.projectId) {
+            const p = await this.state.project(body.projectId, principal).catch(() => null);
+            if (p) projectRoot = p.root;
+          }
+          const result = await this.localApps.open(body.id, { projectRoot, restart: Boolean(body.restart) });
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
+          return;
+        }
+        if (action === 'stop') {
+          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
+          const result = await this.localApps.stop(body.id);
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
+          return;
+        }
+        if (action === 'save') {
+          const result = await this.localApps.saveCustom({
+            ...(typeof body.id === 'string' && body.id ? { id: body.id } : {}),
+            name: String(body.name ?? ''),
+            url: String(body.url ?? ''),
+            ...(typeof body.command === 'string' ? { command: body.command } : {}),
+            ...(typeof body.cwd === 'string' ? { cwd: body.cwd } : {}),
+            ...(typeof body.icon === 'string' ? { icon: body.icon } : {}),
+            ...(typeof body.description === 'string' ? { description: body.description } : {}),
+          });
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
+          return;
+        }
+        if (action === 'remove') {
+          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
+          const result = await this.localApps.removeCustom(body.id);
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
+          return;
+        }
+        requireThat(false, 'not_found', 'Unknown local app action.');
+      }
+      if (url.pathname.startsWith('/api/browser/mcp/')) {
+        const principal = this.authenticate(req, 'project.list');
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Local MCP server management belongs to the person at this machine.');
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'MCP management requests use a same-origin JSON POST without URL credentials.');
+        const body = await this.readBody(req, 65536);
+        requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Request body must be a JSON object.');
+        const action = url.pathname.slice('/api/browser/mcp/'.length);
+        let projectRoot: string | undefined;
+        if (typeof body.projectId === 'string' && body.projectId) {
+          const p = await this.state.project(body.projectId, principal).catch(() => null);
+          if (p) projectRoot = p.root;
+        }
+        const opts = { ...(projectRoot ? { projectRoot } : {}), limits: localMcpLimits };
+        if (action === 'list') {
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value: await listLocalMcpServers(opts) });
+          return;
+        }
+        if (action === 'save') {
+          const envMap = body.env && typeof body.env === 'object' && !Array.isArray(body.env) ? body.env as Record<string, string | null> : undefined;
+          const headersMap = body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers) ? body.headers as Record<string, string | null> : undefined;
+          const value = await this.serial('local-mcp', () => saveLocalMcpServer({
+            sourceId: String(body.sourceId ?? '') as LocalMcpSourceId,
+            name: String(body.name ?? ''),
+            ...(typeof body.previousName === 'string' && body.previousName ? { previousName: body.previousName } : {}),
+            transport: (body.transport === 'http' || body.transport === 'sse' ? body.transport : 'stdio'),
+            ...(typeof body.command === 'string' ? { command: body.command } : {}),
+            ...(Array.isArray(body.args) ? { args: body.args.map((a: unknown) => String(a)) } : {}),
+            ...(typeof body.url === 'string' ? { url: body.url } : {}),
+            ...(typeof body.cwd === 'string' ? { cwd: body.cwd } : {}),
+            ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
+            ...(envMap ? { env: envMap } : {}),
+            ...(headersMap ? { headers: headersMap } : {}),
+          }, opts));
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+          return;
+        }
+        if (action === 'toggle') {
+          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string' && typeof body.enabled === 'boolean', 'invalid', 'sourceId, name and enabled are required.');
+          const value = await this.serial('local-mcp', () => toggleLocalMcpServer({
+            sourceId: body.sourceId as LocalMcpSourceId,
+            name: body.name,
+            enabled: body.enabled,
+          }, opts));
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+          return;
+        }
+        if (action === 'remove') {
+          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string', 'invalid', 'sourceId and name are required.');
+          const value = await this.serial('local-mcp', () => removeLocalMcpServer({
+            sourceId: body.sourceId as LocalMcpSourceId,
+            name: body.name,
+          }, opts));
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+          return;
+        }
+        if (action === 'sync') {
+          requireThat(typeof body.fromSourceId === 'string' && typeof body.toSourceId === 'string' && typeof body.name === 'string', 'invalid', 'fromSourceId, toSourceId and name are required.');
+          const value = await this.serial('local-mcp', () => syncLocalMcpServer({
+            fromSourceId: body.fromSourceId as LocalMcpSourceId,
+            toSourceId: body.toSourceId as LocalMcpSourceId,
+            name: body.name,
+            ...(typeof body.targetName === 'string' && body.targetName ? { targetName: body.targetName } : {}),
+          }, opts));
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+          return;
+        }
+        if (action === 'test') {
+          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string', 'invalid', 'sourceId and name are required.');
+          req.setTimeout(20000);
+          res.setTimeout(20000);
+          const value = await testLocalMcpServer({
+            sourceId: body.sourceId as LocalMcpSourceId,
+            name: body.name,
+          }, opts);
+          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+          return;
+        }
+        requireThat(false, 'not_found', 'Unknown local MCP action.');
       }
       if (url.pathname.startsWith('/api/browser/processes/')) {
         const principal = this.authenticate(req, 'project.list');
@@ -1274,6 +1439,7 @@ export class RhoService {
       emit: this.emit.bind(this),
       events: this.events.bind(this),
       get extensions() { return host.extensions; },
+      get layoutTemplates() { return host.layoutTemplates; },
       feedback: this.feedback.bind(this),
       get folderPicker() { return host.folderPicker; },
       graphPorts: this.graphPorts.bind(this),
@@ -1455,6 +1621,7 @@ export class RhoService {
   }
   async close(options: { stopSessions?: boolean } = {}) {
     this.closing = true;
+    await this.webdav.close();
     this.zoteroDocuments.close();
     const workersClosed = this.extensions.close();
     this.folderPicker.close();
@@ -1468,6 +1635,7 @@ export class RhoService {
     // A message being answered is stopped and recorded as stopped; the conversation continues
     // after the next start, and nothing is sent again on its behalf.
     const cleanup = new Shutdown();
+    await cleanup.attempt(() => this.localApps.close());
     await cleanup.attempt(() => this.graphSynthesizer.close());
     await cleanup.attempt(() => this.conversations.close());
     // Commands the person started keep running; the next start records how each is found.

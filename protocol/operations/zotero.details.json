@@ -1,0 +1,67 @@
+{
+  "method": "zotero.details",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "itemKey": {
+        "pattern": "^[A-Z0-9]{8}$",
+        "type": "string"
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId",
+      "itemKey"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "coverage": {
+        "additionalProperties": true,
+        "properties": {
+          "abstractAvailable": {
+            "type": "boolean"
+          },
+          "attachmentCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "attachmentReadability": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "attachmentsReported": {
+            "type": "boolean"
+          },
+          "detailsAvailable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detailsAvailable",
+          "abstractAvailable",
+          "attachmentsReported",
+          "attachmentCount",
+          "attachmentReadability"
+        ],
+        "type": "object"
+      },
+      "item": {
+        "$ref": "shared.json#/definitions/itemItem_0152d2f6"
+      }
+    },
+    "required": [
+      "item",
+      "coverage"
+    ],
+    "type": "object"
+  },
+  "description": "Read one local Zotero item, including its abstract and reported attachment metadata. Does not read attachment files."
+}

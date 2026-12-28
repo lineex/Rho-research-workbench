@@ -10,6 +10,7 @@ import { RhoService } from '../dist/server.js';
 import { RhoClient } from '../dist/client.js';
 import { BrowserClient } from '../dist/browser.js';
 import { CheckedClient } from './checked-client.mjs';
+import { grantBeforePaths } from './support/legacy-grants.mjs';
 import { projectPathsInstructions, projectSourcesInstructions } from '../dist/project-notes.js';
 import { WorkLayersService } from '../dist/graph/service.js';
 
@@ -132,15 +133,14 @@ test('project.paths, project.entries, capability.index scopeHint, and upgrade gr
 
     // 6. Upgrade reconciliation adds project.paths to older default layered-business grants without rotating token.
     const originalConn = JSON.parse(await fs.readFile(grant.connectionFile, 'utf8'));
-    const strippedMethods = originalConn.methods.filter(m => m !== 'project.paths');
     const principalsPath = path.join(stateDir, 'principals.json');
     const principals = JSON.parse(await fs.readFile(principalsPath, 'utf8'));
     const targetPrincipal = principals.find(x => x.projectId === p1.id && x.profile === 'layered-business');
     assert.ok(targetPrincipal);
-    targetPrincipal.methods = strippedMethods;
+    targetPrincipal.methods = grantBeforePaths;
     delete targetPrincipal.defaultGrant;
     await fs.writeFile(principalsPath, JSON.stringify(principals, null, 2));
-    await fs.writeFile(grant.connectionFile, JSON.stringify({ ...originalConn, methods: strippedMethods }, null, 2));
+    await fs.writeFile(grant.connectionFile, JSON.stringify({ ...originalConn, methods: grantBeforePaths }, null, 2));
 
     await service.close();
     const restarted = new RhoService({

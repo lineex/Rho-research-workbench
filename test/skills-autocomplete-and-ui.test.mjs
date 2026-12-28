@@ -135,15 +135,18 @@ test('Chrome E2E: RECORDED ANSWERS has zero overlap across 24 items, Skills work
   await writeSkill(path.join(fakeHome, '.agents/skills/get-paper'), 'get-paper', 'Search PubMed & download biomedical literature · 下载科研文献', 'Download papers cleanly.');
   await writeSkill(path.join(fakeHome, '.codebuddy/skills/sc-umap'), 'sc-umap', 'Single-cell UMAP pipeline · 绘制单细胞 UMAP 图', 'Run Scanpy or Seurat UMAP.');
 
+  // Only Rho should inherit the fixture home. Windows IMEs attached to Chrome
+  // can otherwise keep log files open under the fake USERPROFILE after close.
+  const { browser } = await launchCaptureBrowser();
   process.env.HOME = fakeHome;
   if (process.platform === 'win32') process.env.USERPROFILE = fakeHome;
   process.env.CODEX_HOME = path.join(fakeHome, '.codex');
   process.env.CLAUDE_CONFIG_DIR = path.join(fakeHome, '.claude');
   clearLocalSkillCache();
 
-  const service = await new RhoService({ root: projectsRoot, stateDir, port: 0, coreBinary: '/missing', rscript: '/missing', agentBackend: 'codex-acp' }).start();
-  let browser;
+  let service;
   try {
+    service = await new RhoService({ root: projectsRoot, stateDir, port: 0, coreBinary: '/missing', rscript: '/missing', agentBackend: 'codex-acp' }).start();
     const admin = new RhoClient({ url: service.url, token: service.adminToken });
     const project = await admin.call('project.create', { name: '01-liu-project' });
 
@@ -277,9 +280,7 @@ test('Chrome E2E: RECORDED ANSWERS has zero overlap across 24 items, Skills work
       await page.screenshot({ path: path.join(shotDir, fileName), fullPage: false });
     };
 
-    const launched = await launchCaptureBrowser();
-    browser = launched.browser;
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(String(err)));
@@ -378,9 +379,10 @@ test('Chrome E2E: RECORDED ANSWERS has zero overlap across 24 items, Skills work
     await page.waitForTimeout(100);
     assert.equal(await input.inputValue(), '$get-paper ');
 
-    // 4. Open top-bar `Skills` workbench -> verify Installed Agent Skills opens directly (not empty!),
+    // 4. Open `Skills` workbench from Settings & tools -> verify Installed Agent Skills opens directly (not empty!),
     //    search Chinese keyword `绘图`, preview SKILL.md, click `Use in chat`!
-    await page.locator('.place-tab', { hasText: 'Skills' }).click();
+    await page.locator('.nav-tools-trigger').click();
+    await page.locator('.nav-tools-pop').getByRole('menuitem', { name: 'Skills', exact: true }).click();
     await page.waitForSelector('.skills-row', { timeout: 8000 });
     await page.waitForTimeout(250);
     await snap(page, '03-skills-workbench.png');
@@ -432,8 +434,8 @@ test('Chrome E2E: RECORDED ANSWERS has zero overlap across 24 items, Skills work
 
     assert.deepEqual(errors, [], `unexpected console/page errors: ${errors.join('; ')}`);
   } finally {
-    await browser?.close();
-    await service.close();
+    await browser.close();
+    await service?.close();
     if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome;
     if (prevUserProfile === undefined) delete process.env.USERPROFILE; else process.env.USERPROFILE = prevUserProfile;
     if (prevCodex === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = prevCodex;

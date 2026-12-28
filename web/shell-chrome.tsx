@@ -3,7 +3,7 @@ import { uiText } from './i18n/messages.js';
 import { LanguageSwitcher } from './i18n/language-switcher.js';
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as motion from 'motion/react-m';
-import type { BrowserClient, BrowserConnection, BrowserProcessReport, ProjectSummary, WorkspaceSnapshot } from '../src/browser.js';
+import type { BrowserClient, BrowserConnection, BrowserProcessReport, LocalAppSummary, ProjectSummary, WorkspaceSnapshot } from '../src/browser.js';
 import type { buildStudioAgents, StudioAgentItem } from '../src/studio-agents.js';
 import type { useAgentSessionsNow } from './agent-now.js';
 import type { AgentTab } from './agent-tab.js';
@@ -228,6 +228,13 @@ export function SettingsToolsPopover({
   link,
   processAttn,
   processSummary,
+  phase = 'connecting',
+  readAt = null,
+  offlineAt = null,
+  connectionNote = '',
+  connectSummary,
+  onReread,
+  onToggleConnect,
   projectVisible,
   snapshot,
   canExportCapture,
@@ -240,7 +247,12 @@ export function SettingsToolsPopover({
   onShowAgentPage,
   onChooseProject,
   onPlugins,
+  onOpenSkills,
+  onOpenMcp,
+  onOpenThemeStudio,
+  onOpenLayoutGallery,
   onOpenProcesses,
+  onOpenWebdav,
   onRunCaptureExport,
 }: {
   open: boolean;
@@ -257,6 +269,13 @@ export function SettingsToolsPopover({
   link: BrowserConnection | null;
   processAttn: number;
   processSummary: BrowserProcessReport['summary'] | null;
+  phase?: Phase;
+  readAt?: Date | null;
+  offlineAt?: Date | null;
+  connectionNote?: string;
+  connectSummary?: ReturnType<typeof useConnectSummary>;
+  onReread?: () => void;
+  onToggleConnect?: () => void;
   projectVisible: boolean;
   snapshot: WorkspaceSnapshot | null;
   canExportCapture: boolean;
@@ -269,10 +288,24 @@ export function SettingsToolsPopover({
   onShowAgentPage: (tab: AgentTab) => void;
   onChooseProject: (next: ProjectSummary) => void;
   onPlugins: () => void;
+  onOpenSkills?: () => void;
+  onOpenMcp?: () => void;
+  onOpenThemeStudio?: () => void;
+  onOpenLayoutGallery?: () => void;
   onOpenProcesses: () => void;
+  onOpenWebdav: () => void;
   onRunCaptureExport: (kind: CaptureExportKind) => void;
 }) {
   const { t } = useLanguage();
+  const statusHeading = phase === 'live' ? t.connected : phase === 'offline' ? t.unreachable : t.connecting;
+  const externalCount = phase === 'live' ? (connectSummary?.badgeAgents.length ?? 0) : 0;
+  const statusDetail = phase === 'live'
+    ? (externalCount > 0
+        ? t.connectedCount(externalCount)
+        : readAt ? t.synced(clock(readAt)) : t.liveUpdates)
+    : phase === 'offline'
+      ? (offlineAt ? t.offlineSince(clock(offlineAt)) : t.notReached)
+      : t.reading;
   return (
     <AnchoredPopover
       open={open}
@@ -284,12 +317,47 @@ export function SettingsToolsPopover({
       className="nav-tools-pop"
       onClose={refocus => { setToolsMenuOpen(false); if (refocus) anchorRef.current?.focus({ preventScroll: true }); }}
     >
+      {onToggleConnect && (
+        <>
+          <div className={'nav-tools-conn ' + phase}>
+            <button
+              type="button"
+              role="menuitem"
+              className="nav-tools-conn-main"
+              aria-description={connectionNote}
+              title={t.access + (connectionNote ? ' · ' + connectionNote : '')}
+              onClick={closeTools(onToggleConnect)}
+            >
+              <span className={'rail-status-dot ' + phase} aria-hidden="true" />
+              <span className="nav-tools-conn-copy">
+                <strong>{statusHeading}</strong>
+                <small>{statusDetail}</small>
+              </span>
+              <span className="nav-tools-conn-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
+            </button>
+            {onReread && (
+              <button
+                type="button"
+                className={'icon-button nav-tools-conn-refresh' + (phase === 'offline' ? ' offline' : '')}
+                aria-label={phase === 'offline' ? t.reconnect : t.refresh}
+                title={phase === 'offline' ? t.reconnect : t.refresh}
+                onClick={onReread}
+              >
+                <Icon name="refresh" size={13} />
+              </button>
+            )}
+          </div>
+          <div className="nav-tools-sep" role="separator" />
+        </>
+      )}
       {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'settings' ? 'page' : undefined} onClick={closeTools(() => onShowSection('settings'))}><Icon name="context" size={15} /><span>{getLanguage().t.projectSettings}</span></button>}
       {inProject && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && overview && section === 'agent' && agentTab === 'agents' ? 'page' : undefined} onClick={closeTools(() => onShowAgentPage('agents'))}><Icon name="spark" size={15} /><span>{getLanguage().t.manageAgents}</span></button>}
       {(inProject || projects.length > 0) && (
         <>
           <button role="menuitem" className="nav-tools-item" aria-current={screen === 'plugins' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onPlugins(); })}><Icon name="plugins" size={15} /><span>{getLanguage().t.plugins}</span></button>
-          <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && section === 'rho-skills' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); onShowSection('rho-skills'); })}><Icon name="book" size={15} /><span>{getLanguage().t.builtinSkills}</span></button>
+          <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && (section === 'skills' || section === 'rho-skills') ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); if (onOpenSkills) onOpenSkills(); else onShowSection('skills'); })}><Icon name="book" size={15} /><span>{getLanguage().t.skills}</span></button>
+          {!link && <button role="menuitem" className="nav-tools-item" aria-current={screen === 'project' && section === 'mcp' ? 'page' : undefined} onClick={closeTools(() => { if (!project && projects[0]) onChooseProject(projects[0]); if (onOpenMcp) onOpenMcp(); else onShowSection('mcp'); })}><Icon name="plug" size={15} /><span>{getLanguage().t.mcpServers}</span></button>}
+          {onOpenLayoutGallery && <button role="menuitem" className="nav-tools-item" onClick={closeTools(onOpenLayoutGallery)}><Icon name="layout" size={15} /><span>{uiText("Workspace layouts")}</span></button>}
         </>
       )}
       {!link && (
@@ -298,11 +366,14 @@ export function SettingsToolsPopover({
           {processAttn > 0 && <span className={'process-nav-badge ' + ((processSummary?.orphaned ?? 0) > 0 ? 'alert' : 'warn')}><RollingNumber value={processAttn} /></span>}
         </button>
       )}
+      {!link && <button role="menuitem" className="nav-tools-item" aria-haspopup="dialog" onClick={closeTools(onOpenWebdav)}>
+        <Icon name="refresh" size={15} /><span>{uiText("WebDAV sync")}</span>
+      </button>}
       {(inProject || projects.length > 0 || !link) && <div className="nav-tools-sep" role="separator" />}
       <LanguageSwitcher />
       <div className="nav-tools-sep" role="separator" />
       <div className="nav-tools-label">{t.appearance}</div>
-      <Suspense fallback={null}><ThemeSwitcher /></Suspense>
+      <Suspense fallback={null}><ThemeSwitcher onOpenStudio={onOpenThemeStudio ? closeTools(onOpenThemeStudio) : undefined} /></Suspense>
       {projectVisible && snapshot && canExportCapture && (
         <>
           <div className="nav-tools-sep" role="separator" />
@@ -373,10 +444,13 @@ export function ShellNavigation({
   shownProcess,
   contextTrigger,
   phase,
+  readAt,
+  offlineAt,
   connectionNote,
   connectSummary,
   context,
   feedbackContext,
+  onReread,
   sessionTitle,
   pick,
   closeTools,
@@ -414,9 +488,22 @@ export function ShellNavigation({
   onShowSection,
   onChooseProject,
   onPlugins,
+  onOpenSkills,
+  onOpenMcp,
+  onOpenThemeStudio,
+  onOpenLayoutGallery,
   onOpenProcesses,
+  onOpenWebdav,
   onRunCaptureExport,
   onToggleConnect,
+  localApps,
+  onOpenApp,
+  onRestartApp,
+  onStopApp,
+  onAddApp,
+  onEditApp,
+  onRemoveApp,
+  onOpenExtensionApp,
   openReviewCount = 0,
   latestReviewLabel,
   onOpenReviews,
@@ -472,10 +559,13 @@ export function ShellNavigation({
   shownProcess: string | null;
   contextTrigger: RefObject<HTMLButtonElement | null>;
   phase: Phase;
+  readAt: Date | null;
+  offlineAt: Date | null;
   connectionNote: string;
   connectSummary: ReturnType<typeof useConnectSummary>;
   context: boolean;
   feedbackContext: boolean;
+  onReread: () => void;
   sessionTitle: (c: { conversationId: string; agentTitle?: string | null; title: string }) => string;
   pick: (run: () => void) => () => void;
   closeTools: (run: () => void) => () => void;
@@ -513,9 +603,22 @@ export function ShellNavigation({
   onShowSection: (section: Section) => void;
   onChooseProject: (next: ProjectSummary) => void;
   onPlugins: () => void;
+  onOpenSkills?: () => void;
+  onOpenMcp?: () => void;
+  onOpenThemeStudio?: () => void;
+  onOpenLayoutGallery?: () => void;
   onOpenProcesses: () => void;
+  onOpenWebdav: () => void;
   onRunCaptureExport: (kind: CaptureExportKind) => void;
   onToggleConnect: () => void;
+  localApps?: readonly LocalAppSummary[];
+  onOpenApp?: (id: string) => void;
+  onRestartApp?: (id: string) => void;
+  onStopApp?: (id: string) => void;
+  onAddApp?: () => void;
+  onEditApp?: (app: LocalAppSummary) => void;
+  onRemoveApp?: (id: string) => void;
+  onOpenExtensionApp?: (pluginId: string) => void;
   openReviewCount?: number;
   latestReviewLabel?: string;
   onOpenReviews?: () => void;
@@ -697,6 +800,15 @@ export function ShellNavigation({
               values={readsValues ? values : null}
               onValue={(language, valueName, notebook) => pick(() => onOpenObject(language, valueName, notebook))()}
               onAddSource={onAddSource}
+              localApps={!link ? localApps : undefined}
+              extensionApps={!link ? installedExtensions : undefined}
+              onOpenApp={!link && onOpenApp ? id => pick(() => onOpenApp(id))() : undefined}
+              onRestartApp={!link ? onRestartApp : undefined}
+              onStopApp={!link ? onStopApp : undefined}
+              onAddApp={!link ? onAddApp : undefined}
+              onEditApp={!link ? onEditApp : undefined}
+              onRemoveApp={!link ? onRemoveApp : undefined}
+              onOpenExtensionApp={!link && onOpenExtensionApp ? id => pick(() => onOpenExtensionApp(id))() : undefined}
             />
           </Suspense>
         ))}
@@ -720,9 +832,11 @@ export function ShellNavigation({
             <button
               ref={toolsBtnRef}
               type="button"
-              className={'nav-row nav-tools-trigger' + (toolsActive ? ' active' : '')}
+              className={'nav-row nav-tools-trigger rail-settings-btn ' + phase + (toolsActive ? ' active' : '')}
+              data-rho-connection={phase}
               aria-haspopup="menu"
               aria-expanded={toolsMenuOpen}
+              aria-description={connectionNote}
               aria-label={t.settings}
               onClick={() => setToolsMenuOpen(v => !v)}
             >
@@ -733,6 +847,7 @@ export function ShellNavigation({
                   <RollingNumber value={processAttn} />
                 </span>
               )}
+              <span className={'rail-status-dot ' + phase} aria-hidden="true" />
               <span className="nav-tools-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
             </button>
             <SettingsToolsPopover
@@ -750,6 +865,13 @@ export function ShellNavigation({
               link={link}
               processAttn={processAttn}
               processSummary={processSummary}
+              phase={phase}
+              readAt={readAt}
+              offlineAt={offlineAt}
+              connectionNote={connectionNote}
+              connectSummary={connectSummary}
+              onReread={onReread}
+              onToggleConnect={pick(onToggleConnect)}
               projectVisible={projectVisible}
               snapshot={snapshot}
               canExportCapture={canExportCapture}
@@ -762,12 +884,14 @@ export function ShellNavigation({
               onShowAgentPage={onShowAgentPage}
               onChooseProject={onChooseProject}
               onPlugins={onPlugins}
+              onOpenSkills={onOpenSkills}
+              onOpenMcp={onOpenMcp}
+              onOpenThemeStudio={onOpenThemeStudio}
+              onOpenLayoutGallery={onOpenLayoutGallery}
               onOpenProcesses={onOpenProcesses}
+              onOpenWebdav={onOpenWebdav}
               onRunCaptureExport={onRunCaptureExport}
             />
-          </div>
-          <div className="nav-status">
-            <ConnectTrigger buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={pick(onToggleConnect)} />
           </div>
         </div>
       )}
@@ -800,6 +924,7 @@ export function ShellTopbar({
   topbarMenuOpen,
   setTopbarMenuOpen,
   studioAddMenu,
+  layoutTemplatesSection,
   link,
   railDocked = false,
   notesTrigger,
@@ -846,6 +971,7 @@ export function ShellTopbar({
   topbarMenuOpen: boolean;
   setTopbarMenuOpen: (next: boolean | ((v: boolean) => boolean)) => void;
   studioAddMenu: ReactNode;
+  layoutTemplatesSection?: (close: () => void) => ReactNode;
   link: BrowserConnection | null;
   railDocked?: boolean;
   notesTrigger: RefObject<HTMLButtonElement | null>;
@@ -978,6 +1104,7 @@ export function ShellTopbar({
             topbarMenuOpen={topbarMenuOpen}
             setTopbarMenuOpen={setTopbarMenuOpen}
             studioAddMenu={studioAddMenu}
+            layoutTemplatesSection={layoutTemplatesSection}
             onNewWorkspace={onNewWorkspace}
             showNotes={!link}
             notesTrigger={notesTrigger}
@@ -993,6 +1120,20 @@ export function ShellTopbar({
             agentOpen={agentOpen}
             onToggleAgent={onToggleAgent}
           />
+        )}
+        {typeof window !== 'undefined' && window.rhoDesktop?.showMenu && (
+          <button
+            type="button"
+            className="icon-button desktop-menu"
+            aria-label={t.desktopMenu}
+            aria-haspopup="menu"
+            aria-keyshortcuts="F10"
+            title={t.desktopMenu + ' (F10)'}
+            onClick={() => window.rhoDesktop?.showMenu?.()}
+          >
+            <span>{t.desktopMenu}</span>
+            <Icon name="more-horizontal" size={16} />
+          </button>
         )}
       </div>
     </header>

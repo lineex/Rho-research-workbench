@@ -95,6 +95,8 @@
             "kernel.run",
             "kernel.server.skill",
             "kernel.servers",
+            "layout.template.list",
+            "layout.template.manage",
             "media.describe",
             "notes.append",
             "notes.branches",
@@ -131,7 +133,14 @@
             "workspace.preview.clear",
             "workspace.preview.set",
             "workspace.restore",
-            "workspace.save"
+            "workspace.save",
+            "zotero.analysis.page",
+            "zotero.citation",
+            "zotero.collections",
+            "zotero.details",
+            "zotero.export",
+            "zotero.search",
+            "zotero.styles"
           ]
         },
         "maxItems": 64,

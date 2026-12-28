@@ -169,7 +169,7 @@ async function consolePage(t, seed) {
     { id: 'console', kind: 'view', component, version: catalog.components.find(c => c.id === component).version, props: { form: 'console' }, bindings: {} },
   ];
   await admin.call('composition.apply', { projectId: p.id, compositionId: 'workspace', expectedVersion: 0, changeId: 'open', operations: [{ op: 'replace', rootId: 'group', nodes }] });
-  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
   await page.goto(service.url + '/#project=' + p.id + '&page=studio&workspace=workspace&panel=none');
   return { page, call };
 }
@@ -262,7 +262,7 @@ test('starting and choosing sessions opens their own notebook and language witho
   ];
   await admin.call('composition.apply', { projectId: p.id, compositionId: 'workspace', expectedVersion: 0, changeId: 'open',
     operations: [{ op: 'replace', rootId: 'group', nodes }] });
-  const page = await browser.newPage({ viewport: { width: 400, height: 800 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 400, height: 800 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(12000);
   const button = name => page.getByRole('button', { name, exact: true });
   const tab = name => page.getByRole('tab', { name, exact: true });
@@ -346,7 +346,7 @@ test('Sessions opens the original notebook even when another view owns the sugge
       code: 'session_label = "Batch ' + label + '"', changeId: 'start-' + label, waitMs: 15000 });
     const a = await start(first, 'A'), b = await start(book, 'B');
     assert.notEqual(a.session.sessionId, b.session.sessionId);
-    const page = await browser.newPage({ viewport: { width: 1120, height: 760 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1120, height: 760 }, reducedMotion: 'reduce' });
     t.after(() => page.close());
     page.setDefaultTimeout(9000);
     const tab = name => page.getByRole('tab', { name, exact: true });

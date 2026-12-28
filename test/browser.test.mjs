@@ -63,7 +63,7 @@ test('one-use pairing grants a narrowed root, never operator/native/session auth
     assert.equal((await browser.call('observation.snapshot', { projectId: p.id })).host.exitCode, 3);
     assert.equal(f.service.bridge.owned.size, 0);
     await assert.rejects(fs.stat(path.join(p.root, '.rho/host.sock')), { code: 'ENOENT' });
-    await fs.symlink(path.join(f.root, 'outside'), path.join(f.root, 'selected', 'link'));
+    await fs.symlink(path.join(f.root, 'outside'), path.join(f.root, 'selected', 'link'), windows ? 'junction' : 'dir');
     await assert.rejects(browser.call('project.open', { path: 'link' }), e => e.error.kind === 'scope');
   } finally { await f.cleanup(); }
 });
@@ -94,9 +94,19 @@ test('static serving and pairing reject foreign origins, URL credentials, wrong 
     const bytes = await js.text(); assert.ok(!bytes.includes(f.service.adminToken)); assert.ok(!bytes.includes(pairing.code));
     const badClient = new BrowserClient({ url: f.service.url, token: '0'.repeat(64), methods: [], expiresAt: new Date(Date.now() + 1000).toISOString() });
     await assert.rejects(badClient.call('project.list', {}), e => e.error.kind === 'unauthorized');
-    const fakeAssets = path.join(f.root, 'static'); await fs.mkdir(path.join(fakeAssets, 'assets'), { recursive: true });
-    const outside = path.join(f.root, 'not-an-asset.js'); await fs.writeFile(outside, 'private-bytes');
-    await fs.symlink(outside, path.join(fakeAssets, 'assets/leak.js')); f.service.config.webRoot = fakeAssets;
+    const fakeAssets = path.join(f.root, 'static'), assets = path.join(fakeAssets, 'assets');
+    await fs.mkdir(assets, { recursive: true });
+    const outside = path.join(f.root, 'private', 'leak.js'), leak = path.join(assets, 'leak.js');
+    await fs.mkdir(path.dirname(outside)); await fs.writeFile(outside, 'private-bytes');
+    try { await fs.symlink(outside, leak); }
+    catch (error) {
+      if (!windows || error.code !== 'EPERM') throw error;
+      // Without file-symlink rights, redirect the parent through a real NTFS junction.
+      await fs.rmdir(assets);
+      await fs.symlink(path.dirname(outside), assets, 'junction');
+    }
+    assert.equal(await fs.realpath(leak), await fs.realpath(outside));
+    f.service.config.webRoot = fakeAssets;
     assert.equal((await fetch(f.service.url + '/assets/leak.js')).status, 403);
   } finally { await f.cleanup(); }
 });

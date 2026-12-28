@@ -59,6 +59,42 @@ async function waitDone(call, conversationId) {
   throw new Error('Timed out waiting for conversation turn to settle');
 }
 
+// Discovery must never launch an agent from the developer's PATH or home.
+function isolateAgentEnv(t, root, env) {
+  const home = path.join(root, 'empty-home');
+  const vars = {
+    HOME: home, PATH: path.join(root, 'bin'),
+    ...(process.platform === 'win32' ? { USERPROFILE: home, PATHEXT: '.exe;.cmd' } : {}),
+    CLAUDE_CONFIG_DIR: path.join(root, 'no-claude'),
+    CODEX_HOME: path.join(root, 'no-codex'),
+    ...env,
+  };
+  const saved = Object.keys(vars).map(key => [key, process.env[key]]);
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  Object.assign(process.env, vars);
+}
+
+async function installProducer(bin, program, name, peerFile) {
+  const windows = process.platform === 'win32';
+  const exe = path.join(bin, program + (windows ? '.exe' : ''));
+  await fs.mkdir(bin, { recursive: true });
+  if (windows) {
+    // The home-directory probe requires a real .exe. `agy acp` / `opencode acp`
+    // runs the project's `acp` entry point with this disposable Node executable.
+    await fs.copyFile(process.execPath, exe);
+    await fs.writeFile(path.join(path.dirname(peerFile), 'project', 'acp'),
+      `process.env.WP24A_AGENT_NAME = ${JSON.stringify(name)};\nimport(${JSON.stringify(pathToFileURL(peerFile).href)});\n`);
+  } else {
+    await fs.writeFile(exe, `#!/bin/sh\nWP24A_AGENT_NAME=${name} exec "${process.execPath}" "${peerFile}" "$@"\n`, { mode: 0o755 });
+  }
+  return exe;
+}
+
 test('WP24A-1: OpenCode v2 SQLite sessions auto-discover `acp:opencode` and support native in-place resume & ACP fork', async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rho-wp24a-opencode-')));
   const opencodeData = path.join(root, 'opencode-data');
@@ -67,36 +103,21 @@ test('WP24A-1: OpenCode v2 SQLite sessions auto-discover `acp:opencode` and supp
   const logFile = path.join(root, 'acp-log.jsonl');
   await fs.mkdir(path.join(root, 'project'), { recursive: true });
   await fs.mkdir(opencodeData, { recursive: true });
-  await fs.mkdir(fakeBin, { recursive: true });
   await fs.writeFile(peerFile, acpPeerScript);
 
   // Create executable stub `opencode` in isolated PATH so test exercises auto-detection deterministically.
-  const stubOc = path.join(fakeBin, 'opencode');
-  await fs.writeFile(stubOc, `#!/bin/sh\nWP24A_AGENT_NAME=OpenCode exec "${process.execPath}" "${peerFile}" "$@"\n`, { mode: 0o755 });
-
-  const prevEnv = {
-    PATH: process.env.PATH,
-    OPENCODE_DATA_DIR: process.env.OPENCODE_DATA_DIR,
-    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-    CODEX_HOME: process.env.CODEX_HOME,
-    ANTIGRAVITY_DATA_DIR: process.env.ANTIGRAVITY_DATA_DIR,
-    WP24A_LOG: process.env.WP24A_LOG,
-  };
-  process.env.PATH = `${fakeBin}:${prevEnv.PATH ?? ''}`;
-  process.env.OPENCODE_DATA_DIR = opencodeData;
-  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'no-claude');
-  process.env.CODEX_HOME = path.join(root, 'no-codex');
-  process.env.ANTIGRAVITY_DATA_DIR = path.join(root, 'no-agy');
-  process.env.WP24A_LOG = logFile;
+  const stubOc = await installProducer(fakeBin, 'opencode', 'OpenCode', peerFile);
+  isolateAgentEnv(t, root, {
+    OPENCODE_DATA_DIR: opencodeData,
+    ANTIGRAVITY_DATA_DIR: path.join(root, 'no-agy'),
+    WP24A_LOG: logFile,
+  });
+  assert.deepEqual(locateProducerAcpCommand('opencode'), { file: stubOc, args: ['acp'] });
 
   const service = await new RhoService({ root, stateDir: path.join(root, '.service'), coreBinary: '/missing', rscript: '/missing', example: false }).start();
   t.after(async () => {
-    for (const [k, v] of Object.entries(prevEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
     if (service.server.listening) await service.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
 
   const admin = new RhoClient({ url: service.url, token: service.adminToken });
@@ -183,21 +204,12 @@ test('WP24A-2: Antigravity supports Desktop context-fork handoff (without agy CL
   await fs.mkdir(fakeHome, { recursive: true });
   await fs.writeFile(peerFile, acpPeerScript);
 
-  const prevEnv = {
-    HOME: process.env.HOME,
-    PATH: process.env.PATH,
-    ANTIGRAVITY_DATA_DIR: process.env.ANTIGRAVITY_DATA_DIR,
-    OPENCODE_DATA_DIR: process.env.OPENCODE_DATA_DIR,
-    CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
-    CODEX_HOME: process.env.CODEX_HOME,
-    WP24A_LOG: process.env.WP24A_LOG,
-  };
-  process.env.HOME = fakeHome;
-  process.env.ANTIGRAVITY_DATA_DIR = agyData;
-  process.env.OPENCODE_DATA_DIR = path.join(root, 'no-oc');
-  process.env.CLAUDE_CONFIG_DIR = path.join(root, 'no-claude');
-  process.env.CODEX_HOME = path.join(root, 'no-codex');
-  process.env.WP24A_LOG = logFile;
+  isolateAgentEnv(t, root, {
+    ANTIGRAVITY_DATA_DIR: agyData,
+    OPENCODE_DATA_DIR: path.join(root, 'no-oc'),
+    WP24A_LOG: logFile,
+  });
+  assert.equal(locateProducerAcpCommand('antigravity'), null);
 
   const service = await new RhoService({
     root,
@@ -209,12 +221,8 @@ test('WP24A-2: Antigravity supports Desktop context-fork handoff (without agy CL
     acpCommand: { file: process.execPath, args: [peerFile] },
   }).start();
   t.after(async () => {
-    for (const [k, v] of Object.entries(prevEnv)) {
-      if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
-    }
     if (service.server.listening) await service.close();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
   });
 
   const admin = new RhoClient({ url: service.url, token: service.adminToken });
@@ -276,10 +284,8 @@ test('WP24A-2: Antigravity supports Desktop context-fork handoff (without agy CL
 
   // Topology A: install `agy` CLI into fakeHome/.antigravity/bin -> auto-discovers `acp:antigravity` & runs native session/load!
   const agyBinDir = path.join(fakeHome, '.antigravity', 'bin');
-  await fs.mkdir(agyBinDir, { recursive: true });
-  await fs.writeFile(path.join(agyBinDir, 'agy'), `#!/bin/sh\nWP24A_AGENT_NAME=Antigravity exec "${process.execPath}" "${peerFile}" "$@"\n`, { mode: 0o755 });
-
-  assert.ok(locateProducerAcpCommand('antigravity')?.file.endsWith('/agy'));
+  const stubAgy = await installProducer(agyBinDir, 'agy', 'Antigravity', peerFile);
+  assert.deepEqual(locateProducerAcpCommand('antigravity'), { file: stubAgy, args: ['acp'] });
   const listWithAgy = await call('agent.sessions.list');
   const agyNative = listWithAgy.sessions.find(s => s.sessionId === agyId);
   assert.equal(agyNative?.continueWith, 'acp:antigravity');

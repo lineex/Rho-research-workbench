@@ -53,7 +53,7 @@ test('WorkBuddy previews the input, script, observed table and original cell in 
     const replacement = await run('other', 'with open("unrelated.csv", "w") as f: f.write("id\\n1\\n")', { replaces: cell.cellId });
     assert.equal(replacement.cell.state, 'done');
     const [s] = (await person.call('agent.sessions.list', { projectId })).sessions;
-    const page = await launched.browser.newPage({ viewport: { width: 697, height: 820 }, reducedMotion: 'reduce' });
+    const page = await launched.browser.newPage({ locale: 'en-US', viewport: { width: 697, height: 820 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
     await page.goto(service.url + '/#project=' + projectId + '&page=studio&panel=none&conversation=' + s.id);
     const flow = page.locator('.studio-flow'), preview = path => flow.locator('[data-row="' + path + '"] .flow-material button');
@@ -133,7 +133,7 @@ test('By time opens the exact WorkBuddy plot even after newer plots in the share
     await fs.mkdir(bucket, { recursive: true });
     await fs.writeFile(path.join(bucket, sessionId + '.jsonl'), rows.join('\n') + '\n');
     const [s] = (await reader.call('agent.sessions.list', { projectId })).sessions;
-    const page = await launched.browser.newPage({ viewport: { width: 697, height: 820 }, reducedMotion: 'reduce' });
+    const page = await launched.browser.newPage({ locale: 'en-US', viewport: { width: 697, height: 820 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);
     const timeline = service.url + '/#project=' + projectId + '&page=studio&panel=none&conversation=' + s.id;
     await page.goto(timeline);
@@ -233,7 +233,7 @@ test('Conversations discovers a WorkBuddy prompt, follows the answer and reopens
     let eventAt = Date.now() - 60000;
     const append = (...rows) => fs.appendFile(path.join(bucket, sessionId + '.jsonl'), rows.map(row =>
       JSON.stringify({ cwd: project.root, sessionId, timestamp: eventAt += 2000, ...row }) + '\n').join(''));
-    const page = await launched.browser.newPage({ viewport: { width: 1320, height: 860 }, reducedMotion: 'reduce' });
+    const page = await launched.browser.newPage({ locale: 'en-US', viewport: { width: 1320, height: 860 }, reducedMotion: 'reduce' });
     await page.goto(service.url + '/#project=' + projectId + '&page=studio&workspace=workspace&panel=none');
     const sidebar = page.getByRole('region', { name: 'Workspaces', exact: true });
     await sidebar.getByRole('button', { name: 'Untitled workspace', exact: true }).waitFor({ timeout: 15000 });

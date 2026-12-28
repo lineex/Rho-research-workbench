@@ -7,7 +7,10 @@ import { fixtureDocx, readDocxZip } from './support/docx-fixture.mjs';
 
 test('real SuperDoc Zotero fields retain typography, preferences, revisions and grouped undo across DOCX reopen', { timeout: 120000 }, async t => {
   const bytes = fixtureDocx();
-  const server = await createServer({ root: process.cwd(), server: { port: 0 }, plugins: [{ name: 'docx-zotero-fixture', configureServer(s) {
+  // A contract build can rewrite dist/ while the editor is open. A test fixture
+  // should keep the same server and document, never hot-reload in mid-operation.
+  const server = await createServer({ root: process.cwd(), cacheDir: 'node_modules/.vite-docx-fields',
+    server: { port: 0, watch: null, hmr: false }, plugins: [{ name: 'docx-zotero-fixture', configureServer(s) {
     s.middlewares.use('/zotero-fixture', async (_, res) => { res.setHeader('content-type', 'text/html'); res.end(await s.transformIndexHtml('/zotero-fixture', `<div id="editor"></div><script type="module">
       import {SuperDoc} from '/node_modules/superdoc/dist/url/superdoc.es.js'; import '/node_modules/superdoc/dist/style.css';
       import {ZoteroDocxAdapter,citationText,fieldSpans} from '/web/docx-zotero.ts'; window.Adapter=ZoteroDocxAdapter;window.citationText=citationText;window.fieldSpans=fieldSpans;
@@ -19,7 +22,7 @@ test('real SuperDoc Zotero fields retain typography, preferences, revisions and 
   const options = process.env.RHO_UI_CHROME ? { executablePath: process.env.RHO_UI_CHROME } : { channel: process.platform === 'win32' ? 'msedge' : 'chrome' };
   const browser = await chromium.launch({ headless: true, ...options }); t.after(() => browser.close());
   const page = await browser.newPage(); await page.goto(server.resolvedUrls.local[0] + 'zotero-fixture');
-  await page.waitForFunction(() => window.ready || window.err, { timeout: 60000 });
+  await page.waitForFunction(() => window.ready || window.err, undefined, { timeout: 60000 });
   const out = await page.evaluate(async () => {
     if (window.err) throw new Error(window.err);
     const d=sd.activeEditor.doc, result={}, cursor={empty:true,target:{kind:'text',segments:[{blockId:'00000001',range:{start:9,end:9}}]}};

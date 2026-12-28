@@ -1,5 +1,5 @@
 diff --git a/plugins/agent/src/native-sessions.ts b/plugins/agent/src/native-sessions.ts
-index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..7eb8355602ff50f3696ec398fa0639a075a7e90d 100644
+index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..1bdb17f7ea5a64497132c9fe16c25455e1ae4015 100644
 --- a/plugins/agent/src/native-sessions.ts
 +++ b/plugins/agent/src/native-sessions.ts
 @@ -2,0 +3 @@ import { nodeSqlite } from './sqlite.js';
@@ -44,10 +44,17 @@ index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..7eb8355602ff50f3696ec398fa0639a0
 +    }
 +  } catch { /* An incomplete probe keeps every candidate held. */ }
 +  return held;
-@@ -1255 +1289 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
+@@ -432,0 +467,6 @@ function antigravityDecodeArg(value: unknown): unknown {
++    // Compact Antigravity transcripts can contain truncated, non-JSON quoted
++    // Windows paths. Do not interpret a path component such as `\research`
++    // as the JSON carriage-return escape; only collapse escaped separators.
++    if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(inner)) {
++      return inner.replace(/\\\\/g, '\\').replace(/\\"/g, '"');
++    }
+@@ -1255 +1295 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
 -    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, value && codexOpen(sources.codexHome, value.sessionId) ? { where: 'Codex' } : null); }
 +    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, null); }
-@@ -1257,0 +1292,2 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
+@@ -1257,0 +1298,2 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
 +  const codexHeld = codexOpenSessions(sources.codexHome, found.filter(f => f.producer === 'codex').map(f => f.sessionId));
 +  for (const hit of found) if (hit.producer === 'codex' && codexHeld.has(hit.sessionId)) hit.summary.open = { where: 'Codex' };
 diff --git a/test/codex-writer-lock.test.mjs b/test/codex-writer-lock.test.mjs
@@ -139,3 +146,13 @@ index 0000000000000000000000000000000000000000..ef08586debafce9dadeb83a02e9f94fe
 +    if (prior === undefined) delete process.env.PATH; else process.env.PATH = prior;
 +  }
 +});
+diff --git a/test/native-sessions.test.mjs b/test/native-sessions.test.mjs
+index 11585b3aee2742648af25e1e1bef746bd8687ef0..fc256cedb08573a3b487a6b7e981b876a89d4bec 100644
+--- a/test/native-sessions.test.mjs
++++ b/test/native-sessions.test.mjs
+@@ -169 +169,2 @@ test('Antigravity sessions are scoped by workspace_uris, skip subagents and arch
+-      { name: 'read_file', args: { Path: '"' + path.join(projA, 'README.md') } }
++      { name: 'read_file', args: { Path: '"' + path.join(projA, 'README.md') } },
++      { name: 'read_file', args: { Path: '"' + String.raw`C:\research\r-project\data.csv` } }
+@@ -212,0 +214 @@ test('Antigravity sessions are scoped by workspace_uris, skip subagents and arch
++  assert.equal(readCli.turns[0].tools[1].detail, String.raw`C:\research\r-project\data.csv`);

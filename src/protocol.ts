@@ -2,6 +2,7 @@ import { checkDefinitions } from './operations/definitions.js';
 import { snapshotParts } from './observation-parts.js';
 import { agentAccess } from './agent-access.js';
 import { extensionOperations, extensionResponses, extensionDescriptions } from './extension-contract.js';
+import { layoutTemplateOperations, layoutTemplateResponses, layoutTemplateDescriptions } from './layout-template-contract.js';
 import { evidenceSchema } from './evidence-capture.js';
 import { ownerContracts } from './contracts/owners.generated.js';
 import { enhancementSchemas } from './enhancement-contracts.js';
@@ -64,7 +65,7 @@ for (const owner of ['documents', 'files', 'r', 'requirements', 'tables', 'media
   }
 }
 
-export const operations: Record<string, any> = { ...base.operations, ...extensionOperations,
+export const operations: Record<string, any> = { ...base.operations, ...extensionOperations, ...layoutTemplateOperations,
   'observation.snapshot': obj({ ...project, parts: { type: 'array', items: { enum: snapshotParts }, maxItems: snapshotParts.length, uniqueItems: true }, after: integer, knownCatalogDigest: digest, activityAfter: integer, includeHost: { type: 'boolean' } }, ['projectId']),
   'protocol.describe': obj({ ...project, method: text, cursor: { type: ['string', 'null'], maxLength: 128 }, limit: { type: 'integer', minimum: 1, maximum: 100 }, maxBytes: { type: 'integer', minimum: 1024, maximum: 65536 } }, []),
   'project.pick': obj({}),
@@ -89,7 +90,12 @@ export const operations: Record<string, any> = { ...base.operations, ...extensio
   'project.openFile': obj({ ...project, path: { type: 'string', minLength: 1, maxLength: 1024 }, compositionId: text, expectedVersion: integer, changeId: text }),
   'project.manuscript.read': obj(project),
   'project.manuscript.set': obj({ ...project, path: { type: ['string', 'null'], minLength: 1, maxLength: 1024 }, expectedVersion: integer, changeId }),
-  'zotero.search': obj({ ...project, q: { type: 'string', minLength: 1, maxLength: 300, pattern: '\\S' }, limit: { type: 'integer', minimum: 1, maximum: 30 }, offset: { type: 'integer', minimum: 0, maximum: 10000 } }, ['projectId', 'q']),
+  'zotero.search': obj({ ...project, q: { type: 'string', minLength: 1, maxLength: 300, pattern: '\\S' }, collection: { type: 'string', pattern: '^[A-Z0-9]{8}$' }, limit: { type: 'integer', minimum: 1, maximum: 30 }, offset: { type: 'integer', minimum: 0, maximum: 10000 } }, ['projectId', 'q']),
+  'zotero.collections': obj({ ...project, limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0, maximum: 100000 }, parentCollection: { type: 'string', pattern: '^[A-Z0-9]{8}$' } }, ['projectId']),
+  'zotero.details': obj({ ...project, itemKey: { type: 'string', pattern: '^[A-Z0-9]{8}$' } }, ['projectId', 'itemKey']),
+  'zotero.export': obj({ ...project, itemKeys: { type: 'array', minItems: 1, maxItems: 500, uniqueItems: true, items: { type: 'string', pattern: '^[A-Z0-9]{8}$' } }, format: { enum: ['biblatex', 'bibtex', 'csljson', 'cslyaml'] } }, ['projectId', 'itemKeys']),
+  'zotero.import': obj({ ...project, path: { type: 'string', minLength: 1, maxLength: 1024 }, itemKey: { type: 'string', pattern: '^[A-Z0-9]{8}$' }, linkMode: { enum: ['imported_file', 'linked_file'] } }, ['projectId', 'path']),
+  'zotero.analysis.page': obj({ ...project, limit: { type: 'integer', minimum: 1, maximum: 30 }, offset: { type: 'integer', minimum: 0, maximum: 1000000 }, collection: { type: 'string', pattern: '^[A-Z0-9]{8}$' } }, ['projectId']),
   'zotero.styles': obj({ ...project, filter: { type: 'string', maxLength: 100 } }, ['projectId']),
   'zotero.citation': obj({ ...project, itemKeys: { type: 'array', minItems: 1, maxItems: 100, uniqueItems: true, items: { type: 'string', pattern: '^[A-Z0-9]{8}$' } }, style: { type: 'string', minLength: 1, maxLength: 500 }, mode: { enum: ['citation', 'bibliography'] } }),
   // What this project is running: a bounded summary a person may read.
@@ -546,7 +552,7 @@ const noteReview = obj({ ...noteBase, preview: digest, version: positive, revisi
   lines: array(obj({ line: positive, before: text, current: { type: 'string' }, conflict: { type: 'boolean' } })),
   blocked: { type: 'string' } });
 
-export const responses: Record<string, any> = { ...base.responses, ...ownerResponses, ...extensionResponses,
+export const responses: Record<string, any> = { ...base.responses, ...ownerResponses, ...extensionResponses, ...layoutTemplateResponses,
   'project.work.read': projectWorkSchema(sessionObservation),
   'project.manuscript.read': response({ version: integer, path: { type: ['string', 'null'] }, updatedAt: { type: ['string', 'null'] },
     file: response({ status: { enum: ['unselected', 'available', 'missing', 'unavailable'] }, bytes: integer, modifiedAt: { type: ['string', 'null'] },
@@ -554,6 +560,24 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
   'project.manuscript.set': response({ version: positive, path: { type: ['string', 'null'] }, replayed: { type: 'boolean' } }),
   'zotero.search': response({ results: array(response({ key: text, title: text, creators: { type: 'string' }, date: { type: 'string' }, publicationTitle: { type: 'string' }, doi: { type: 'string' }, itemType: { type: 'string' } })),
     pagination: response({ limit: integer, offset: integer, total: integer, hasMore: { type: 'boolean' } }) }),
+  'zotero.collections': response({
+    collections: array(response({ key: text, name: text, parentKey: { type: 'string' }, itemCount: { type: ['integer', 'null'] } })),
+    pagination: response({ limit: integer, offset: integer, total: { type: ['integer', 'null'] }, hasMore: { type: 'boolean' } }),
+  }),
+  'zotero.details': response({
+    item: response({ key: text, title: text, creators: { type: 'string' }, date: { type: 'string' }, publicationTitle: { type: 'string' }, doi: { type: 'string' }, itemType: { type: 'string' }, abstract: { type: 'string' }, abstractAvailable: { type: 'boolean' }, abstractKnown: { type: 'boolean' },
+      attachments: { anyOf: [array(response({ key: text, title: text, contentType: { type: 'string' }, linkMode: { type: 'string' } })), { type: 'null' }] } }),
+    coverage: response({ detailsAvailable: { type: 'boolean' }, abstractAvailable: { type: 'boolean' }, attachmentsReported: { type: 'boolean' }, attachmentCount: { type: ['integer', 'null'] }, attachmentReadability: text }),
+  }),
+  'zotero.export': response({ text, format: { enum: ['biblatex', 'bibtex', 'csljson', 'cslyaml'] }, itemKeys: array(text) }),
+  'zotero.import': response({ imported: { type: 'boolean' }, itemKey: { type: ['string', 'null'] }, title: text, linkMode: { enum: ['imported_file', 'linked_file'] } }),
+  'zotero.analysis.page': response({
+    items: array(response({ key: text, title: text, creators: { type: 'string' }, date: { type: 'string' }, publicationTitle: { type: 'string' }, doi: { type: 'string' }, itemType: { type: 'string' }, abstract: { type: 'string' }, abstractAvailable: { type: 'boolean' }, abstractKnown: { type: 'boolean' },
+      attachments: { anyOf: [array(response({ key: text, title: text, contentType: { type: 'string' }, linkMode: { type: 'string' } })), { type: 'null' }] } })),
+    pagination: response({ offset: integer, limit: integer, total: { type: ['integer', 'null'] }, hasMore: { type: 'boolean' }, complete: { type: 'boolean' }, nextOffset: { type: ['integer', 'null'] } }),
+    coverage: response({ itemsScanned: integer, itemsWithAbstract: integer, itemsWithoutAbstract: integer, itemsAbstractUnknown: integer, attachmentCountsKnown: integer, itemsWithAttachments: integer, attachmentCount: integer,
+      attachmentReadability: text, detailsFailures: array(text), detailsComplete: { type: 'boolean' } }),
+  }),
   'zotero.styles': response({ styles: array(response({ id: text, title: text })) }),
   'zotero.citation': response({ text, itemKeys: array(text), style: text, mode: { enum: ['citation', 'bibliography'] } }),
   'project.open': { ...contract.projectRecordSchema, properties: { ...contract.projectRecordSchema.properties, host: contract.cliSchema }, required: [...contract.projectRecordSchema.required, 'host'] },
@@ -846,6 +870,7 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
 responses['session.grant'].properties.profile = operations['session.grant'].properties.profile;
 export const descriptions = {
   ...extensionDescriptions,
+  ...layoutTemplateDescriptions,
   'workspace.observe': 'Assigned presenter only: bounded layout/basis/owner summary/visibility projection. No feedback, full documents or native trace. Reading starts no model or renderer.',
   'workspace.enhance': 'Assigned presenter only: conditional display emphasis/title/plain Agent note using exact current generation, witness and observation. Does not modify business resources, feedback or protection.',
   'capability.index': 'Read a small role-narrowed index of currently authorized, enabled operations and immutable Skill/contract references.',
@@ -933,9 +958,14 @@ export const descriptions = {
   'project.work.read': 'Person at this machine only: read linked Agent sessions, retained native activity identities, current referenced files and the shared notes document. Source cursors and resource versions remain independent. Does not start an Agent, collector or Host.',
   'project.manuscript.read': 'Read the explicitly selected final manuscript, current disk metadata and shared unsaved-buffer state without reading its content or starting a runtime.',
   'project.manuscript.set': 'Select or clear the final manuscript through a conditional project metadata write with a stable request identity. Never copies or overwrites manuscript content.',
-  'zotero.search': 'Person at this machine only: search the local Zotero library through its loopback MCP endpoint. Returns bounded bibliographic metadata.',
-  'zotero.styles': 'Person at this machine only: list installed CSL citation styles from local Zotero.',
-  'zotero.citation': 'Person at this machine only: format selected local Zotero records as plain text citation or bibliography. Does not modify the library or document.',
+  'zotero.search': 'Search the local Zotero library by query and optional collection. Returns paginated bibliographic metadata and item keys for citation or export.',
+  'zotero.collections': 'List local Zotero collections. A root collection has an empty parentKey. Supply parentCollection to list its children.',
+  'zotero.details': 'Read one local Zotero item, including its abstract and reported attachment metadata. Does not read attachment files.',
+  'zotero.styles': 'List installed CSL citation styles from local Zotero.',
+  'zotero.citation': 'Format selected local Zotero records as a plain text citation or bibliography. Does not modify the library or document.',
+  'zotero.export': 'Export selected local Zotero item keys as BibLaTeX, BibTeX, CSL-JSON or CSL-YAML. Does not modify the library.',
+  'zotero.analysis.page': 'Read one page of local Zotero metadata and abstracts. Follow pagination.nextOffset until complete. Report detail failures and unknown attachment coverage separately; file readability is not checked.',
+  'zotero.import': 'Person at this machine only: import or link a project attachment in Zotero, optionally under an existing item.',
   'project.tableSnapshot': 'Person at this machine only. Open an exact saved CSV or TSV file as a separate lexical table snapshot. The original file, declaration and producer evidence are unchanged.',
   'observation.snapshot': 'Read the full project by default. Select parts or use after with a knownCatalogDigest to cover all visible changes since a cursor. A gap requires the full project. With knownCatalogDigest, a matching catalog can be reused (refresh=workspace). Also supply activityAfter to accept an activity-only update when the retained interval contains only document reads. Set includeHost to check the Host on such an update. Omit both after a gap.',
   'project.graph.read': 'Person at this machine only: read the unified server-computed work graph projection (optionally claimsOnly, unchanged for a matching knownRevision, or knownTurns for ordered reuse by content digest with only unmatched turns in order) across Rho conversations, external sessions, live/persisted Notebook cells, terminal commands, static R/Python script AST lineage and the shared notes claim ledger in one request. Starts no Agent, kernel or Host.',

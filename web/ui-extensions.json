@@ -8,6 +8,10 @@
     {
       "package": "@rho-workspace/plugin-html",
       "version": "0.1.1"
+    },
+    {
+      "package": "@rho-workspace/plugin-zotero",
+      "version": "0.1.0"
     }
   ]
 }

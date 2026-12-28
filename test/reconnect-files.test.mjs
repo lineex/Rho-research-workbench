@@ -39,7 +39,7 @@ test('a paired tab rereads files after offline and explicit reconnect without re
   const admin = new RhoClient({ url: service.url, token: service.adminToken });
   const { id } = await admin.call('project.open', { path: 'shared/研究 01' });
   const { code } = await admin.call('session.browser.pair', { path: 'shared' });
-  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   page.setDefaultTimeout(12000);
   const files = name => page.getByText(name, { exact: true }).first();
   const requests = [];

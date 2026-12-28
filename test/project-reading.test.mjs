@@ -32,7 +32,7 @@ test('Overview opens a large lesson alongside its source and a Studio return res
     await service.start();
     const client = new RhoClient({ url: service.url, token: service.adminToken });
     const project = await client.call('project.open', { path: 'workshop' });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));

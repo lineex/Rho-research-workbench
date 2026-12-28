@@ -259,7 +259,7 @@ test('real Chrome loads lazy Studio views (CodeMirror, AG Grid, Notes, Command P
   try {
     const client = new RhoClient({ url: service.url, token: service.adminToken });
     const project = await client.call('project.open', { path: 'lazy-check' });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } });
     const failedApi404Urls = [];
     page.on('console', msg => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
     page.on('pageerror', err => pageErrors.push(err.message));
@@ -311,7 +311,7 @@ test('real Chrome loads lazy Studio views (CodeMirror, AG Grid, Notes, Command P
     if (shotsDir) await page.screenshot({ path: path.join(shotsDir, '03-studio-editor-table.png') });
 
     // 4. Open Notes drawer (lazy NotesPanel)
-    const notesBtn = page.locator('button:has-text("Notes")').first();
+    const notesBtn = page.getByRole('button', { name: 'Project notes' }).first();
     if (await notesBtn.count()) {
       await notesBtn.click();
       await page.waitForSelector('text=Lazy split verification project', { timeout: 10_000 });

@@ -3,7 +3,8 @@ import type { BrowserConnection, ProjectSummary, WorkspaceSnapshot } from '../sr
 import type { AgentTab } from './agent-tab.js';
 import { pathIcon } from './agent-work.js';
 import { compositionName, processComposition } from './canvas.js';
-import type { Command, CommandGroup } from './commands.js';
+import { createElement } from 'react';
+import { CommandPalette, type Command, type CommandGroup } from './commands.js';
 import type { SessionView } from './explore.js';
 import { projectName as name } from './home.js';
 import type { IconName } from './icons.js';
@@ -58,6 +59,9 @@ export function buildShellCommandGroups(opts: {
   showAgentPage: (tab: AgentTab) => void;
   openReviewDrawer: () => void;
   plugins: () => void;
+  openSkills: () => void;
+  openMcp?: () => void;
+  openThemeStudio?: () => void;
   chooseProject: (next: ProjectSummary) => void;
   createProject: () => void;
   openProjectFolder?: () => void;
@@ -72,6 +76,7 @@ export function buildShellCommandGroups(opts: {
   showFiles: () => void;
   openPluginInStudio: (pluginId: string) => void;
   newWorkspace: () => void;
+  openLayoutGallery?: (tab?: 'library' | 'save' | 'import' | 'community') => void;
   closeWorkspace: (id: string) => void;
   runCaptureExport: (kind: CaptureExportKind) => void;
   switchProject: (next: ProjectSummary) => void;
@@ -100,9 +105,13 @@ export function buildShellCommandGroups(opts: {
           { id: 'conversations', label: t.conversations, icon: 'chat', meta: name(project), run: () => opts.showAgentPage('conversations') },
           ...(canReview ? [{ id: 'review', label: uiText("Open review notes"), icon: 'sticky', meta: uiText("Contextual drawer"), run: () => opts.openReviewDrawer() }] satisfies Command[] : []),
           { id: 'plugins', label: t.plugins, icon: 'plugins', run: opts.plugins },
+          { id: 'skills', label: t.skills, icon: 'book', run: opts.openSkills },
+          ...(opts.openMcp ? [{ id: 'mcp', label: t.mcpServers, icon: 'plug', run: opts.openMcp }] satisfies Command[] : []),
           { id: 'rho-skills', label: t.builtinSkills, icon: 'tool', run: () => opts.showSection('rho-skills') },
         ] satisfies Command[] : projects.length > 0 ? [
           { id: 'plugins', label: t.plugins, icon: 'plugins', meta: name(projects[0]!), run: () => { opts.chooseProject(projects[0]!); opts.plugins(); } },
+          { id: 'skills', label: t.skills, icon: 'book', meta: name(projects[0]!), run: () => { opts.chooseProject(projects[0]!); opts.openSkills(); } },
+          ...(opts.openMcp ? [{ id: 'mcp', label: t.mcpServers, icon: 'plug', meta: name(projects[0]!), run: () => { opts.chooseProject(projects[0]!); opts.openMcp!(); } }] satisfies Command[] : []),
           { id: 'rho-skills', label: t.builtinSkills, icon: 'tool', meta: name(projects[0]!), run: () => { opts.chooseProject(projects[0]!); opts.showSection('rho-skills'); } },
         ] satisfies Command[] : []),
         { id: 'create-project', label: uiText("New project…"), icon: 'plus', run: opts.createProject },
@@ -130,6 +139,12 @@ export function buildShellCommandGroups(opts: {
           { id: 'files', label: t.files, icon: 'folder', meta: t.studio, run: opts.showFiles },
           ...installedExtensions.filter(e => e.enabled).map(ext => ({ id: 'ext-' + ext.id, label: ext.title, icon: 'plugins' as IconName, meta: t.pluginStudio, run: () => void opts.openPluginInStudio(ext.id) })),
           { id: 'new-workspace', label: t.newWorkspace, icon: 'plus', meta: t.studio, run: opts.newWorkspace },
+          ...(opts.openLayoutGallery ? [
+            { id: 'layout-gallery', label: uiText("Workspace layouts…"), icon: 'layout' as IconName, meta: t.studio, run: () => opts.openLayoutGallery!('library') },
+            ...(studioOpen && composition && !shownProcess && composition.views.length > 0
+              ? [{ id: 'save-layout', label: uiText("Save current layout…"), icon: 'bookmark' as IconName, meta: t.studio, run: () => opts.openLayoutGallery!('save') }]
+              : []),
+          ] satisfies Command[] : []),
           ...(studioOpen && composition && !shownProcess ? [{ id: 'close-workspace', label: t.closeWorkspace, icon: 'close', meta: compositionName(composition.compositionId, project.id), run: () => opts.closeWorkspace(composition.compositionId) }] satisfies Command[] : []),
         ] satisfies Command[] : []),
         ...(project && snapshot && !link && snapshot.catalog.operations.some(o => o.method === 'capture.export' && o.authorized && o.state === 'available') ? [
@@ -146,6 +161,12 @@ export function buildShellCommandGroups(opts: {
     {
       label: t.appearance,
       commands: [
+        ...(opts.openThemeStudio ? [{
+          id: 'theme-studio',
+          label: t.customizeTheme,
+          icon: 'palette' as IconName,
+          run: opts.openThemeStudio,
+        }] satisfies Command[] : []),
         ...themeModes.map(m => ({
           id: 'theme-mode-' + m,
           label: m === 'system' ? t.systemAppearance : t.appearanceMode(t[m]),
@@ -171,4 +192,9 @@ export function buildShellCommandGroups(opts: {
     },
     ...(link ? [{ label: t.thisTab, commands: [{ id: 'disconnect', label: t.localRights, icon: 'unlink', danger: true, run: opts.askDisconnect }] satisfies Command[] }] : []),
   ];
+}
+
+export function ShellCommandPalette(props: Parameters<typeof buildShellCommandGroups>[0] & { onRun: (next: Command) => void }) {
+  const { onRun, ...rest } = props;
+  return createElement(CommandPalette, { groups: buildShellCommandGroups(rest), onRun });
 }

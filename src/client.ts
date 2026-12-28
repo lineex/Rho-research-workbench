@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { requestTimeout } from './request-timeout.js';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { canonical, requireThat } from '@rho-workspace/plugin-contracts';
@@ -26,7 +27,7 @@ export class RhoClient {
       method: 'POST',
       headers: { authorization: 'Bearer ' + this.connection.token, 'content-type': 'application/json' },
       body: JSON.stringify({ ...(this.connection.projectId ? { projectId: this.connection.projectId } : {}), ...input }),
-      signal: AbortSignal.timeout(30000)
+      signal: AbortSignal.timeout(requestTimeout(method))
     });
     return await response.json() as Envelope<M>;
   }

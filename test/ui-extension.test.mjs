@@ -41,7 +41,18 @@ test('metadata refuses reserved identities, executable fields, external schema r
     for (const patch of [{ component: 'rho.editor' }, { operations: [] }, { propsSchema: { type: 'object', $ref: 'https://example.invalid/schema' } }, { development: '../secret.tsx' }, { export: 'View;alert(1)' }, { requiredOperations: ['document.read', 'document.read'] }]) assert.throws(() => validateUiExtension({ ...f.entry.extension, ...patch }), /UI extension/);
     assert.throws(() => validateUiExtension({ ...f.entry.extension, description: 'x'.repeat(uiExtensionLimits.maxManifestBytes) }), /maxManifestBytes/);
     await fs.writeFile(path.join(f.root, 'outside.js'), 'private');
-    await fs.rm(path.join(f.directory, 'dist/ui.js')); await fs.symlink(path.join(f.root, 'outside.js'), path.join(f.directory, 'dist/ui.js'));
+    const entry = path.join(f.directory, 'dist/ui.js');
+    await fs.rm(entry);
+    try { await fs.symlink(path.join(f.root, 'outside.js'), entry); }
+    catch (error) {
+      if (process.platform !== 'win32' || error.code !== 'EPERM') throw error;
+      // Standard Windows accounts can exercise the same out-of-package resolution via a junction.
+      const outside = path.join(f.root, 'external');
+      await fs.mkdir(outside);
+      await fs.copyFile(path.join(f.root, 'outside.js'), path.join(outside, 'ui.js'));
+      await fs.rmdir(path.dirname(entry));
+      await fs.symlink(outside, path.dirname(entry), 'junction');
+    }
     assert.throws(() => readUiPackage(f.directory), /inside its package/);
   } finally { await f.cleanup(); }
 });

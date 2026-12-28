@@ -1,0 +1,64 @@
+{
+  "method": "zotero.import",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "itemKey": {
+        "pattern": "^[A-Z0-9]{8}$",
+        "type": "string"
+      },
+      "linkMode": {
+        "enum": [
+          "imported_file",
+          "linked_file"
+        ]
+      },
+      "path": {
+        "maxLength": 1024,
+        "minLength": 1,
+        "type": "string"
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId",
+      "path"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "imported": {
+        "type": "boolean"
+      },
+      "itemKey": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "linkMode": {
+        "enum": [
+          "imported_file",
+          "linked_file"
+        ]
+      },
+      "title": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "imported",
+      "itemKey",
+      "title",
+      "linkMode"
+    ],
+    "type": "object"
+  },
+  "description": "Person at this machine only: import or link a project attachment in Zotero, optionally under an existing item."
+}

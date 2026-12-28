@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 361067,
-    "sha256": "a5b84d6f4408281a9fc8ffa7a3e686c915baadedcedb35da199b58ea0bdd671e"
+    "bytes": 376636,
+    "sha256": "d322fbf0a55684a9f0e6a8671b344ca33c6d847375ea971c4ee5d99a6e0ad3a4"
   },
   "operations": {
     "action.cancel": {
@@ -271,7 +271,7 @@
       "summary": "Hang up the terminal's shell, as closing a terminal window does. An Agent closes only the terminals it opened.",
       "path": "operations/console.terminal.close.json",
       "bytes": 624,
-      "sha256": "5d41e07799d026f7e56fa648664a6c63a57ec59d2f65c597422801bd0fb0bd1b"
+      "sha256": "55a8bb7d810c28155290cac9e1db0b0a361fae1d09876db9012ed11b4d5c9711"
     },
     "console.terminal.commands": {
       "summary": "The commands run in the project's terminals, newest first from offset, as their shell (zsh, bash, fish, sh, dash or ksh93) marked them: who typed each (the person, an Agent or both), the folder, the exit status and the start of what it printed. Kept across restarts of Rho.",
@@ -283,13 +283,13 @@
       "summary": "The open terminals in this project, with who opened each, who else last typed there, each one's size, how much it has printed and whether its shell has ended.",
       "path": "operations/console.terminal.list.json",
       "bytes": 598,
-      "sha256": "78c06de475d26bf3aeacf5f3ad999a5ed9ea7c1ac79432c131af64b8f27098e1"
+      "sha256": "473085be5ff41d8c8fa15c692d7b9faeab347364db002b4672f814e78245c4f9"
     },
     "console.terminal.open": {
       "summary": "Start a shell on a pseudo-terminal in the project folder (or a folder inside it), at the size given; the person and Agents may both use it. It lives while Rho runs; a project keeps a few at once. Not available on Windows yet.",
       "path": "operations/console.terminal.open.json",
-      "bytes": 921,
-      "sha256": "f3c6d78513eb6b131109c5c335cb7501e3094b8a3fcacf1e03e90a185b71b923"
+      "bytes": 1335,
+      "sha256": "84c568ceffccabee946cfe7bea4b172aeaa4adb9e3ae962d3713f1be18bc4b60"
     },
     "console.terminal.output": {
       "summary": "All a terminal command printed that is kept, in pages from a character offset: its start and its end, with a gap where the middle was not kept, and the last full screens a program drew in it.",
@@ -301,19 +301,19 @@
       "summary": "Person at this machine only, for the page that draws it: the bytes a terminal printed after an offset, in base64, waiting up to waitMs when there is nothing new. Bytes older than the kept scrollback are counted in dropped.",
       "path": "operations/console.terminal.read.json",
       "bytes": 1580,
-      "sha256": "f8f8b8e278c60db7c2f26f3e1d4bc170769ffadf5b66d229ed668aa7e3cb9eb0"
+      "sha256": "1eb83c51356245f7a9e02624bf75f4ae8527c2517d8c21d8b8d08c3749405514"
     },
     "console.terminal.resize": {
       "summary": "Person at this machine only: tell the terminal how many columns and rows are shown.",
       "path": "operations/console.terminal.resize.json",
       "bytes": 820,
-      "sha256": "a098720c1a5eb15f43be0da9c74ae675b40f313742139e24b131f2266aed9bd8"
+      "sha256": "2cc0769261fd53b7526d5eb3b1fb0084759bfc0258068d7f3b0171407fedccf5"
     },
     "console.terminal.screen": {
       "summary": "What a terminal shows now as text: its last lines, the cursor and whether a full-screen program has the screen. Given after (the offset a write returned) and waitMs, it first waits for the output past it to come and stop.",
       "path": "operations/console.terminal.screen.json",
       "bytes": 1996,
-      "sha256": "d7b61e4fae2b872463d75a84dcb4f0ae92ba841fb2416003833df4f725a5e9f8"
+      "sha256": "23d5f080cbd7addb54c67ec4f55e8eba0abb5338c4900dd87c440746b5c10e94"
     },
     "console.terminal.write": {
       "summary": "Send typed text to the terminal's shell, as if typed there (a command ends with \\r). The person sees it; an Agent's input is recorded as its activity. Returns the offset printed so far.",
@@ -367,7 +367,7 @@
       "summary": "Person at this machine only: say to use an answer, or that it needs changes and why. The decision holds for the file versions that message kept when it was given and says nothing of later versions. Optional basis on accepted decisions separates verified (checks passed) from understood (mechanism/reasoning endorsed); optional falsifier records what would change the person's mind. Accepting does not prove unrecorded understanding. A new decision supersedes the one before; none is removed. Refused while the Agent is still answering.",
       "path": "operations/conversation.decide.json",
       "bytes": 1681,
-      "sha256": "b515d7813a5a742955fbc405f36622b97f0ceefb716175b03013af300081e361"
+      "sha256": "7178a29f4cc2bf05bde4daec5f2f61f24aaede559693a22fb9d688e5d494b13b"
     },
     "conversation.delete": {
       "summary": "Person at this machine only: delete Rho's record of a conversation in the trash. The Agent's own session files are not touched. Repeating the request that started it is then refused.",
@@ -397,13 +397,13 @@
       "summary": "Person at this machine only: record an offered choice for a pending Agent permission request. The original request identity is retained; repeated identical choices do not respond twice.",
       "path": "operations/conversation.permission.json",
       "bytes": 1084,
-      "sha256": "a66fe4c7910160281b6cb6e4ea9ef7f1facbdafb4e2d0473375ddd8926d19abf"
+      "sha256": "269f9860beb6e90d2649f19edf2026b34dd65506ee49618ec7fdabf9ca3a60bd"
     },
     "conversation.read": {
       "summary": "Read a conversation started in Rho: the person's messages, the Agent's visible text and tool steps, and how each message ended. Supply turnId for one turn or afterVersion to accept a changed suffix. A missing suffix history returns a normal page. Reading starts and resumes nothing.",
       "path": "operations/conversation.read.json",
       "bytes": 1758,
-      "sha256": "e72a950e79a08d44f173ee4226f4fee165838d5955b85562d94e260887978220"
+      "sha256": "85f350e0b8f3059f714e47f04c0b8f4e0485ca098fcd9e9bab2f66f703c6c5b0"
     },
     "conversation.restore": {
       "summary": "Person at this machine only: return a conversation from the trash to the project's conversations, within the project's conversation limit.",
@@ -415,7 +415,7 @@
       "summary": "Person at this machine only: send the next message to a conversation started in Rho. A continuationOf links a new message to the latest confirmed Agent turn-limit stop; the original request is not resent. Refused while the previous message is being answered. A repeated changeId with the same input returns the original message.",
       "path": "operations/conversation.send.json",
       "bytes": 1463,
-      "sha256": "8661c1a7284401a52cc7512b2de50459171ee3028fc849b5d691a1dd0accb1e1"
+      "sha256": "419312d392858cbcf421eb9fc62333789c56453f11aa167a0f60c7a7bd3189bd"
     },
     "conversation.settings.check": {
       "summary": "Person at this machine only: start the chosen Agent in this project to read the settings it offers, then remove that session and end the process. No message is sent; one check per Agent runs at a time.",
@@ -439,13 +439,13 @@
       "summary": "Person at this machine only: start a conversation with the selected Claude Code or Codex Agent in this project. Rho selects the Agent plugin backend, attaches this project's MCP grant and records the message before sending it. Without backend or config, the person's saved Agent and settings are used and recorded with the conversation. A repeated changeId with the same text returns the original conversation and starts nothing. With continue, the message continues an Agent session listed by agent.sessions.list (one started in a terminal, an editor or the Agent's own app) through that same session, or through a copy of it with copy; a session another live window holds open is refused unless copied.",
       "path": "operations/conversation.start.json",
       "bytes": 2871,
-      "sha256": "c7272ec1c026628020ffd6364aa6c89f5f1a7d96610fd5e6a7e23e1a2debae07"
+      "sha256": "72d503351bd5f74ad12c3332438cc6fc84ce5dfb978873d9449e60baa3ec6136"
     },
     "conversation.stop": {
       "summary": "Person at this machine only: ask the original Agent to stop answering one message. ACP cancellation is confirmed by the original prompt response; a lost connection keeps the outcome unknown. Legacy CLI conversations confirm process exit. Steps already taken stay done.",
       "path": "operations/conversation.stop.json",
       "bytes": 911,
-      "sha256": "55c540f2128aebda2f3122112815055ea25afe31acfbd090398a56eba2649bf5"
+      "sha256": "e7d0f58c0d292fd47df0bc39c1def205251fa0bb61145966d0adb3a274f8123c"
     },
     "conversation.trash": {
       "summary": "Person at this machine only: move a conversation that is not being answered to the trash. It is kept whole and not continued until restored; an idle connection to its Agent ends.",
@@ -462,8 +462,8 @@
     "data.page": {
       "summary": "data.page",
       "path": "operations/data.page.json",
-      "bytes": 3653,
-      "sha256": "38bb8d30bd3787023837509413e5ee060bf8a9851e27ab0ba96e6944d94229aa"
+      "bytes": 5454,
+      "sha256": "20b6e35efd62bd3fde3d1c5c735d83e17284a34c13d3ae7cc6a855e42515fe14"
     },
     "data.plot": {
       "summary": "data.plot",
@@ -582,8 +582,8 @@
     "extension.market.change": {
       "summary": "Local person/operator: add an HTTPS plugin market index, refresh it explicitly, or remove its source. Failed refresh retains the last valid index; removal preserves installed plugins. Listing never refreshes a source.",
       "path": "operations/extension.market.change.json",
-      "bytes": 1991,
-      "sha256": "e7fdcb4a2057a195d45f0899151d13398940e1e2434831d48cc99b354a4e8cad"
+      "bytes": 1701,
+      "sha256": "9ca591f09ea6980f3fcc17e3eb27aec4079719f533671f51e88e8094ce64be96"
     },
     "extension.read": {
       "summary": "Observe an original plugin invocation, including pending or unknown outcomes. Never reruns code. Only its original caller can read it.",
@@ -702,14 +702,14 @@
     "kernel.place.set": {
       "summary": "Name a place on a remote server for live sessions (reached through Hoploom or SSH, with a folder and setup lines), change or remove one, or choose where R or Python starts next. Follow the server's own skill (kernel.servers) for its folder and setup.",
       "path": "operations/kernel.place.set.json",
-      "bytes": 2358,
-      "sha256": "27b2d14d199ab9dda4099859cae5f1c963daec6e494f0d9a3fa9daa7ccba02f0"
+      "bytes": 2410,
+      "sha256": "7854d67259a9db636e2b47bdb636fa00f01b3c1b2c62d6b549d24beefe2a0ffd"
     },
     "kernel.places": {
       "summary": "Where live sessions run: this machine and the places named on the person's remote servers (a server, a folder there and the setup lines run before a session, such as module load), where each language's next session starts, and the files copied from them into the project.",
       "path": "operations/kernel.places.json",
       "bytes": 489,
-      "sha256": "28f6c12d09650ba6b0210cdfdc3679265c85140442bf1da54d32d8d9172477b1"
+      "sha256": "54212b6310fb72ba06a5de6ea264c5f1f35eecf973af8f5c0fc8fe97f4ce8011"
     },
     "kernel.plot": {
       "summary": "One plot a cell kept, as PNG bytes.",
@@ -721,13 +721,13 @@
       "summary": "The live and ended sessions, their cells (oldest first: code, purpose, who ran it, what it printed, its plots and how it ended), each session's variables and any checkpoint it restored from, and the saved checkpoints waiting to restore. Reading never starts a session.",
       "path": "operations/kernel.read.json",
       "bytes": 1460,
-      "sha256": "f837765c7d4fa1980ff381dcae08144a66f4e51a2bc7d49c80b01730dc06a02f"
+      "sha256": "8f331f69256c6caf06428a9e63f7e8ef530b97e6c40ce804a95a176f70aea77b"
     },
     "kernel.run": {
       "summary": "Run a cell of R or Python in a live session of that language: the project's own, where an Agent's cells run, unless notebook names a notebook, whose sessions are its own (each Notebook on a person's workspace has one). What one cell defines stays for the next in that session. Starts the session when none is live, on this machine or at a place on one of the person's servers (place, or where kernel.places says that language runs next); when a saved local checkpoint is waiting for that language and notebook, its values and attached packages or module aliases are restored before the cell runs unless the person passes restore: false. interpreter names the program a session on this machine starts with, in a folder of the project such as .venv/bin/python; the project keeps it for that language's later sessions, and each cell records the program and version that ran it. replaces names an ended cell of the same notebook and language: within the same session a notebook shows the new cell in its place, with the earlier runs under it. If the session has ended, the new run stands in its new session at its actual time and the old session keeps its cells. The same changeId from the same caller returns the same cell and never runs it twice. waitMs waits for the cell to end.",
       "path": "operations/kernel.run.json",
       "bytes": 2904,
-      "sha256": "3ef62b13ad22068ad6a370ddec2b1e77bfbd66c8a56f19f405179f4074fdfd6b"
+      "sha256": "5aa67e90c114419aef3017f383f5ec92b43003968097edf022541f73c364bc68"
     },
     "kernel.server.skill": {
       "summary": "One skill bound to a server, as its file reads now: how that server is used. Read it before naming a place there or running work on it.",
@@ -751,13 +751,31 @@
       "summary": "Person at this machine only: start an R or Python session without a cell (the project's own unless notebook names a notebook), where the place names, else where the project runs that language, restoring a checkpoint at that same place unless restore: false asks for a clean session. A live session is returned as it is; one that is stopping is waited for first. An Agent's first cell starts its session.",
       "path": "operations/kernel.start.json",
       "bytes": 1162,
-      "sha256": "e20739eb12b67942be5d8e64a00bcedb8a0da3719c0b1e7dac854c658fee33c3"
+      "sha256": "809be2ac07f9dec0a010b70f92bcb795d8af6693e9d11761b07e2c6004aca6e4"
     },
     "kernel.stop": {
       "summary": "Person at this machine only: end one live session. When idle, its serializable values are saved to a scoped checkpoint unless save: false; a running cell ends with an error and waiting cells are not run. A session that has ended is returned unchanged.",
       "path": "operations/kernel.stop.json",
       "bytes": 803,
-      "sha256": "1062ee48a84d110bf93ad9f83156fcf9973719ad13991349ef2fa91c700d94d7"
+      "sha256": "984f911abc26170fb1622b2fcdcd09514baec24ae3ebeb84b2a94e47773fd1c8"
+    },
+    "layout.template.list": {
+      "summary": "List built-in starter workspace layouts, personal saved templates, retained community layout galleries, and the configured default workspace layout. Reading makes no network requests and starts no runtime.",
+      "path": "operations/layout.template.list.json",
+      "bytes": 1190,
+      "sha256": "4aac682d61ea72818792ac33651ec48b46e6b0b634abe084bd358305f31d558b"
+    },
+    "layout.template.manage": {
+      "summary": "Save, clone, export (JSON + RECIPE.md), import, delete, or set the default Studio workspace layout template. Templates are purely declarative JSON with no executable code or project file bindings. Shipped templates are read-only; clone before editing. Changing the default or deleting personal templates belongs to the local person/operator.",
+      "path": "operations/layout.template.manage.json",
+      "bytes": 5800,
+      "sha256": "2d829aa0071475058316c75a5a14973db8122213807a2e975cf997291a9a6278"
+    },
+    "layout.template.market": {
+      "summary": "Local person/operator: add an HTTPS community layout gallery index, refresh it explicitly, or remove its source. Failed refresh retains the last valid index. Listing never fetches remote URLs.",
+      "path": "operations/layout.template.market.json",
+      "bytes": 1677,
+      "sha256": "374d728750cd65049549904f31c61e7c485e2ef0ab9c2a6a0d8f565bb6b58abe"
     },
     "media.describe": {
       "summary": "media.describe",
@@ -1002,8 +1020,8 @@
     "session.grant": {
       "summary": "session.grant",
       "path": "operations/session.grant.json",
-      "bytes": 5374,
-      "sha256": "a117916fe6da762d8a828afcd694340a60a9baaa58d45107cf39c20b82e6c5a5"
+      "bytes": 5666,
+      "sha256": "034fd125bbde9646985bbdabd8f1bf24ebdd4230ef4cff53a4501ff6f7681b3d"
     },
     "session.instructions": {
       "summary": "Person at this machine or operator only: read a prompt for the person's own MCP client to connect itself to this existing project. Returns local launcher paths, never credential contents. Reading or copying grants no access, edits no client configuration and starts no runtime.",
@@ -1161,23 +1179,53 @@
       "bytes": 2733,
       "sha256": "accaca6041b5167cd209356b7b58a64a41b4c3b702e830334c23ce973c39e20e"
     },
+    "zotero.analysis.page": {
+      "summary": "Read one page of local Zotero metadata and abstracts. Follow pagination.nextOffset until complete. Report detail failures and unknown attachment coverage separately; file readability is not checked.",
+      "path": "operations/zotero.analysis.page.json",
+      "bytes": 3510,
+      "sha256": "8b817b6b022ee86a997dc082bc3c6ec6c78e5c03567fc82b4947069b448272f2"
+    },
     "zotero.citation": {
-      "summary": "Person at this machine only: format selected local Zotero records as plain text citation or bibliography. Does not modify the library or document.",
+      "summary": "Format selected local Zotero records as a plain text citation or bibliography. Does not modify the library or document.",
       "path": "operations/zotero.citation.json",
-      "bytes": 1502,
-      "sha256": "8b5b16095c1958ab6ff4788396939e5cac6c58dd5a650ba8fbeba007e9a95d7c"
+      "bytes": 1475,
+      "sha256": "6034e32f1f43e11905e33b1af34b6ae50317e30f14f622f27c4c9208f0267305"
+    },
+    "zotero.collections": {
+      "summary": "List local Zotero collections. A root collection has an empty parentKey. Supply parentCollection to list its children.",
+      "path": "operations/zotero.collections.json",
+      "bytes": 2215,
+      "sha256": "52026f488b3a37cb24bc62f36715c916641777b66f09862851819b339925756b"
+    },
+    "zotero.details": {
+      "summary": "Read one local Zotero item, including its abstract and reported attachment metadata. Does not read attachment files.",
+      "path": "operations/zotero.details.json",
+      "bytes": 1554,
+      "sha256": "d5e822a6c1034f2260bc2231964e4bbd33b56f0944dad1124ce5e6460ccf44a5"
+    },
+    "zotero.export": {
+      "summary": "Export selected local Zotero item keys as BibLaTeX, BibTeX, CSL-JSON or CSL-YAML. Does not modify the library.",
+      "path": "operations/zotero.export.json",
+      "bytes": 1322,
+      "sha256": "1be3122866911697df64a9122cec3e1555d16b02b9f1f0d958205236c66429f1"
+    },
+    "zotero.import": {
+      "summary": "Person at this machine only: import or link a project attachment in Zotero, optionally under an existing item.",
+      "path": "operations/zotero.import.json",
+      "bytes": 1256,
+      "sha256": "e67e374809d344335cadefb506a896bc7305856465106c56cf98ffa95f0260c7"
     },
     "zotero.search": {
-      "summary": "Person at this machine only: search the local Zotero library through its loopback MCP endpoint. Returns bounded bibliographic metadata.",
+      "summary": "Search the local Zotero library by query and optional collection. Returns paginated bibliographic metadata and item keys for citation or export.",
       "path": "operations/zotero.search.json",
-      "bytes": 2452,
-      "sha256": "884aa54cdc8df30f105bf3a5b265e17f964fc95b7e9cdcb0c341be1ebb364594"
+      "bytes": 2553,
+      "sha256": "391ef665669261b18268baab695213a93b00bc385b4b6d219e40008f06bdb2aa"
     },
     "zotero.styles": {
-      "summary": "Person at this machine only: list installed CSL citation styles from local Zotero.",
+      "summary": "List installed CSL citation styles from local Zotero.",
       "path": "operations/zotero.styles.json",
-      "bytes": 1067,
-      "sha256": "b6df2e5199a2efeca4c47f3f39a0572c9e11f913bdde8f74cc51f62c965c742c"
+      "bytes": 1038,
+      "sha256": "a97b2fa1bb22a01dae1cb7e82b6f20b333a764a19729c84661a7b0c7c35236e8"
     }
   }
 }

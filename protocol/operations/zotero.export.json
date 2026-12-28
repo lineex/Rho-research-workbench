@@ -1,0 +1,66 @@
+{
+  "method": "zotero.export",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "format": {
+        "enum": [
+          "biblatex",
+          "bibtex",
+          "csljson",
+          "cslyaml"
+        ]
+      },
+      "itemKeys": {
+        "items": {
+          "pattern": "^[A-Z0-9]{8}$",
+          "type": "string"
+        },
+        "maxItems": 500,
+        "minItems": 1,
+        "type": "array",
+        "uniqueItems": true
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId",
+      "itemKeys"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "format": {
+        "enum": [
+          "biblatex",
+          "bibtex",
+          "csljson",
+          "cslyaml"
+        ]
+      },
+      "itemKeys": {
+        "items": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "text": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "text",
+      "format",
+      "itemKeys"
+    ],
+    "type": "object"
+  },
+  "description": "Export selected local Zotero item keys as BibLaTeX, BibTeX, CSL-JSON or CSL-YAML. Does not modify the library."
+}

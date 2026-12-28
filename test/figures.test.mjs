@@ -176,7 +176,7 @@ test('the centre of a hollow PDF point selects its row only on the displayed pag
     ] }],
   });
   ({ browser } = await launchCaptureBrowser());
-  const page = await browser.newPage({ viewport: { width: 1250, height: 820 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1250, height: 820 } });
   await page.goto(service.url + '/#project=' + projectId + '&page=studio&workspace=workspace&panel=none');
   const point = page.locator('circle[data-rho]').first();
   await point.click();
@@ -225,7 +225,7 @@ ${draw}`);
     ] }],
   });
   ({ browser } = await launchCaptureBrowser());
-  const page = await browser.newPage({ viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 800 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(12000);
   await page.goto(service.url + '/#project=' + projectId + '&page=studio&workspace=workspace&panel=none');
   const log = page.getByRole('log', { name: 'Console' });

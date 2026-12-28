@@ -107,7 +107,7 @@ for (const [mode, description] of Object.entries({
   catch { t.skip('No local Chromium/Chrome binary available'); return; }
   t.after(() => browser.close());
   const { url, call } = await handoff(t, mode);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(10000);
   await page.goto(url);
   const trigger = page.locator('.overview-history-trigger');
@@ -148,7 +148,7 @@ test('a fresh Graph tab can read, edit and reopen the handoff without visiting S
   catch { t.skip('No local Chromium/Chrome binary available'); return; }
   t.after(() => browser.close());
   const { url, call } = await handoff(t);
-  const page = await browser.newPage({ viewport: { width: 1366, height: 840 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1366, height: 840 } });
   page.setDefaultTimeout(10000);
   await page.goto(url.replace('page=overview', 'page=graph'));
   const button = name => page.getByRole('button', { name, exact: true });
@@ -185,7 +185,7 @@ test('a second write between reading a note and opening the comparison fails clo
   catch { t.skip('No local Chromium/Chrome binary available'); return; }
   t.after(() => browser.close());
   const { url, write, call } = await handoff(t);
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: 'en-US' });
   page.setDefaultTimeout(10000);
   await page.goto(url);
   await page.locator('.overview-history-trigger').click();
@@ -238,7 +238,7 @@ test('a confirmed finding update only changes matched numbers and refuses stale 
   const initial = text.replace('May has n = 24.', 'May 24 and 24.125 ppb. August 23 and 60.000 ppb.');
   const revised = text.replace('May has n = 24.', 'May 26 and 23.615385 ppb. August 26 and 59.961538 ppb.');
   const { url, call, dir, write, receiver } = await handoff(t, 'retained', initial);
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 800 } });
   page.setDefaultTimeout(10000);
   await page.goto(url);
   const disk = () => fs.readFile(path.join(dir, notes), 'utf8');

@@ -215,6 +215,14 @@ test('Chrome follows changes by other project participants at the same journal c
     const adopted = await person.call('document.open', { projectId, path: localPath });
     assert.equal(adopted.content, 'on disk');
     assert.ok(refreshKey(await compare(), 'document.changed') > refreshKey(opened, 'document.changed'));
+    const selected = await changed('project.manuscript.changed', () => local('project.manuscript.set', {
+      path: localPath, expectedVersion: 0, changeId: 'choose-final',
+    }));
+    assert.equal(await page.evaluate(() => window.state.project.manuscript.path), localPath);
+    await changed('project.manuscript.changed', () => local('project.manuscript.set', {
+      path: null, expectedVersion: selected.version, changeId: 'clear-final',
+    }));
+    assert.equal(await page.evaluate(() => window.state.project.manuscript.path), null);
 
     const csv = 'id,x,y\n001,2,3\n';
     await fs.writeFile(path.join(p.root, 'input.csv'), csv);

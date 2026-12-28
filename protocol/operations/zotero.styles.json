@@ -47,5 +47,5 @@
     ],
     "type": "object"
   },
-  "description": "Person at this machine only: list installed CSL citation styles from local Zotero."
+  "description": "List installed CSL citation styles from local Zotero."
 }

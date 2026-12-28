@@ -52,7 +52,7 @@ test('Studio keeps notes beside their selected code, rendered Markdown, chart ma
   const service = new RhoService({ root, stateDir: path.join(root, 'state'), example: false, coreBinary: '/missing', rscript: '/missing' });
   try {
     await fs.mkdir(project);
-    const page = await browser.newPage({ viewport: { width: 1300, height: 810 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1300, height: 810 }, reducedMotion: 'reduce' });
     const png = await page.screenshot({ clip: { x: 0, y: 0, width: 320, height: 180 } });
     const files = { 'plot.png': png, 'script.py': 'first = 42\nsecond = first\n', 'notes.md': 'Repeated text\n\nRepeated text\n', 'handout.pdf': twoPages(), 'blank.png': await page.screenshot({ clip: { x: 0, y: 0, width: 360, height: 180 } }) };
     for (const [name, data] of Object.entries(files)) await fs.writeFile(path.join(project, name), data);

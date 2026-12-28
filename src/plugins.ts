@@ -159,23 +159,38 @@ export class Plugins {
     const declared = descriptors.flatMap(p => (p.actions ?? []).map(action => ({ ...action, pluginId: p.id })));
     const actions = declared.filter(a => (a.requires ?? []).every(id => this.modules[id as PluginId])).map(a => a.id === 'r.execute' ? { ...a, inputSchema: executionInputSchema } : a);
     const unavailableActions = declared.filter(a => !actions.some(b => b.id === a.id)).map(a => ({ ...a, state: 'unavailable', missing: a.requires.filter(id => !this.modules[id as PluginId]) }));
+    // load() pins descriptor versions. The browser manifest instead pins the npm
+    // release that supplied each entry. Independent extensions ship their own UI.
+    const components = [
+      ...descriptors.flatMap(p => {
+        const packageVersion = this.availabilityFor(p.id as PluginId)?.packageVersion;
+        return (p.components ?? []).map(component => {
+          const installed = component.ui !== 'unavailable' && this.installedUi.some(e =>
+            !e.extension && e.plugin === p.id && e.package === p.package && e.packageVersion === packageVersion &&
+            e.component === component.id && e.version === component.version);
+          return { ...component, pluginId: p.id, ...(installed ? { uiPackage: p.package, uiPackageVersion: packageVersion } : {}) };
+        });
+      }),
+      ...this.installedUi.filter(e => e.extension && this.modules[e.plugin as PluginId]).map(e => ({
+        id: e.component, version: e.version, owner: e.package!, pluginId: e.plugin, ui: e.entrySha256!,
+        bindings: e.extension!.bindings, propsSchema: e.extension!.propsSchema,
+        presentation: { displayName: e.extension!.displayName, description: e.extension!.description },
+        uiPackage: e.package, uiPackageVersion: e.packageVersion,
+      })),
+    ];
     return { version: '0.4.0', plugins: this.availability.map(p => ({
       ...p,
       packagePresent: p.packagePresent === true,
       dependenciesSatisfied: p.packagePresent === true && p.state === 'available' && !(p.missing?.length),
-      uiRenderable: p.state === 'available' && this.installedUi.some(entry => entry.plugin === p.id && (entry.extension || entry.packageVersion === p.version))
-    })), operations: this.operationDeclarations(), actions, unavailableActions, components: [...descriptors.flatMap(p => (p.components ?? []).map(component => {
-      const installed = this.installedUi.find(e => e.component === component.id && e.version === component.version && e.plugin === p.id);
-      return { ...component, pluginId: p.id, ...(installed ? { uiPackage: installed.package, uiPackageVersion: installed.packageVersion } : {}) };
-    })),
-      ...this.installedUi.filter(e => e.extension && this.modules[e.plugin as PluginId]).map(e => ({ id: e.component, version: e.version, owner: e.package!, pluginId: e.plugin, ui: e.entrySha256!, bindings: e.extension!.bindings, propsSchema: e.extension!.propsSchema,
-        presentation: { displayName: e.extension!.displayName, description: e.extension!.description }, uiPackage: e.package, uiPackageVersion: e.packageVersion }))], capabilities: [...descriptors.flatMap(p => p.capabilities), ...actions.flatMap(a => a.capabilities ?? [])], skills: descriptors.flatMap(p => p.skills ?? []), ...(this.modules.agent ? { agent: this.modules.agent.plugin.agent } : {}) };
+      uiRenderable: p.state === 'available' && components.some(c => c.pluginId === p.id && c.uiPackageVersion)
+    })), operations: this.operationDeclarations(), actions, unavailableActions, components,
+      capabilities: [...descriptors.flatMap(p => p.capabilities), ...actions.flatMap(a => a.capabilities ?? [])],
+      skills: descriptors.flatMap(p => p.skills ?? []), ...(this.modules.agent ? { agent: this.modules.agent.plugin.agent } : {}) };
   }
   viewAvailability(component: string, version: string) {
     const declared = this.catalog.components.find(c => c.id === component && c.version === version);
     if (!declared) return { state: 'unavailable', reason: 'Component or requested version is not registered.' };
-    const installed = this.installedUi.some(entry => entry.component === component && entry.version === version && (entry.extension || entry.packageVersion === this.descriptor(declared.pluginId)?.version));
-    return installed ? { state: 'entry-installed', visibility: 'unobserved' } : { state: 'unavailable', reason: 'UI entry is not installed in this browser build.' };
+    return declared.uiPackageVersion ? { state: 'entry-installed', visibility: 'unobserved' } : { state: 'unavailable', reason: 'UI entry is not installed in this browser build.' };
   }
   descriptors() { return Object.values(this.modules).map(m => m.plugin as PluginDescriptor); }
   availableIds() { return this.descriptors().map(p => p.id as PluginId); }

@@ -178,7 +178,7 @@ export function useWorkspaceActions({
   // One of the project's own tools on a page of the person's: put there, or brought forward.
   function toolOnPage(page: string, tool: Tool, into?: string) {
     if (!snapshot) return;
-    const title = tool === 'console' ? 'Terminal' : tool === 'files' ? 'Files' : sourceNames[tool.slice(5) as SourceRow];
+    const title = tool === 'console' ? 'Terminal' : tool === 'files' ? 'Files' : tool === 'agents' ? 'Agent Activity' : sourceNames[tool.slice(5) as SourceRow];
     const files = tool === 'files' && toolOn(tool, snapshot.compositions.find(c => c.compositionId === page)?.views);
     addTool(client, snapshot.project.id, page, tool, title, into).then(id => {
       layout(page, tool === 'files' ? { compositionId: page, viewId: id, existing: files === id } : id);
@@ -320,9 +320,9 @@ export function useWorkspaceActions({
     addNewNotebook(client, snapshot.project.id, page, into).then(id => layout(page, id), error => setNotice(uiText("Rho couldn't add a new Notebook. ") + (error instanceof Error ? error.message : '')));
   }
 
-  function newTerminalOnPage(page: string, into?: string) {
+  function newTerminalOnPage(page: string, into?: string, target?: import('./studio-tools-context.js').TerminalTarget) {
     if (!snapshot) return;
-    addNewTerminal(client, snapshot.project.id, page, into).then(id => layout(page, id), error => setNotice(uiText("Rho couldn't add a new Terminal. ") + (error instanceof Error ? error.message : '')));
+    addNewTerminal(client, snapshot.project.id, page, into, target).then(id => layout(page, id), error => setNotice(uiText("Rho couldn't add a new Terminal. ") + (error instanceof Error ? error.message : '')));
   }
 
   function sessionViewOnPage(page: string, kind: SessionView, into?: string) {

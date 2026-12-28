@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -8,9 +9,16 @@ import { _electron as electron } from 'playwright-core';
 import { connect, localPage, place, serviceOrigin } from '../service.cjs';
 import { host, launcher, layout } from '../platform.cjs';
 
-// Windows verifies and retains the service before creating its first window.
-// Keep that file-copy budget separate from the UI interaction timeouts.
+// The Windows preparation page becomes the workspace in the same window.
+// Keep the existing startup budget separate from UI interaction timeouts.
 const firstWindow = { timeout: host === 'win32-x64' ? 120000 : 15000 };
+async function workspace(app) {
+  const page = await app.firstWindow(firstWindow);
+  if (host === 'win32-x64') {
+    await page.waitForURL(url => url.hostname === '127.0.0.1' && localPage(url.href, url.origin), firstWindow);
+  }
+  return page;
+}
 
 const selectLanguage = (app, mode) => app.evaluate(({ Menu }, mode) => {
   Menu.getApplicationMenu().getMenuItemById('language-' + mode).click();
@@ -36,7 +44,39 @@ function fixture() {
   const { executable, cli } = launcher(resources, home, env);
   const retained = join(layout(home, env).profile, 'runtimes', record.serviceSha256, 'service/bin/node.exe');
   const launch = () => electron.launch({ executablePath, env, timeout: Math.max(45000, firstWindow.timeout) });
-  return { record, home, env, launch, executable, cli, expected: windows ? retained : executable };
+  // On Windows a retained service can keep Playwright's pipes open after
+  // Electron exits. Observe the shell exit now, then drain Playwright after
+  // stopping the fixture service. Never stop it just to make a relaunch work.
+  const pending = [];
+  async function quit(app) {
+    if (!windows) return app.close();
+    const child = app.process();
+    const exited = child.exitCode === null && !child.signalCode ? once(child, 'exit') : Promise.resolve();
+    const closed = app.close();
+    pending.push(closed);
+    await Promise.race([exited, closed]);
+    assert.equal(child.exitCode, 0);
+  }
+  async function cleanup() {
+    await Promise.all(pending);
+    const remove = path => rmSync(path, { recursive: true, force: true, maxRetries: windows ? 5 : 0, retryDelay: 100 });
+    // Windows input methods can keep their own LocalLow files open after
+    // Electron exits. Always remove the isolated Rho profiles and projects.
+    if (windows && existsSync(join(home, 'AppData', 'LocalLow'))) {
+      for (const entry of readdirSync(home)) if (entry !== 'AppData') remove(join(home, entry));
+      for (const entry of readdirSync(join(home, 'AppData'))) {
+        if (entry !== 'LocalLow') remove(join(home, 'AppData', entry));
+      }
+      try { remove(home); }
+      catch (error) {
+        if (!['EBUSY', 'EPERM'].includes(error.code) || !existsSync(join(home, 'AppData', 'LocalLow'))) throw error;
+        assert.deepEqual(readdirSync(home), ['AppData']);
+        assert.deepEqual(readdirSync(join(home, 'AppData')), ['LocalLow']);
+        console.warn('External Windows input method still holds LocalLow in', home);
+      }
+    } else remove(home);
+  }
+  return { record, home, env, launch, quit, cleanup, executable, cli, expected: windows ? retained : executable };
 }
 
 test('only a responding loopback service with the matching lock can supply a window', async () => {
@@ -60,19 +100,28 @@ test('only a responding loopback service with the matching lock can supply a win
   assert.equal(place('#project=study&page=studio&workspace=one&pair=x&chrome=companion'), '#project=study&page=studio&workspace=one');
 });
 
-test('the packaged app opens and restores a new folder and leaves its service running', { timeout: 150000 + 2 * firstWindow.timeout }, async t => {
-  const { record, home, env, launch, executable, cli, expected } = fixture();
-  const run = (...args) => execFileSync(executable, [cli, ...args], { env, cwd: home, encoding: 'utf8' });
+// The pinned preview (0.5.38) predates WebUI localization. Exercise both
+// its native menus and the complete WebUI bridge against the current CLI.
+for (const current of [false, true]) test(current
+  ? 'the packaged app synchronizes language across windows and reconnects to the current WebUI'
+  : 'the packaged app opens and restores a new folder and leaves its service running', { timeout: 150000 + 2 * firstWindow.timeout }, async t => {
+  const { record, home, env, launch, quit, cleanup, executable, cli, expected } = fixture();
+  const legacy = !current && record.rho.version === '0.5.38';
+  const executablePath = current ? process.execPath : executable;
+  const cliPath = current ? resolve('../dist/cli.js') : cli;
+  const versionUnderTest = current ? JSON.parse(readFileSync(resolve('../package.json'))).version : record.rho.version;
+  const run = (...args) => execFileSync(executablePath, [cliPath, ...args], { env, cwd: home, encoding: 'utf8', windowsHide: true });
   const status = () => JSON.parse(run('--status')).status;
   let app;
   t.after(async () => {
-    if (app) await app.close();
+    if (app) await quit(app);
     if (status().running) run('--stop');
-    rmSync(home, { recursive: true, force: true });
+    await cleanup();
   });
   assert.equal(status().running, false);
+  if (current) run('--background');
   app = await launch();
-  const page = await app.firstWindow(firstWindow);
+  const page = await workspace(app);
   page.setDefaultTimeout(10000);
   await page.locator('.nav-tools-trigger').first().waitFor();
   await selectLanguage(app, 'en');
@@ -80,13 +129,20 @@ test('the packaged app opens and restores a new folder and leaves its service ru
   const search = page.getByPlaceholder('Find a project…');
   await search.fill('City');
   const { pid, lock, version } = status();
-  assert.equal(version, record.rho.version);
+  assert.equal(version, versionUnderTest);
   const epoch = await page.evaluate(() => performance.timeOrigin);
   await page.locator('.nav-tools-trigger').click();
-  await page.locator('.nav-tools-pop button[lang="zh-CN"]').click();
-  await language(page, 'zh-CN');
+  if (legacy) {
+    await page.locator('.nav-tools-pop').waitFor();
+    assert.equal(await page.locator('.nav-tools-pop button[lang="zh-CN"]').count(), 0);
+    await selectLanguage(app, 'zh-CN');
+    await language(page, 'en');
+  } else {
+    await page.locator('.nav-tools-pop button[lang="zh-CN"]').click();
+    await language(page, 'zh-CN');
+  }
   assert.deepEqual(await menuLabels(app), ['打开文件夹…', '语言', '重新连接 Rho', '已连接 Rho ' + version]);
-  assert.equal(await page.getByPlaceholder('查找项目…').inputValue(), 'City');
+  assert.equal(await page.getByPlaceholder(legacy ? 'Find a project…' : '查找项目…').inputValue(), 'City');
   await selectLanguage(app, 'en');
   await language(page, 'en');
   await page.keyboard.press('Escape');
@@ -94,9 +150,9 @@ test('the packaged app opens and restores a new folder and leaves its service ru
   assert.equal(await page.evaluate(() => performance.timeOrigin), epoch);
   const labels = await app.evaluate(({ app, Menu }) => [app.getVersion(), ...['bundled-version', 'service-version']
     .map(id => Menu.getApplicationMenu().getMenuItemById(id).label)]);
-  assert.deepEqual(labels, [record.desktop.version, 'Bundled Rho ' + version, 'Connected Rho ' + version]);
-  if (process.env.RHO_DESKTOP_CAPTURE) await page.screenshot({ path: process.env.RHO_DESKTOP_CAPTURE });
-  assert.equal(lock.process, expected);
+  assert.deepEqual(labels, [record.desktop.version, 'Bundled Rho ' + record.rho.version, 'Connected Rho ' + version]);
+  if (!current && process.env.RHO_DESKTOP_CAPTURE) await page.screenshot({ path: process.env.RHO_DESKTOP_CAPTURE });
+  assert.equal(lock.process, current ? process.execPath : expected);
   const example = 'City bike-share demand';
   await page.getByText(example, { exact: true }).first().click();
   await page.getByText('Open full table').first().click();
@@ -108,7 +164,7 @@ test('the packaged app opens and restores a new folder and leaves its service ru
     assert.equal(await tab.evaluate(() => typeof process === 'undefined' && typeof require === 'undefined'), true);
   }
   await selectLanguage(app, 'zh-CN');
-  for (const tab of [page, child]) await language(tab, 'zh-CN');
+  for (const tab of [page, child]) await language(tab, legacy ? 'en' : 'zh-CN');
   assert.equal(await child.evaluate(() => typeof window.rhoLanguage?.set), 'function');
   await selectLanguage(app, 'en');
   for (const tab of [page, child]) await language(tab, 'en');
@@ -127,34 +183,37 @@ test('the packaged app opens and restores a new folder and leaves its service ru
   const waitForFile = tab => tab.getByText('数据.csv', { exact: true }).first().waitFor({ timeout: 10000 });
   await waitForFile(second);
   await selectLanguage(app, 'zh-CN');
-  await language(second, 'zh-CN');
+  await language(second, legacy ? 'en' : 'zh-CN');
   assert.ok(await page.getByText(example, { exact: true }).first().isVisible());
   await page.close();
-  await app.close();
+  await quit(app);
   app = undefined;
   assert.equal(serviceOrigin(status()), new URL(second.url()).origin);
   app = await launch();
   const restored = await app.firstWindow(firstWindow);
   await waitForFile(restored);
-  await language(restored, 'zh-CN');
+  await language(restored, legacy ? 'en' : 'zh-CN');
   assert.equal((await menuLabels(app))[0], '打开文件夹…');
   assert.equal(status().pid, pid);
+  const connection = legacy ? '.connect-trigger' : '.rail-settings-btn';
   run('--stop');
-  await restored.locator('.rail-connect-btn.offline').first().waitFor({ timeout: 10000 });
+  await restored.locator(connection + '.offline').first().waitFor({ timeout: 10000 });
+  if (current) run('--background');
   const loaded = restored.waitForEvent('load', { timeout: 15000 });
   await app.evaluate(({ BrowserWindow, Menu }) => {
     Menu.getApplicationMenu().getMenuItemById('reconnect').click(undefined, BrowserWindow.getAllWindows()[0]);
   });
   await loaded;
   await waitForFile(restored);
-  await restored.locator('.rail-connect-btn.live').first().waitFor({ timeout: 10000 });
-  await language(restored, 'zh-CN');
-  assert.equal(await restored.evaluate(() => localStorage.getItem('rho.language.v1')), 'zh-CN');
+  await restored.locator(connection + '.live').first().waitFor({ timeout: 10000 });
+  await language(restored, legacy ? 'en' : 'zh-CN');
+  assert.equal(await restored.evaluate(() => localStorage.getItem('rho.language.v1')), legacy ? null : 'zh-CN');
   assert.notEqual(status().pid, pid);
+  assert.equal(status().version, versionUnderTest);
 });
 
 test('opening a desktop build reuses the compatible CLI service with its own version', { timeout: 120000 + 2 * firstWindow.timeout }, async t => {
-  const { record, home, env, launch, expected } = fixture();
+  const { record, home, env, launch, quit, cleanup, expected } = fixture();
   // Start an independent installation. During release rehearsals this can be
   // older than both the shell and the bundled Rho.
   const cli = resolve('node_modules/@rho-workspace/rho/dist/cli.js');
@@ -163,18 +222,18 @@ test('opening a desktop build reuses the compatible CLI service with its own ver
   let app;
   assert.equal(run('--status').status.running, false);
   t.after(async () => {
-    if (app) await app.close();
+    if (app) await quit(app);
     if (run('--status').status.running) run('--stop');
-    rmSync(home, { recursive: true, force: true });
+    await cleanup();
   });
   const project = join(home, 'Service continuity');
   mkdirSync(project);
   run('open', project, '--no-browser', '--json');
   const before = run('--status').status;
   app = await launch();
-  const page = await app.firstWindow(firstWindow);
+  const page = await workspace(app);
   // A compatible CLI supplies its own WebUI, including the pre-rail connection control.
-  await page.locator('.connect-trigger.live, .rail-connect-btn.live').first().waitFor({ timeout: 10000 });
+  await page.locator('.connect-trigger.live, .rail-settings-btn.live').first().waitFor({ timeout: 10000 });
   assert.equal(new URL(page.url()).origin, before.url);
   const projectVisible = tab => tab.getByText('Service continuity', { exact: true }).first().waitFor({ timeout: 10000 });
   await projectVisible(page);
@@ -182,7 +241,7 @@ test('opening a desktop build reuses the compatible CLI service with its own ver
   const labels = await app.evaluate(({ Menu }) => ['bundled-version', 'service-version']
     .map(id => Menu.getApplicationMenu().getMenuItemById(id).label));
   assert.deepEqual(labels, ['Bundled Rho ' + record.rho.version, 'Connected Rho ' + before.version]);
-  await app.close();
+  await quit(app);
   app = undefined;
   assert.equal(run('--status').status.pid, before.pid);
   t.diagnostic('Bundled ' + record.rho.version + ', reused ' + before.version + ' with unchanged PID');
@@ -199,16 +258,16 @@ test('opening a desktop build reuses the compatible CLI service with its own ver
 });
 
 test('desktop shell integrates titlebar, theme sync and window bounds with the current WebUI', { timeout: 120000 + 2 * firstWindow.timeout }, async t => {
-  const { home, env, launch } = fixture();
+  const { home, env, launch, quit, cleanup } = fixture();
   const localCli = resolve('../dist/cli.js');
   if (!existsSync(localCli)) { t.skip('Root dist/cli.js not built'); return; }
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [localCli, ...args],
     { env, cwd: home, encoding: 'utf8' }).split('\n')[0]);
   let app;
   t.after(async () => {
-    if (app) await app.close();
+    if (app) await quit(app);
     if (run('--status').status.running) run('--stop');
-    rmSync(home, { recursive: true, force: true });
+    await cleanup();
   });
   const project = join(home, 'Desktop chrome check');
   mkdirSync(project);
@@ -216,7 +275,7 @@ test('desktop shell integrates titlebar, theme sync and window bounds with the c
   run('open', project, '--no-browser', '--json');
 
   app = await launch();
-  const page = await app.firstWindow(firstWindow);
+  const page = await workspace(app);
   page.setDefaultTimeout(10000);
   const expectedPlatform = process.platform === 'win32' ? 'win32' : 'darwin';
   await page.locator(`html[data-rho-desktop="${expectedPlatform}"]`).waitFor({ timeout: 10000 });
@@ -264,7 +323,15 @@ test('desktop shell integrates titlebar, theme sync and window bounds with the c
   // Collapse rail and verify collapsed rail clears macOS traffic lights cleanly.
   await page.locator('.rail-expand-toggle').click();
   await page.locator('.project-rail:not(.expanded)').waitFor();
-  await page.waitForTimeout(240);
+  if (expectedPlatform === 'darwin') {
+    await page.waitForFunction(
+      () => Math.round(document.querySelector('.project-rail')?.getBoundingClientRect().width ?? 0) === 76,
+      null,
+      { timeout: 3000 },
+    );
+  } else {
+    await page.waitForTimeout(240);
+  }
   const collapsedMetrics = await page.evaluate(() => {
     const rail = document.querySelector('.project-rail')?.getBoundingClientRect();
     const railTop = document.querySelector('.rail-top')?.getBoundingClientRect();
@@ -310,12 +377,22 @@ test('desktop shell integrates titlebar, theme sync and window bounds with the c
   assert.equal(nativeState.bg, '#090a0e');
 
   // Resize window, close app, relaunch and verify persisted dimensions and dark background restore.
-  await app.evaluate(({ BrowserWindow }) => {
+  // Pick dimensions above MIN_WIDTH/MIN_HEIGHT (760x540) that fit inside 1024x768 CI VM displays.
+  const resized = await app.evaluate(({ BrowserWindow, screen }) => {
     const win = BrowserWindow.getAllWindows()[0];
-    win.setBounds({ x: 120, y: 80, width: 1120, height: 740 });
+    const area = screen.getPrimaryDisplay().workArea;
+    const width = Math.max(760, Math.min(920, area.width - 40));
+    const height = Math.max(540, Math.min(660, area.height - 40));
+    const x = area.x + Math.max(0, Math.min(40, area.width - width));
+    const y = area.y + Math.max(0, Math.min(40, area.height - height));
+    win.setBounds({ x, y, width, height });
+    return {
+      target: { width, height },
+      frame: win.getNormalBounds(),
+    };
   });
   await page.waitForTimeout(400);
-  await app.close();
+  await quit(app);
   app = undefined;
 
   app = await launch();
@@ -324,13 +401,15 @@ test('desktop shell integrates titlebar, theme sync and window bounds with the c
   const restoredWin = await app.evaluate(({ BrowserWindow, nativeTheme }) => {
     const win = BrowserWindow.getAllWindows()[0];
     return {
-      bounds: win.getNormalBounds(),
+      bounds: process.platform === 'win32' ? win.getContentBounds() : win.getNormalBounds(),
+      frame: win.getNormalBounds(),
       bg: win.getBackgroundColor().toLowerCase(),
       themeSource: nativeTheme.themeSource,
     };
   });
-  assert.equal(restoredWin.bounds.width, 1120);
-  assert.equal(restoredWin.bounds.height, 740);
+  assert.equal(restoredWin.bounds.width, resized.target.width);
+  assert.equal(restoredWin.bounds.height, resized.target.height);
+  if (expectedPlatform === 'win32') assert.deepEqual(restoredWin.frame, resized.frame);
   assert.equal(restoredWin.bg, '#090a0e');
   assert.equal(restoredWin.themeSource, 'dark');
 });

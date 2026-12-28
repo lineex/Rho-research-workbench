@@ -8,6 +8,7 @@ import { externalSessionId } from '@rho-workspace/plugin-agent/external-session'
 import { RhoService } from '../dist/server.js';
 import { BrowserClient } from '../dist/browser.js';
 import { RhoClient } from '../dist/client.js';
+import { launchCaptureBrowser } from '../dist/capture/browser.js';
 import { WorkLayersService } from '../dist/graph/service.js';
 
 const at = sec => new Date(1700000000000 + sec * 1000).toISOString();
@@ -20,13 +21,18 @@ async function fixture(t) {
     antigravityDir: path.join(dir, 'antigravity'), opencodeDataDir: path.join(dir, 'opencode'),
   };
   await fs.mkdir(project.root);
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  // Node runs after hooks in registration order. Release SQLite before removing its files.
+  const owners = [];
+  t.after(async () => {
+    for (const owner of owners.reverse()) await owner.close();
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
+  });
   const open = () => {
     const service = new WorkLayersService({ nativeSources });
-    t.after(() => service.close());
+    owners.push(service);
     return service;
   };
-  return { project, nativeSources, open };
+  return { project, nativeSources, open, owners };
 }
 
 test('Graph invalidates the earlier Console command when commands exit in reverse order', async t => {
@@ -152,11 +158,11 @@ test('cold Graph distinguishes a continued Codex record from a copy, a fork or a
 });
 
 test('local Graph and session listing agree on Harness ownership while a paired tab keeps its grants', async t => {
-  const { project } = await fixture(t);
+  const { project, owners } = await fixture(t);
   const root = path.dirname(project.root);
   const service = await new RhoService({ root, stateDir: path.join(root, '.service'),
     coreBinary: '/missing', rscript: '/missing', example: false }).start();
-  t.after(() => service.close());
+  owners.push(service);
   const admin = new RhoClient({ url: service.url, token: service.adminToken });
   const p = await admin.call('project.open', { path: 'project' });
   const person = new BrowserClient({ url: service.url });
@@ -200,11 +206,11 @@ test('a Graph link waits for pairing before the first project read and stays sco
   try { ({ browser } = await launchCaptureBrowser()); }
   catch { return t.skip('No local Chromium/Chrome binary available'); }
   t.after(() => browser.close());
-  const { project } = await fixture(t);
+  const { project, owners } = await fixture(t);
   const root = path.dirname(project.root);
   const service = await new RhoService({ root, stateDir: path.join(root, '.service'),
     coreBinary: '/missing', rscript: '/missing', example: false }).start();
-  t.after(() => service.close());
+  owners.push(service);
   const admin = new RhoClient({ url: service.url, token: service.adminToken });
   const { id } = await admin.call('project.open', { path: 'project' });
   const { code } = await service.browser.createPairing();
@@ -321,4 +327,26 @@ test('unavailable and truncated command sources never become cached empty histor
   ports.readTerminalCommands = async () => [];
   assert.equal((await read()).projection.turns.length, 0);
   assert.equal((await read()).l2Hit, true);
+});
+
+test('opening Graph on an empty project renders the empty state without a React hook error', { timeout: 30000 }, async t => {
+  let browser;
+  try { ({ browser } = await launchCaptureBrowser('auto')); }
+  catch { return t.skip('No local Chromium/Chrome binary available'); }
+  t.after(() => browser.close());
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rho-empty-graph-')));
+  const service = await new RhoService({ root, stateDir: path.join(root, '.service'),
+    coreBinary: '/missing', rscript: '/missing', example: false }).start();
+  t.after(async () => {
+    await service.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const admin = new RhoClient({ url: service.url, token: service.adminToken });
+  const project = await admin.call('project.create', { name: 'Empty graph' });
+  const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce', viewport: { width: 1280, height: 800 } });
+  const pageErrors = [];
+  page.on('pageerror', error => pageErrors.push(error.stack ?? error.message));
+  await page.goto(`${service.url}/#project=${encodeURIComponent(project.id)}&page=graph`);
+  await page.getByRole('heading', { name: 'Nothing recorded yet', exact: true }).waitFor({ timeout: 10000 });
+  assert.deepEqual(pageErrors, []);
 });

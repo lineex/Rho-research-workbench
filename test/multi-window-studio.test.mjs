@@ -219,7 +219,7 @@ test('WP25-2: real multi-window tear-off, companion sync, action routing, Visual
 
     const launched = await launchCaptureBrowser();
     browser = launched.browser;
-    const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1360, height: 840 } });
     const page1 = await context.newPage();
     const errors1 = [];
     const errors2 = [];
@@ -444,7 +444,7 @@ test('Files reopens a shared document in the requesting window and keeps one buf
     });
 
     ({ browser } = await launchCaptureBrowser());
-    const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
     const errors = [];
     context.on('page', page => page.on('pageerror', error => errors.push(error.stack ?? error.message)));
     const main = await context.newPage();
@@ -457,7 +457,7 @@ test('Files reopens a shared document in the requesting window and keeps one buf
       return page;
     };
     const open = (page, name) => page.locator('.files-row[title="' + name + '"]').click();
-    const tab = (page, name) => page.locator('[role="tab"][title="' + name + '"]');
+    const tab = (page, name) => page.getByRole('tab', { name, exact: true });
     const heading = (page, title) => page.getByRole('heading', { name: title, exact: true }).waitFor();
     const selectNote = async page => {
       const stack = page.getByLabel('2 MD files', { exact: true });

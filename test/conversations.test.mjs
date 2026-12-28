@@ -69,7 +69,7 @@ test('Ask Agent and Nudge Agent on a chart note distinguish saving, copying and 
   try {
     const { p, person, operator } = f;
     const projectId = p.id;
-    const page = await browser.newPage({ viewport: { width: 1300, height: 820 }, reducedMotion: 'reduce' });
+    const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1300, height: 820 }, reducedMotion: 'reduce' });
     const button = name => page.getByRole('button', { name, exact: true });
     const card = page.locator('article.rho-postit');
     const receipt = card.getByRole('status');
