@@ -8,6 +8,7 @@ import { atomicBytes, atomicJson, confined, digest, Fault, readJson, requireThat
 import type { AddedTo } from './agent-connect.js';
 import { localBrowserId } from './browser-access.js';
 import { defaultProjectFolder } from './foundation.js';
+import { manuscriptFile, type ManuscriptSetting } from './manuscript.js';
 export interface SourceFolder { id: string; root: string; name: string }
 export interface FolderSelection extends SourceFolder { principalId: string; expiresAt: number }
 export interface Project { manuscript?: ManuscriptSetting; id: string; root: string; openedAt: string; nativeSelected?: true; name?: string; sources?: SourceFolder[]; workspace?: true; visibilityRoot?: string; creation?: { id: string; digest: string; author: string }; example?: { version: string } }
@@ -513,7 +514,7 @@ export class State {
     await this.checkFormat(project.root);
     const directory = await stateDirectory(project.root, '.rho');
     const held = this.leaseIdentity(project.id);
-    if (held) { await this.onAcquired?.(project, held); return; }
+    if (held) { await this.onAcquired?.(project, held); return { directory, release: Object.assign(async () => {}, { owns: () => true, nonce: held }) }; }
     const release = await lease(directory);
     return { directory, release };
   }

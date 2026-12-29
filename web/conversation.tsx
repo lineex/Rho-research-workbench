@@ -31,6 +31,7 @@ import { OutsideTurn, parseStickyPromptMeta, TurnView } from './conversation-tur
 import { store, stored, useConversationDraft } from './use-conversation-draft.js';
 import { ConversationComposer } from './conversation-composer.js';
 import { useConversationDelivery } from './use-conversation-delivery.js';
+import { ConversationBranches } from './conversation-branches.js';
 import './conversation.css';
 
 // A conversation with an Agent in this project: the person's messages, the Agent's words as they

@@ -53,6 +53,7 @@ const ProcessesPage = lazy(() => import('./processes.js').then(m => ({ default: 
 const StudioAgentsBar = lazy(() => import('./studio-agents-bar.js').then(m => ({ default: m.StudioAgentsBar })));
 const StudioStarterEmpty = lazy(() => import('./layout-starter.js').then(m => ({ default: m.StudioStarterEmpty })));
 const AppView = lazy(() => import('./app-view.js').then(m => ({ default: m.AppView })));
+const ResearchWorkbench = lazy(() => import('./research-workbench.js').then(m => ({ default: m.ResearchWorkbench })));
 
 export function AgentPanelBody(props: {
   conn: ReturnType<typeof useShellConnection>;
@@ -289,6 +290,14 @@ export function ShellMainStage(p: ShellMainStageProps) {
   }
   if (playback.section === 'mcp') {
     return <Suspense fallback={<Loading text={uiText("Opening MCP servers…")} />}><McpPage client={conn.client} snapshot={p.snapshot} linked={!!conn.link} onOpenAgents={() => routes.showAgentPage('agents')} /></Suspense>;
+  }
+  if (playback.section === 'research') {
+    return <Suspense fallback={<Loading text={uiText("Opening Research…")} />}><ResearchWorkbench
+      key={p.snapshot.project.id} client={conn.client} snapshot={p.snapshot} notesText={p.notes.text}
+      onGraph={routes.showGraph} onReview={!conn.link ? () => p.openReview() : undefined}
+      onOpenFile={routes.showPath} onOpenNotes={!conn.link ? () => panels.showNotes(true) : undefined}
+      onNewConversation={() => routes.talk()}
+    /></Suspense>;
   }
   if (playback.section === 'graph') {
     return <Suspense fallback={<Loading text={uiText("Opening the graph…")} />}><WorkGraph key={p.snapshot.project.id} onReview={id => p.openReview(id)} initialResource={routes.graphResource} initialPath={routes.graphPath?.path ?? null} initialPathSeq={routes.graphPath?.seq ?? 0} client={conn.client} snapshot={p.snapshot} files={p.files} agentNow={p.agentSessions.all.find(a => a.conversationId === panels.selectedConversation) ?? p.agentNow} following={playback.following} principalId={conn.connection.principalId} notesText={p.notes.text}

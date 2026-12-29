@@ -1387,13 +1387,6 @@
         }
       ]
     },
-    "artifacts_cb70f7c2": {
-      "items": {
-        "$ref": "shared.json#/definitions/artifactItem_26022074"
-      },
-      "maxItems": 128,
-      "type": "array"
-    },
     "attachment_1aee9053": {
       "additionalProperties": false,
       "properties": {
@@ -4102,12 +4095,42 @@
       ],
       "type": "object"
     },
-    "createOutput_4af08682": {
+    "createOutput_ca49d87a": {
       "additionalProperties": true,
       "properties": {
         "id": {
           "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
           "type": "string"
+        },
+        "manuscript": {
+          "additionalProperties": false,
+          "properties": {
+            "changeId": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "version",
+            "path",
+            "updatedAt",
+            "changeId"
+          ],
+          "type": "object"
         },
         "missingRoot": {
           "type": "boolean"
@@ -4184,14 +4207,14 @@
       ],
       "type": "object"
     },
-    "decideOutput_0ed0fa6d": {
+    "decideOutput_8ee110ab": {
       "additionalProperties": true,
       "properties": {
         "conversation": {
           "$ref": "shared.json#/definitions/childrenItem_3b42e827"
         },
         "turn": {
-          "$ref": "shared.json#/definitions/turn_f9a54192"
+          "$ref": "shared.json#/definitions/turn_b0777223"
         }
       },
       "required": [
@@ -5618,7 +5641,63 @@
           "$ref": "shared.json#/definitions/args_fcce1a64"
         },
         "artifacts": {
-          "$ref": "shared.json#/definitions/artifacts_cb70f7c2"
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "shared.json#/definitions/declaration"
+              },
+              {
+                "$ref": "shared.json#/definitions/schema_e7f2f8eb"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "format": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "height": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "mimeType": {
+                        "$ref": "shared.json#/definitions/mimeType_df3a2431"
+                      },
+                      "pages": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "width": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "mimeType"
+                    ],
+                    "type": "object"
+                  },
+                  "kind": {
+                    "const": "media"
+                  },
+                  "path": {
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "kind",
+                  "format"
+                ],
+                "type": "object"
+              },
+              {
+                "$ref": "shared.json#/definitions/schema_7b322681"
+              }
+            ]
+          },
+          "maxItems": 128,
+          "type": "array"
         },
         "completion": {
           "anyOf": [
@@ -7216,7 +7295,7 @@
       },
       "type": "array"
     },
-    "mimeType_44b30c14": {
+    "mimeType_df3a2431": {
       "enum": [
         "image/png",
         "image/jpeg",
@@ -7227,7 +7306,11 @@
         "image/avif",
         "image/bmp",
         "image/x-icon",
+        "image/vnd.microsoft.icon",
+        "image/apng",
         "image/tiff",
+        "application/postscript",
+        "application/eps",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -11572,7 +11655,21 @@
               "type": "number"
             },
             "mimeType": {
-              "$ref": "shared.json#/definitions/mimeType_44b30c14"
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/svg+xml",
+                "application/pdf",
+                "image/gif",
+                "image/webp",
+                "image/avif",
+                "image/bmp",
+                "image/x-icon",
+                "image/tiff",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+              ]
             },
             "pages": {
               "minimum": 1,
@@ -11590,6 +11687,48 @@
         },
         "kind": {
           "const": "media"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "format"
+      ],
+      "type": "object"
+    },
+    "schema_e7f2f8eb": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "additionalProperties": false,
+          "properties": {
+            "columns": {
+              "$ref": "shared.json#/definitions/columns_10280581"
+            },
+            "encoding": {
+              "enum": [
+                "csv",
+                "tsv",
+                "json-rows"
+              ]
+            },
+            "key": {
+              "$ref": "shared.json#/definitions/key_a5221aa7"
+            }
+          },
+          "required": [
+            "encoding",
+            "columns",
+            "key"
+          ],
+          "type": "object"
+        },
+        "kind": {
+          "const": "table"
         },
         "path": {
           "minLength": 1,
@@ -12724,6 +12863,69 @@
       ],
       "type": "object"
     },
+    "snapshotItem_577b8249": {
+      "additionalProperties": true,
+      "properties": {
+        "at": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "by": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "changeId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "context": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "hash": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "parentConversationId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "parentTitle": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "parentTurnId": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "parentVersion": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "requestDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "sourceDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeId",
+        "requestDigest",
+        "at",
+        "by",
+        "parentConversationId",
+        "parentTitle",
+        "parentVersion",
+        "parentTurnId",
+        "sourceDigest",
+        "context",
+        "hash"
+      ],
+      "type": "object"
+    },
     "sort_40da0aac": {
       "additionalProperties": false,
       "properties": {
@@ -13535,7 +13737,7 @@
       ],
       "type": "object"
     },
-    "turn_f9a54192": {
+    "turn_b0777223": {
       "additionalProperties": true,
       "properties": {
         "branchContext": {

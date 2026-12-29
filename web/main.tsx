@@ -28,7 +28,8 @@ import { refreshKey } from '../src/observation.js';
 import { projectName as name, ProjectSheet } from './home.js';
 import { isDocumentImeCancelBlocked } from './platform.js';
 import { toolOn, canExplore, notebookOn, sessionViewOn } from './explore.js';
-import { type SourceItem, useProjectFiles, sourceRowOrder, sourceItems } from './sources.js';
+import { type SourceItem, useProjectFiles, useProjectManuscript, sourceRowOrder, sourceItems } from './sources.js';
+import { isWordDocument } from './docx.js';
 import { useExternalConversations, ExternalConversationsContext } from './external-conversations.js';
 import { useServerSources, type StudioTools, StudioToolsContext } from './studio-tools-context.js';
 import { useAgentSessionsNow } from './agent-now.js';
@@ -71,6 +72,7 @@ const PageAdd = lazy(() => import('./page-add.js').then(m => ({ default: m.PageA
 const LayoutGalleryDialog = lazy(() => import('./layout-gallery.js').then(m => ({ default: m.LayoutGalleryDialog })));
 const StudioLayoutTemplateMenu = lazy(() => import('./layout-menu-section.js').then(m => ({ default: m.StudioLayoutTemplateMenu })));
 const LocalAppDialog = lazy(() => import('./app-dialog.js').then(m => ({ default: m.LocalAppDialog })));
+const WebdavPanel = lazy(() => import('./webdav.js'));
 
 initTheme();
 initDesktop();
@@ -212,7 +214,6 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     if (link || phase !== 'live' || chrome === 'stage') return;
     let cancelled = false;
     void client.processes().then(r => { if (!cancelled) setProcessSummary(r.summary); }, () => {});
-    void client.localAppsList().then(r => { if (!cancelled) setLocalApps(r.apps); }, () => {});
     return () => { cancelled = true; };
   }, [client, link, phase, chrome]);
 
@@ -247,8 +248,8 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
   });
   const { closedWorkspace, setClosedWorkspace, openIn, openPluginInStudio, toolOnPage, newWorkspace, closeWorkspace, closeWorkspacesBatch, reopenWorkspace, notebookOnPage, newNotebookOnPage, newTerminalOnPage, sessionViewOnPage, openObject, openFigureTable: handleOpenFigureTable, compareStaleClaim } = actions;
 
-  const sources = useMemo(() => project && files.readAt ? Object.fromEntries(sourceRowOrder.map(row => [row, sourceItems(row, files.files, snapshot?.resources ?? [], project, snapshot?.operations)])) as Record<SourceRow, SourceItem[]> : null,
-    [files.files, files.readAt, snapshot?.resources, snapshot?.operations, project?.id, project?.root, project?.sources]);
+  const sources = useMemo(() => project && files.readAt ? Object.fromEntries(sourceRowOrder.map(row => [row, sourceItems(row, files.files, snapshot?.resources ?? [], project, snapshot?.operations, manuscript.path)])) as Record<SourceRow, SourceItem[]> : null,
+    [files.files, files.readAt, snapshot?.resources, snapshot?.operations, project?.id, project?.root, project?.sources, manuscript.path]);
   const linkedRef = useRef(openLinked); linkedRef.current = openLinked;
   const reviewNavigation = useRef<(id?: string, anchor?: any) => void>(() => {});
   reviewNavigation.current = (id, anchor) => { setReviewId(id ?? ''); setReviewAnchor(anchor ?? null); setContext(false); setSide('review'); };
@@ -343,6 +344,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     { key: 'overview', label: t.overview, icon: 'overview', current: here === 'overview', run: showOverview },
     { key: 'studio', label: t.studio, icon: 'layout', current: here.startsWith('studio:'), run: studio },
     { key: 'graph', label: t.graph, icon: 'graph', current: here === 'graph', run: showGraph },
+    { key: 'research', label: uiText("Research"), icon: 'workflow', current: here === 'research', run: () => showSection('research') },
     ...(!arrangeable ? [{ key: 'console', label: t.console, icon: 'prompt', current: here === 'console', run: () => showSection('console') }] satisfies PlaceRow[] : []),
     ...(!arrangeable && hasPlugin('kernel') ? [{ key: 'notebook', label: t.notebook, icon: 'code', current: here === 'notebook', run: () => showSection('notebook') }] satisfies PlaceRow[] : []),
   ];
@@ -355,6 +357,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     : section === 'skills' ? { label: t.skills, icon: 'book' }
     : section === 'rho-skills' ? { label: t.rhoSkills, icon: 'tool' }
     : section === 'mcp' ? { label: t.mcpServers, icon: 'plug' }
+    : section === 'research' ? { label: uiText("Research"), icon: 'workflow' }
     : section === 'app' && apps.activeApp ? { label: apps.activeApp.name, icon: apps.activeApp.icon }
     : section === 'settings' ? { label: t.projectSettings, icon: 'context' }
     : null;
@@ -383,6 +386,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
       studioOpen={studioOpen} shownProcess={shownProcess} setToolsMenuOpen={setToolsMenuOpen} closeTools={closeTools}
       onShowSection={showSection} onShowAgentPage={showAgentPage} onChooseProject={chooseProject} onPlugins={plugins}
       onOpenSkills={openSkillsSection} onOpenMcp={!link ? () => showSection('mcp') : undefined}
+      onOpenWebdav={() => setWebdavOpen(true)}
       onOpenThemeStudio={() => setThemeStudioOpen(true)}
       onOpenLayoutGallery={arrangeable ? () => setLayoutGallery({ open: true, tab: 'library' }) : undefined}
       onOpenProcesses={openProcesses} onRunCaptureExport={runCaptureExport}
@@ -400,7 +404,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
       arrangeable={arrangeable} readsValues={readsValues} values={values} link={link} pluginId={pluginId}
       installedExtensions={installedExtensions} commandTrigger={commandTrigger} toolsBtnRef={toolsBtnRef}
       toolsMenuOpen={toolsMenuOpen} setToolsMenuOpen={setToolsMenuOpen} toolsActive={toolsActive} processAttn={processAttn}
-      processSummary={processSummary} phase={phase} connectionNote={connectionNote} sessionTitle={sessionTitle} pick={pick}
+       processSummary={processSummary} phase={phase} readAt={readAt} offlineAt={offlineAt} connectionNote={connectionNote} sessionTitle={sessionTitle} pick={pick}
       onGoHome={goHome} onOpenCommands={() => setCommands(true)} onCreateProject={() => openCreateProject()}
       onOpenProjectFolder={() => void openProjectFolder()} onToggleProjectsCollapsed={toggleProjectsCollapsed}
       onTogglePinProject={target => togglePin(target.id)} onSwitchProject={switchProject}
@@ -446,7 +450,8 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     openTerminal: arrangeable ? target => newTerminalOnPage(studioOpen && !processConversation(shownId) ? shownId : sharedWorkspace(), undefined, target) : undefined,
     openServerFile: remote.enabled && connection.principalId === 'browser:local' ? async target => { await openIn(sharedWorkspace(), target); } : undefined,
     manageServers: arrangeable && sessions ? () => sessionViewOnPage(sharedWorkspace(), 'servers') : undefined,
-    sources, filesFilter, setFilesFilter, openText: request => project && setTableText({ ...request, projectId: project.id }), open: target => openIn(sharedWorkspace(), target), conversation: openConversation, consoleTurn, activePath: activeStudioPath,
+    manuscript, setManuscript: manuscript.setPath, refreshManuscript: manuscript.refresh,
+    sources, filesFilter, setFilesFilter, openText: request => project && setTableText({ ...request, projectId: project.id }), open: openStudioTarget, conversation: openConversation, consoleTurn, activePath: activeStudioPath,
     externalSessions: externalConversations.sessions, runningSessions: agentSessions.all, studioAgents, connectSummary,
     notesTitles: notes.titles, openConversationStudio: cid => showProcess(processComposition(cid)),
     openAgentsPage: tab => showAgentPage(tab ?? 'agents'), newConversation: !link ? () => talk('new') : undefined,
@@ -544,17 +549,6 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     {apps.appDialog.open && !link && (
       <Suspense fallback={null}>
         <LocalAppDialog editing={apps.appDialog.editing} saving={apps.appDialog.saving} error={apps.appDialog.error} onSave={apps.saveLocalApp} onClose={apps.closeDialog} />
-      </Suspense>
-    )}
-    {appDialog.open && !link && (
-      <Suspense fallback={null}>
-        <LocalAppDialog
-          editing={appDialog.editing}
-          saving={appDialog.saving}
-          error={appDialog.error}
-          onSave={saveLocalApp}
-          onClose={() => setAppDialog({ open: false, editing: null, saving: false, error: '' })}
-        />
       </Suspense>
     )}
     <a className="skip-link" href="#main">{t.skip}</a>
@@ -677,6 +671,9 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     {themeStudioOpen && (
       <Suspense fallback={null}><ThemeStudioDialog open={themeStudioOpen} onClose={() => setThemeStudioOpen(false)} /></Suspense>
     )}
+    {webdavOpen && !link && <Overlay className="sheet webdav" label={uiText("WebDAV sync")} returnFocus={narrow ? navigationTrigger : toolsBtnRef} onClose={() => setWebdavOpen(false)}>
+      <Suspense fallback={<Loading text={uiText("Loading…")} />}><WebdavPanel client={client} onClose={() => setWebdavOpen(false)} /></Suspense>
+    </Overlay>}
     <RemoveProjectDialog dialogRef={removeDialog} removing={removing} onCancel={() => setRemoving(null)} onConfirm={target => removeProject(target, true)} />
     <DisconnectConfirmDialog dialogRef={confirmDialog} onCancel={() => setConfirming(false)} onClose={() => { setConfirming(false); confirmReturn.current?.focus(); }} onConfirm={() => useLocalAccess(t.nowLocal)} />
   </div></StudioToolbarProvider></StudioCollabContext.Provider></StudioToolsContext.Provider></PanelContext.Provider></ShellContext.Provider></ExternalConversationsContext.Provider>;

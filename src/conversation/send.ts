@@ -2,6 +2,7 @@ import type { ConversationsPorts } from '../conversations.js';
 import type { Project } from '../state.js';
 import type { UiLocation } from '../ui-context.js';
 import type { Backend, Choices, ContinueSession, Conversation } from '../conversation-types.js';
+import { branchLimits } from '../conversation-branches.js';
 import { requireThat, digest, canonical, now } from '@rho-workspace/plugin-contracts';
 import { backendName, generic } from '../agent-commands.js';
 import { sessionProducer } from '../session-identity.js';
@@ -18,7 +19,7 @@ export async function start(this: Pick<ConversationsPorts,
     'capacity' | 'choices' | 'commandOf' | 'config' | 'index'
     | 'launch' | 'limits' | 'load' | 'message' | 'notHeld'
     | 'ports' | 'readSettings' | 'reply' | 'serial' | 'turn'
-    | 'write'>, project: Project, by: string, input: { changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; backend?: Backend; config?: Choices; continue?: ContinueSession }) {
+    | 'write' | 'branchSnapshot' | 'ensureBranchDirectory' | 'attachBranchContext'>, project: Project, by: string, input: { changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; backend?: Backend; config?: Choices; continue?: ContinueSession; branch?: { conversationId: string; turnId: string; expectedVersion: number } }) {
   requireThat(!input.backend || backendName(input.backend), 'invalid', 'Choose an Agent Rho starts.');
   if (input.config) this.choices(input.config);
   requireThat(!input.branch || !input.continue, 'invalid', 'Choose a research branch or an external session continuation.');
@@ -120,7 +121,7 @@ export async function notHeld(this: Pick<ConversationsPorts, 'owns' | 'ports'>, 
 export async function send(this: Pick<ConversationsPorts,
     'capacity' | 'launch' | 'limits' | 'liveTurn' | 'load'
     | 'message' | 'notHeld' | 'ports' | 'reply' | 'serial'
-    | 'turn' | 'view' | 'write'>, project: Project, by: string, input: { conversationId: string; changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; continuationOf?: string }) {
+    | 'turn' | 'view' | 'write' | 'attachBranchContext'>, project: Project, by: string, input: { conversationId: string; changeId: string; text: string; contexts?: string[]; uiContext?: UiLocation; continuationOf?: string }) {
   const text = this.message(input.text), requestDigest = digest(canonical({ text, ...(input.contexts?.length ? { contexts: input.contexts } : {}), ...(input.uiContext ? { uiContext: input.uiContext } : {}), ...(input.continuationOf ? { continuationOf: input.continuationOf } : {}) }));
   return this.serial(project.id, async () => {
     const c = await this.load(project, input.conversationId), existing = c.turns.find(t => t.changeId === input.changeId);

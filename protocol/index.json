@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 370157,
-    "sha256": "cfbd94db938a207591b210da228fb26dc10d1cf16cecf4bd7f9f53d626f35700"
+    "bytes": 383613,
+    "sha256": "0a42b6db9b9672014d08a2408021c503cc40f082e195388e68c0309501feb05d"
   },
   "operations": {
     "action.cancel": {
@@ -55,7 +55,7 @@
       "summary": "Execute the explicitly selected project R script snapshot and requirements. Persist operationId before delivery; identical retries retain the original Core identity. Output directory is the first R argument, followed by explicit args or frozen resource paths. Artifact paths are output-relative; completion is run-directory-relative, returned as plan.completion, so an inventory can remain beside immutable producer artifacts.",
       "path": "operations/action.submit.json",
       "bytes": 2321,
-      "sha256": "647b232f19d0971f08547af39c7f7a57faba2d1205349491a93a4e3488c55cd2"
+      "sha256": "f3c1860438aa7980fdf01327902ea60b2d55b96fe8a7389e930bec31dab3c86d"
     },
     "agent.activity.capture": {
       "summary": "agent.activity.capture",
@@ -345,6 +345,18 @@
       "bytes": 692,
       "sha256": "618ffda0ebaf74f77892ffb6dc11c9a29268692dc0c6f4de37eeaf11e0446f8d"
     },
+    "conversation.branch.read": {
+      "summary": "Read a conversation parent, child tree, source-message anchors, inherited-context preview and result handoffs. This cold read starts no Agent or Notebook.",
+      "path": "operations/conversation.branch.read.json",
+      "bytes": 3992,
+      "sha256": "e6a6355416fd92048d389418533af131ec83331c786d487d5bd1f4f4ed6c1d35"
+    },
+    "conversation.branch.sync": {
+      "summary": "Record a new bounded, immutable parent-context snapshot for future messages in this child conversation. Existing turns and the Agent session are not rewritten.",
+      "path": "operations/conversation.branch.sync.json",
+      "bytes": 1419,
+      "sha256": "bc93f1f843840ecdd1b93d45b0e172987c18436725495052e0305f4274ed8e34"
+    },
     "conversation.code": {
       "summary": "Person at this machine only: generate runnable R or Python code from a natural-language intent, or propose concrete next-step analysis suggestions grounded in the notebook's live session variables and recent cells. Uses the person's configured Agent in a bounded, read-only, zero-tool one-shot turn; never runs code or modifies files.",
       "path": "operations/conversation.code.json",
@@ -361,7 +373,7 @@
       "summary": "Person at this machine only: say to use an answer, or that it needs changes and why. The decision holds for the file versions that message kept when it was given and says nothing of later versions. Optional basis on accepted decisions separates verified (checks passed) from understood (mechanism/reasoning endorsed); optional falsifier records what would change the person's mind. Accepting does not prove unrecorded understanding. A new decision supersedes the one before; none is removed. Refused while the Agent is still answering.",
       "path": "operations/conversation.decide.json",
       "bytes": 1681,
-      "sha256": "156cc04fe6bcb82ff0f34debf2f4bd76128584805dd98765db91961379975487"
+      "sha256": "619eafc2d2fe45bfac5d4dd4ecce5cee77cabd94ac066573693d3187db1025e7"
     },
     "conversation.delete": {
       "summary": "Person at this machine only: delete Rho's record of a conversation in the trash. The Agent's own session files are not touched. Repeating the request that started it is then refused.",
@@ -391,13 +403,13 @@
       "summary": "Person at this machine only: record an offered choice for a pending Agent permission request. The original request identity is retained; repeated identical choices do not respond twice.",
       "path": "operations/conversation.permission.json",
       "bytes": 1084,
-      "sha256": "fb361c1d4aba3a71fb859efc9c51e051783ad3c924c5ea81589f1d060c842272"
+      "sha256": "328b6cc1496b860b5b597960c677d76871c32dcaf3341d096a6d008ad3257251"
     },
     "conversation.read": {
       "summary": "Read a conversation started in Rho: the person's messages, the Agent's visible text and tool steps, and how each message ended. Supply turnId for one turn or afterVersion to accept a changed suffix. A missing suffix history returns a normal page. Reading starts and resumes nothing.",
       "path": "operations/conversation.read.json",
       "bytes": 1758,
-      "sha256": "98da11e142044241b473e9199135433ffa83c3ca506f0d53eac17a62f23da344"
+      "sha256": "32b7e3f712bef79ad19d58b0d4cd72bf8a33d4517535b28906e9fdc0bbae4179"
     },
     "conversation.restore": {
       "summary": "Person at this machine only: return a conversation from the trash to the project's conversations, within the project's conversation limit.",
@@ -409,7 +421,7 @@
       "summary": "Person at this machine only: send the next message to a conversation started in Rho. A continuationOf links a new message to the latest confirmed Agent turn-limit stop; the original request is not resent. Refused while the previous message is being answered. A repeated changeId with the same input returns the original message.",
       "path": "operations/conversation.send.json",
       "bytes": 1463,
-      "sha256": "3d207347d05e2c89145a168ab932b77077ed8947584e3ae4578ca13dcb9832b9"
+      "sha256": "05440b1ec38dea55cfded614fd37e93bc2f588e006eebb928c025242e991c4fe"
     },
     "conversation.settings.check": {
       "summary": "Person at this machine only: start the chosen Agent in this project to read the settings it offers, then remove that session and end the process. No message is sent; one check per Agent runs at a time.",
@@ -432,14 +444,14 @@
     "conversation.start": {
       "summary": "Person at this machine only: start a conversation with the selected Claude Code or Codex Agent in this project. Rho selects the Agent plugin backend, attaches this project's MCP grant and records the message before sending it. Without backend or config, the person's saved Agent and settings are used and recorded with the conversation. A repeated changeId with the same text returns the original conversation and starts nothing. With continue, the message continues an Agent session listed by agent.sessions.list (one started in a terminal, an editor or the Agent's own app) through that same session, or through a copy of it with copy; a session another live window holds open is refused unless copied.",
       "path": "operations/conversation.start.json",
-      "bytes": 2297,
-      "sha256": "cb3cb333f26ed227bae1779641273843b275e5ca4e4a2c8935decb197772ceae"
+      "bytes": 2871,
+      "sha256": "22075296ab3471a509349a8b0efd8c0624a8d31ac1621e3ef8a362f8b47aa7eb"
     },
     "conversation.stop": {
       "summary": "Person at this machine only: ask the original Agent to stop answering one message. ACP cancellation is confirmed by the original prompt response; a lost connection keeps the outcome unknown. Legacy CLI conversations confirm process exit. Steps already taken stay done.",
       "path": "operations/conversation.stop.json",
       "bytes": 911,
-      "sha256": "808fa02cc0b41f5af7f167b997d545e9909924c7384b1c4ec5ad050b30c988a2"
+      "sha256": "2f575d7f22cbfde227fd28192e7b633582777ca7ef0a5a6bed25bb60c9c478aa"
     },
     "conversation.trash": {
       "summary": "Person at this machine only: move a conversation that is not being answered to the trash. It is kept whole and not continued until restored; an idle connection to its Agent ends.",
@@ -775,7 +787,7 @@
       "summary": "media.describe",
       "path": "operations/media.describe.json",
       "bytes": 843,
-      "sha256": "14a8f9ed863b4c91a8608eed948f0b7585170f4896688b5b5d67a65fc7b723b0"
+      "sha256": "5db203df023eff2e94bca86dc0938679652d0136865d7be0d356088ca68a97cc"
     },
     "notes.append": {
       "summary": "Update your own session in project-notes.md without a full read. Omit sessionId. By default replace your generated section, preserving later notes. Use mode=\"extend\" with a new title and body to add a subsection without restating earlier work. Use a fresh changeId per update and reuse it only for an exact retry. Optional replies are preflighted and partial completion is reported.",
@@ -1014,8 +1026,8 @@
     "session.grant": {
       "summary": "session.grant",
       "path": "operations/session.grant.json",
-      "bytes": 5448,
-      "sha256": "b14d0e74f119f305735b799bd6810d835427a6e0baf3c1d2bd0d8090024f64d9"
+      "bytes": 5666,
+      "sha256": "034fd125bbde9646985bbdabd8f1bf24ebdd4230ef4cff53a4501ff6f7681b3d"
     },
     "session.instructions": {
       "summary": "Person at this machine or operator only: read a prompt for the person's own MCP client to connect itself to this existing project. Returns local launcher paths, never credential contents. Reading or copying grants no access, edits no client configuration and starts no runtime.",

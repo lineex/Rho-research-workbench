@@ -97,67 +97,6 @@ export function useInspectorLayout() {
   return { minimized, wide, resizing, style, onResizeStart, resetWidth, toggleWide, toggleMinimized };
 }
 
-const inspectorWidthKey = 'rho.graph.inspectorWidth.v1';
-const clampInspectorWidth = (w: number) => Math.max(360, Math.min(820, Math.round(w)));
-
-export function useInspectorLayout() {
-  const [minimized, setMinimized] = useState(false);
-  const [wide, setWide] = useState(false);
-  const [customWidth, setCustomWidth] = useState<number | null>(() => {
-    try {
-      const raw = Number(localStorage.getItem(inspectorWidthKey));
-      return Number.isFinite(raw) && raw >= 360 ? clampInspectorWidth(raw) : null;
-    } catch { return null; }
-  });
-  const [resizing, setResizing] = useState(false);
-
-  const onResizeStart = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const aside = event.currentTarget.closest('.graph-inspector') as HTMLElement | null;
-    if (!aside) return;
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = aside.getBoundingClientRect().width;
-    setWide(false);
-    setResizing(true);
-    let latest = startWidth;
-    const move = (e: PointerEvent) => {
-      latest = clampInspectorWidth(startWidth + (startX - e.clientX));
-      setCustomWidth(latest);
-    };
-    const up = () => {
-      setResizing(false);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      try { localStorage.setItem(inspectorWidthKey, String(latest)); } catch { /* ignore */ }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-  }, []);
-
-  const resetWidth = useCallback(() => {
-    setWide(false);
-    setCustomWidth(null);
-    try { localStorage.removeItem(inspectorWidthKey); } catch { /* ignore */ }
-  }, []);
-
-  const toggleWide = useCallback(() => {
-    setMinimized(false);
-    setWide(w => !w);
-  }, []);
-
-  const toggleMinimized = useCallback(() => {
-    setMinimized(m => {
-      if (!m) setWide(false);
-      return !m;
-    });
-  }, []);
-
-  const style = !minimized && !wide && customWidth ? ({ '--gi-width': `${customWidth}px` } as React.CSSProperties) : undefined;
-  return { minimized, wide, resizing, style, onResizeStart, resetWidth, toggleWide, toggleMinimized };
-}
-
 export interface InspectorReplayBanner {
   label: string;
   time: string;

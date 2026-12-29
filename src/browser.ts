@@ -8,6 +8,15 @@ export interface BrowserConnection { url: string; token?: string; expiresAt?: st
 export interface DocxStatus { path: string; digest: string; bytes: number; modifiedAt: string }
 export interface DocxVersionRef { id: string; version: string; bytes: number; createdAt: string }
 export interface DocxSaveResult { path: string; digest: string; bytes: number; previous: DocxVersionRef; savedAt: string; idempotent?: boolean }
+export type WebdavAction = 'status' | 'test' | 'save' | 'sync' | 'preview' | 'restore' | 'forget';
+export interface WebdavStatus {
+  configured: boolean; url: string; username: string; intervalMinutes: number; includeExternal: boolean;
+  hasPassword: boolean; persistent: boolean; root: string; projects: number; external: number;
+  scope?: Array<{ id: string; name: string; external: boolean }>;
+  busy: string; error?: string;
+  last?: { at: string; action: string; files: number; bytes: number; uploaded: number; skipped: number; folder?: string; version?: string };
+  versions?: Array<{ id: string; at: string; files: number; bytes: number }>;
+}
 export interface SourceFolder { id: string; root: string; name: string }
 export interface FolderSelection extends SourceFolder { selectionId: string; empty?: boolean }
 export type ProjectSummary = RhoOutput<'project.list'>[number];
@@ -211,6 +220,10 @@ export class BrowserClient {
     const response = await fetcher(new URL('/api/rho/docx/save?' + query.toString(), this.connection.url), { method: 'POST', credentials: 'omit', headers: this.authHeaders('application/vnd.openxmlformats-officedocument.wordprocessingml.document'), body: input.bytes.slice().buffer, signal: signal ?? AbortSignal.timeout(90000) });
     if (!response.ok) return this.readApiError(response);
     const result = await response.json(); if (!result.ok) throw new BrowserApiError(result.error); return result.value;
+  }
+  async webdav(action: WebdavAction, input: Record<string, unknown> = {}, signal?: AbortSignal): Promise<WebdavStatus> {
+    const transfer = action === 'sync' || action === 'restore';
+    return this.browserPost('/api/browser/webdav/' + action, input, signal ?? AbortSignal.timeout(transfer ? 6 * 3600_000 : 90_000));
   }
   async pruneProcesses(input: { apply?: boolean; includeDetached?: boolean; pid?: number; scanOs?: boolean }, signal?: AbortSignal): Promise<BrowserProcessPruneReport> {
     return this.browserPost('/api/browser/processes/prune', input, signal);

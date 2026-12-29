@@ -1,6 +1,8 @@
 import { createReadStream, readFileSync } from 'node:fs';
+import * as fs from 'node:fs/promises';
+import path from 'node:path';
 import { lstat, realpath } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { ProjectPaths } from '@rho-workspace/plugin-files';
 import { peekDocument } from '@rho-workspace/plugin-documents';
 import { index, load, summary, write, schedule, reconcileAfterProcessLoss, livingOrphans, liveTurn, view, reply, listed, list, relist, reviewEvidence, trash, restore, deleteConversation, read, sessionObservation, work } from './conversation/history.js';
@@ -211,6 +213,7 @@ export class Conversations {
       get barrier() { return host.barrier; },
       get binary() { return host.binary; },
       get branchSnapshot() { return host.branchSnapshot.bind(host); },
+      get ensureBranchDirectory() { return host.ensureBranchDirectory.bind(host); },
       get cancelPermissions() { return host.cancelPermissions.bind(host); },
       get capacity() { return host.capacity.bind(host); },
       get capture() { return host.capture.bind(host); },

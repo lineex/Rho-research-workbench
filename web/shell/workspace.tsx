@@ -5,7 +5,7 @@ import { NarrowWorkspaceGroup } from './workspace-narrow.js';
 import { renderWorkspaceViewBody, useWorkspaceCommands } from './workspace-body.js';
 import { getLanguage } from '../i18n/index.js';
 import { uiText } from '../i18n/messages.js';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { DndContext, DragOverlay } from '@dnd-kit/core';
 import { AnimatePresence, motion } from 'motion/react';

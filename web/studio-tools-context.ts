@@ -8,6 +8,7 @@ import type { StudioAgentsSummary } from '../src/studio-agents.js';
 import type { AgentNow } from './agent-now.js';
 import type { ExternalSummary } from './external-conversations.js';
 import type { ProjectFiles, ResourceRef, SourceItem, SourceRow } from './sources.js';
+import type { ProjectManuscript } from './sources.js';
 
 export type TerminalTarget =
   | { kind: 'local' }

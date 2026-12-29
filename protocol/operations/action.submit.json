@@ -17,7 +17,7 @@
           },
           "artifacts": {
             "items": {
-              "$ref": "shared.json#/definitions/artifactItem_47999d94"
+              "$ref": "shared.json#/definitions/artifactItem_26022074"
             },
             "maxItems": 128,
             "type": "array"

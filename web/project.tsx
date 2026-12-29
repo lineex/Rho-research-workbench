@@ -17,7 +17,7 @@ import { ServerFilesRow, type ServerPlace } from './project-server-files.js';
 
 export { fileIcon, size, sourceLabels, sourceNames } from './project-files.js';
 
-export type Section = 'overview' | 'documents' | 'files' | 'agent' | 'settings' | 'sources' | 'file' | 'graph' | 'review' | 'console' | 'notebook' | 'skills' | 'rho-skills' | 'mcp' | 'app';
+export type Section = 'overview' | 'documents' | 'files' | 'agent' | 'settings' | 'sources' | 'file' | 'graph' | 'research' | 'review' | 'console' | 'notebook' | 'skills' | 'rho-skills' | 'mcp' | 'app';
 export interface Entry { path: string; name: string; kind: 'file' | 'folder'; bytes: number; hidden: boolean; modifiedAt?: string }
 export function resourceIcon(kind: string): IconName { return kind === 'table' ? 'table' : ['image', 'media'].includes(kind) ? 'image' : 'file'; }
 export function availability(resource: ResourceSummary) {
@@ -46,7 +46,7 @@ function readFoldPrefs(key: string): FoldPrefs {
 export function ProjectNavigation({
   client, project, snapshot, current, places, apps, values, sources, partial, adding,
   servers, activeServerPlaceId = null, readyServerPlaceId = null, onServer, onServerFile,
-  filesCount = null, filesFilter = 'all', onSection, onSources, onFile, onValue, onVariables,
+  filesCount = null, canSelectManuscript = false, filesFilter = 'all', onSection, onSources, onFile, onValue, onVariables,
   onAddSource, ...workspaces
 }: WorkspaceNavigation & {
   client?: BrowserClient;

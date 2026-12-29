@@ -858,23 +858,6 @@ const _s_e7f2f8ebbb: unknown = {
   "required": ["path", "kind", "format"],
   "type": "object"
 };
-const _s_44b30c14e1: unknown = {
-  "enum": [
-    "image/png",
-    "image/jpeg",
-    "image/svg+xml",
-    "application/pdf",
-    "image/gif",
-    "image/webp",
-    "image/avif",
-    "image/bmp",
-    "image/x-icon",
-    "image/tiff",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-  ]
-};
 const _s_d1bd058544: unknown = {
   "additionalProperties": false,
   "properties": {
@@ -882,7 +865,23 @@ const _s_d1bd058544: unknown = {
       "additionalProperties": false,
       "properties": {
         "height": { "exclusiveMinimum": 0, "type": "number" },
-        "mimeType": _s_44b30c14e1,
+        "mimeType": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/svg+xml",
+            "application/pdf",
+            "image/gif",
+            "image/webp",
+            "image/avif",
+            "image/bmp",
+            "image/x-icon",
+            "image/tiff",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          ]
+        },
         "pages": { "minimum": 1, "type": "integer" },
         "width": { "exclusiveMinimum": 0, "type": "number" }
       },
@@ -915,82 +914,6 @@ const _s_7b32268133: unknown = {
   "type": "object"
 };
 const _s_2602207466: unknown = { "oneOf": [_s_0ba9351925, _s_e7f2f8ebbb, _s_d1bd058544, _s_7b32268133] };
-const _s_b694c7055f: unknown = {
-  "anyOf": [
-    {
-      "additionalProperties": false,
-      "properties": {
-        "code": { "anyOf": [{ "type": "integer" }, { "type": "null" }] },
-        "signal": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
-      },
-      "required": ["code", "signal"],
-      "type": "object"
-    },
-    { "type": "null" }
-  ]
-};
-const _s_713a3b93af: unknown = {
-  "anyOf": [
-    {
-      "additionalProperties": false,
-      "properties": { "at": { "minLength": 1, "type": "string" }, "by": { "minLength": 1, "type": "string" } },
-      "required": ["by", "at"],
-      "type": "object"
-    },
-    { "type": "null" }
-  ]
-};
-const _s_30449af24d: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "by": { "minLength": 1, "type": "string" },
-    "bytes": { "minimum": 0, "type": "integer" },
-    "cols": { "maximum": 500, "minimum": 2, "type": "integer" },
-    "cwd": { "type": "string" },
-    "endedAt": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "exit": _s_b694c7055f,
-    "kept": { "minimum": 0, "type": "integer" },
-    "problem": { "anyOf": [{ "type": "string" }, { "type": "null" }] },
-    "recording": { "type": "boolean" },
-    "remote": {
-      "anyOf": [
-        {
-          "additionalProperties": false,
-          "properties": {
-            "folder": { "maxLength": 1024, "type": "string" },
-            "host": { "minLength": 1, "type": "string" },
-            "label": { "minLength": 1, "type": "string" },
-            "placeId": { "maxLength": 64, "minLength": 1, "type": "string" },
-            "via": { "enum": ["hoploom", "serverctl", "ssh"] }
-          },
-          "required": ["via", "host", "label"],
-          "type": "object"
-        },
-        { "type": "null" }
-      ]
-    },
-    "rows": { "maximum": 300, "minimum": 1, "type": "integer" },
-    "shell": { "minLength": 1, "type": "string" },
-    "startedAt": { "minLength": 1, "type": "string" },
-    "terminalId": { "pattern": "^t-[a-f0-9]{16}$", "type": "string" },
-    "typedBy": _s_713a3b93af
-  },
-  "required": [
-    "terminalId",
-    "by",
-    "shell",
-    "cwd",
-    "cols",
-    "rows",
-    "startedAt",
-    "endedAt",
-    "exit",
-    "bytes",
-    "kept",
-    "problem"
-  ],
-  "type": "object"
-};
 const _s_b694c7055f: unknown = {
   "anyOf": [
     {
@@ -1798,67 +1721,6 @@ const _s_77b2a02f0a: unknown = {
   "required": ["resource"],
   "type": "object"
 };
-const _s_77812f7270: unknown = {
-  "additionalProperties": false,
-  "properties": {
-    "args": {
-      "items": { "oneOf": [{ "maxLength": 4096, "type": "string" }, _s_77b2a02f0a] },
-      "maxItems": 64,
-      "type": "array"
-    },
-    "artifacts": { "items": _s_2602207466, "maxItems": 128, "type": "array" },
-    "completion": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
-    "observeDependencies": {
-      "additionalProperties": false,
-      "properties": {
-        "followRscript": { "type": "boolean" },
-        "packages": {
-          "items": {
-            "additionalProperties": false,
-            "properties": {
-              "functions": {
-                "items": { "pattern": "^[A-Za-z][A-Za-z0-9._]{0,63}$", "type": "string" },
-                "maxItems": 4,
-                "minItems": 1,
-                "type": "array",
-                "uniqueItems": true
-              },
-              "libraries": {
-                "items": { "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$", "type": "string" },
-                "maxItems": 4,
-                "minItems": 1,
-                "type": "array",
-                "uniqueItems": true
-              },
-              "name": { "pattern": "^[A-Za-z][A-Za-z0-9.]{0,63}$", "type": "string" }
-            },
-            "required": ["name", "libraries", "functions"],
-            "type": "object"
-          },
-          "maxItems": 4,
-          "minItems": 1,
-          "type": "array",
-          "uniqueItems": true
-        },
-        "publicSettings": {
-          "items": {
-            "pattern": "^RHO_PUBLIC_(?![A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|AUTH|CREDENTIAL|PRIVATE))[A-Z][A-Z0-9_]{0,51}$",
-            "type": "string"
-          },
-          "maxItems": 8,
-          "type": "array",
-          "uniqueItems": true
-        }
-      },
-      "required": ["publicSettings"],
-      "type": "object"
-    },
-    "requirements": _s_691a45cb2c,
-    "script": _s_745d1d3c74
-  },
-  "required": ["script", "args", "requirements", "artifacts", "completion"],
-  "type": "object"
-};
 const _s_81618e4814: unknown = {
   "additionalProperties": false,
   "properties": {
@@ -2412,6 +2274,47 @@ const _s_da6fb2abb5: unknown = {
   "required": ["taskId", "deliveryId", "contextId", "fetchId", "query"],
   "type": "object"
 };
+const _s_df3a2431a3: unknown = {
+  "enum": [
+    "image/png",
+    "image/jpeg",
+    "image/svg+xml",
+    "application/pdf",
+    "image/gif",
+    "image/webp",
+    "image/avif",
+    "image/bmp",
+    "image/x-icon",
+    "image/vnd.microsoft.icon",
+    "image/apng",
+    "image/tiff",
+    "application/postscript",
+    "application/eps",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  ]
+};
+const _s_dd86c6ecb9: unknown = {
+  "additionalProperties": false,
+  "properties": {
+    "format": {
+      "additionalProperties": false,
+      "properties": {
+        "height": { "exclusiveMinimum": 0, "type": "number" },
+        "mimeType": _s_df3a2431a3,
+        "pages": { "minimum": 1, "type": "integer" },
+        "width": { "exclusiveMinimum": 0, "type": "number" }
+      },
+      "required": ["mimeType"],
+      "type": "object"
+    },
+    "kind": { "const": "media" },
+    "path": { "minLength": 1, "type": "string" }
+  },
+  "required": ["path", "kind", "format"],
+  "type": "object"
+};
 const _s_dfbfc639b6: unknown = {
   "additionalProperties": false,
   "properties": {
@@ -2554,6 +2457,11 @@ const _s_f68d337d69: unknown = {
     "routeExpectation"
   ],
   "type": "object"
+};
+const _s_fcce1a648d: unknown = {
+  "items": { "oneOf": [{ "maxLength": 4096, "type": "string" }, _s_77b2a02f0a] },
+  "maxItems": 64,
+  "type": "array"
 };
 export const ownerContracts: OwnerContractSnapshot = {
   "format": "rho.owner-contracts/1",
@@ -2776,7 +2684,6 @@ export const ownerContracts: OwnerContractSnapshot = {
               "declaration": _s_2602207466,
               "document": _s_b15b847406,
               "expectedDigest": { "pattern": "^[a-f0-9]{64}$", "type": "string" },
-              "maxBytes": { "maximum": 67108864, "minimum": 1, "type": "integer" },
               "path": { "minLength": 1, "type": "string" }
             },
             "required": [],
@@ -2854,7 +2761,19 @@ export const ownerContracts: OwnerContractSnapshot = {
             "properties": {
               "action": { "const": "r.execute" },
               "actionVersion": { "const": "0.2.0" },
-              "input": _s_77812f7270,
+              "input": {
+                "additionalProperties": false,
+                "properties": {
+                  "args": _s_fcce1a648d,
+                  "artifacts": { "items": _s_2602207466, "maxItems": 128, "type": "array" },
+                  "completion": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+                  "observeDependencies": _s_d01a2f2121,
+                  "requirements": _s_691a45cb2c,
+                  "script": _s_745d1d3c74
+                },
+                "required": ["script", "args", "requirements", "artifacts", "completion"],
+                "type": "object"
+              },
               "operationId": { "pattern": "^[A-Za-z0-9._:@-]{1,128}$", "type": "string" },
               "repairOf": { "pattern": "^[A-Za-z0-9._:@-]{1,128}$", "type": "string" }
             },
@@ -5459,8 +5378,8 @@ export const ownerContracts: OwnerContractSnapshot = {
       "tableFormatSchema": _s_c7dc578e2b
     },
     "entry-media": {
-      "declarationSchema": _s_d1bd058544,
-      "mimeTypeSchema": _s_44b30c14e1
+      "declarationSchema": _s_dd86c6ecb9,
+      "mimeTypeSchema": _s_df3a2431a3
     },
     "entry-r": {
       "declarationSchema": _s_7b32268133,
@@ -5471,7 +5390,23 @@ export const ownerContracts: OwnerContractSnapshot = {
       "requirementsSchema": _s_691a45cb2c
     },
     "execution": {
-      "input": _s_77812f7270
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "args": _s_fcce1a648d,
+          "artifacts": {
+            "items": { "oneOf": [_s_0ba9351925, _s_e7f2f8ebbb, _s_dd86c6ecb9, _s_7b32268133] },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "completion": { "anyOf": [{ "minLength": 1, "type": "string" }, { "type": "null" }] },
+          "observeDependencies": _s_d01a2f2121,
+          "requirements": _s_691a45cb2c,
+          "script": _s_745d1d3c74
+        },
+        "required": ["script", "args", "requirements", "artifacts", "completion"],
+        "type": "object"
+      }
     }
   },
   "provenance": {
@@ -5669,10 +5604,10 @@ export const ownerContracts: OwnerContractSnapshot = {
       "packageVersion": "0.4.0",
       "entry": "./contract",
       "entryPath": "@rho-workspace/plugin-media/dist/contract.js",
-      "entrySha256": "b8bbabab84cae2df685f731f39f657693448a09cd7199231f19acac098c243b2",
+      "entrySha256": "b914d7a8973b8acfd7907fc980a16274219aa74a28683e8038b7aadcdfb52ea2",
       "exports": {
-        "declarationSchema": "d1bd058544f28deb69ded324ea20a4e95249986d957f56e40ef7bd123c35c37c",
-        "mimeTypeSchema": "44b30c14e141d38d379bbf3fc66ed54f72afb2ecddf941a9de7c07c99fb495d4"
+        "declarationSchema": "dd86c6ecb93550cfeb47866c076a4d06ac7e2154c43ddc8d36f370809ab83bf8",
+        "mimeTypeSchema": "df3a2431a3902f23179f357cd22eb507763cac650649a938970c377e70ef8ea5"
       }
     },
     "entry-r": {
@@ -5702,10 +5637,10 @@ export const ownerContracts: OwnerContractSnapshot = {
       "entry": "./contract",
       "package": "@rho-workspace/plugin-r",
       "packageVersion": "0.4.2",
-      "declarationsDigest": "26022074665ab43ec58a31a996e4029c67bab137f6172ab1a7313035fdd44406",
+      "declarationsDigest": "a93ccc701dd2074c08abef97a460d15d6a6afe6e09a03ca57be94292867de66c",
       "requirementsDigest": "691a45cb2ca01a630e8e7157ea63da07471ada74c5f90d5cee7b10a123d32c0c",
       "exports": {
-        "input": "77812f7270a12c69580dff2e8c20e8db5983102756b82ef418caf9ea42c73fc8"
+        "input": "ba0699dc2267ab1107c8e7342812372c4e8d418c7dfe485a168c2d8db7ecb272"
       }
     }
   }

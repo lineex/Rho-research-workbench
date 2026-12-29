@@ -1,3 +1,4 @@
+import { WebdavSync } from './webdav.js';
 import { explainFailure } from './failure.js';
 import { openProjectRecords } from './storage/migration.js';
 import { paths as recordPaths, preflight } from './storage/format.js';
@@ -76,6 +77,9 @@ import { RuntimeHosts } from './runtime-hosts.js';
 import { processBuildStamp } from './build-stamp.js';
 import { type FoundationProcessRecord } from './foundation.js';
 import { isEphemeralStatePath } from './processes.js';
+import { DocxState, docxLimits } from './docx-state.js';
+import { prepareWordCopy } from './word-copy.js';
+import { ZoteroDocuments } from './zotero-documents.js';
 
 export interface ServiceProcessRegistry {
   register(record: Omit<FoundationProcessRecord, 'owner' | 'startedAt'> & Partial<Pick<FoundationProcessRecord, 'owner' | 'startedAt'>>): Promise<unknown>;
@@ -104,6 +108,9 @@ function clientOf(header: string | string[] | undefined) {
 }
 export class RhoService {
   extensions: Extensions; localApps: LocalApps; layoutTemplates: LayoutTemplates; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
+  private webdav: WebdavSync;
+  docxState = new DocxState();
+  zoteroDocuments = new ZoteroDocuments();
   // What the start did about the project Rho ships, if anything.
   example: ExampleSeed | null = null;
   private barrier = new ProjectWriteBarrier();
@@ -715,10 +722,19 @@ export class RhoService {
         const hash = digest(connection.token);
         const principal = this.state.principals.find(p => p.tokenHash === hash && p.projectId === connection.projectId && p.profile === 'layered-business' && !p.pluginFilter && !(p.expiresAt && Date.parse(p.expiresAt) <= Date.now()));
         if (!principal) continue;
-        // Never infer default scope from the currently installed capabilities. For unmarked
-        // grants, both records must agree on one complete, fixed historical profile.
-        const isDefault = principal.defaultGrant === true || (principal.defaultGrant === undefined && isLegacyDefault(principal.methods)
-          && Array.isArray(connection.methods) && canonical([...principal.methods].sort()) === canonical([...connection.methods].sort()));
+        // Never infer default scope from a partial or narrow grant. For an unmarked
+        // grant, accept a fixed historical profile when the connection record is that
+        // profile plus only methods that are still default Agent capabilities. The
+        // latter matters when a project was created by this workbench: Zotero and
+        // other bundled plugins add default methods to the connection record, while
+        // an older principals.json quite correctly retains the upstream-era profile.
+        // Requiring the historical methods to remain present and rejecting any
+        // non-default connection method keeps explicit/narrow grants untouched.
+        const legacyRecordsAgree = principal.defaultGrant === undefined && isLegacyDefault(principal.methods)
+          && Array.isArray(connection.methods)
+          && principal.methods.every((method: string) => connection.methods.includes(method))
+          && connection.methods.every((method: string) => agentAccess(method) === 'default');
+        const isDefault = principal.defaultGrant === true || legacyRecordsAgree;
         if (!isDefault) continue;
         const project = projects.find(p => p.id === principal.projectId);
         if (!project || !await fs.stat(project.root).then(s => s.isDirectory(), () => false)) continue;

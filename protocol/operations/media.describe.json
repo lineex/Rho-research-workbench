@@ -10,7 +10,7 @@
         "type": "number"
       },
       "mimeType": {
-        "$ref": "shared.json#/definitions/mimeType_44b30c14"
+        "$ref": "shared.json#/definitions/mimeType_df3a2431"
       },
       "original": {
         "$ref": "shared.json#/definitions/resource_1056da89"
