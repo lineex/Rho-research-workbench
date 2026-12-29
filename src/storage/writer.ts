@@ -184,6 +184,13 @@ function execute(job: WriterJob) {
 }
 
 output.on('message', ({ id, job }: { id: number; job: WriterJob }) => {
+  // Keep the close acknowledgement ordered before termination. On Windows a
+  // worker that only closes its MessagePort can remain alive long enough for
+  // SQLite's file handles to outlive the service shutdown, which makes a
+  // just-removed project directory intermittently undeletable (EBUSY). An
+  // explicit process exit after the acknowledgement releases the native
+  // SQLite handle deterministically.
+  const terminateAfterReply = job.op === 'close';
   try {
     const value = execute(job);
     output.postMessage({ id, value });
@@ -200,7 +207,12 @@ output.on('message', ({ id, job }: { id: number; job: WriterJob }) => {
     const e = error instanceof Fault ? error : new Fault(full ? 'limit' : 'storage',
       full ? 'Database or disk is full. Export the records or free space.' : recovery);
     output.postMessage({ id, error: { kind: e.kind, message: e.message, details: e.details } });
-  } finally { if (job.op === 'close') output.close(); }
+  } finally {
+    if (job.op === 'close') {
+      output.close();
+      if (terminateAfterReply) setImmediate(() => process.exit(0));
+    }
+  }
 });
 // A crash before the first application write must still leave a WAL.
 if (!create && !statSync(file + '-wal', { throwIfNoEntry: false })?.size)

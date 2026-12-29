@@ -12,6 +12,7 @@ export class ComputePool {
   private slots: Slot[] = [];
   private assigned = new Map<string, Slot>();
   private queue: Job[] = [];
+  private invalidations = new Map<string, Set<() => void>>();
   private closed = false;
   readonly limits;
   constructor(limits: Partial<typeof computeLimits>, private changed: (projectId: string) => void,
@@ -49,6 +50,8 @@ export class ComputePool {
         const failed = () => {
           if (slot.worker !== worker) return;
           slot.worker = undefined;
+          for (const done of this.invalidations.get(job.key) ?? []) done();
+          this.invalidations.delete(job.key);
           slot.active?.reject(new Fault('unavailable', 'The compute worker stopped before the read finished.'));
           this.next(slot);
         };
@@ -57,6 +60,14 @@ export class ComputePool {
         worker.on('message', msg => {
           if (slot.worker !== worker) return;
           if (msg.changed) { this.changed(msg.changed); return; }
+          if (msg.invalidated) {
+            const waiting = this.invalidations.get(String(msg.invalidated));
+            if (waiting) {
+              this.invalidations.delete(String(msg.invalidated));
+              for (const done of waiting) done();
+            }
+            return;
+          }
           const task = slot.active;
           if (!task) return;
           if (msg.claims) {
@@ -83,10 +94,15 @@ export class ComputePool {
     const index = this.queue.findIndex(job => this.assigned.get(job.key) === slot);
     if (index >= 0 && !this.closed) this.start(slot, this.queue.splice(index, 1)[0]);
   }
-  invalidate(key: string, remove = false) {
+  invalidate(key: string, remove = false): Promise<void> {
     const slot = this.assigned.get(key);
-    if (!slot) return;
-    slot.worker?.postMessage({ invalidate: key, remove });
+    if (!slot || !slot.worker) return Promise.resolve();
+    const done = new Promise<void>(resolve => {
+      const waiting = this.invalidations.get(key) ?? new Set<() => void>();
+      waiting.add(resolve);
+      this.invalidations.set(key, waiting);
+    });
+    slot.worker.postMessage({ invalidate: key, remove, acknowledge: true });
     if (remove) {
       this.assigned.delete(key);
       this.queue = this.queue.filter(job => {
@@ -95,6 +111,7 @@ export class ComputePool {
         return false;
       });
     }
+    return done;
   }
   async close() {
     this.closed = true;
@@ -113,5 +130,7 @@ export class ComputePool {
       });
     }));
     this.assigned.clear();
+    for (const waiting of this.invalidations.values()) for (const done of waiting) done();
+    this.invalidations.clear();
   }
 }

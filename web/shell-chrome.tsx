@@ -16,7 +16,7 @@ import { projectName } from './home.js';
 import { Icon, type IconName } from './icons.js';
 import { shortcut } from './platform.js';
 import type { PlaceRow, Section, SourceRow } from './project.js';
-import { ProjectActionMenu, ProjectList } from './project-list.js';
+import { ProjectActionMenu, ProjectList, type ProjectState } from './project-list.js';
 import { clock, until, type Phase } from './shell-address.js';
 import type { CaptureExportKind, CaptureExportState } from './shell-capture.js';
 import type { ShellConversationItem } from './shell-commands.js';
@@ -488,7 +488,7 @@ export function ShellNavigation({
   project: ProjectSummary | null;
   projects: ProjectSummary[];
   projectList: ProjectSummary[];
-  projectStates: Record<string, 'working' | 'waiting'>;
+  projectStates: Record<string, ProjectState>;
   pinnedProjectIds: readonly string[];
   projectsCollapsed: boolean;
   pickingProjectFolder: boolean;

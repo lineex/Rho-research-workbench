@@ -27,9 +27,13 @@ export class ComputeService {
     Atomics.add(this.epoch(id), 0, 1);
     this.pool.invalidate(id);
   }
-  closeProject(id: string) {
-    this.invalidate(id);
-    this.pool.invalidate(id, true);
+  async closeProject(id: string) {
+    Atomics.add(this.epoch(id), 0, 1);
+    // Wait until the dedicated compute worker has processed the invalidation
+    // before the caller closes the project's SQLite writer. Otherwise a
+    // queued graph/table read can still hold a read-only WAL handle on Windows
+    // and make project removal fail with EBUSY.
+    await this.pool.invalidate(id, true);
     this.epochs.delete(id);
   }
   async close() {

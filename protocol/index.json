@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 383613,
-    "sha256": "0a42b6db9b9672014d08a2408021c503cc40f082e195388e68c0309501feb05d"
+    "bytes": 387983,
+    "sha256": "b53be8ba184598f4c4984b5289c53f629c1a98da720aebb8f6e7840ef5dcadbc"
   },
   "operations": {
     "action.cancel": {
@@ -186,8 +186,8 @@
     "capability.index": {
       "summary": "Read a small role-narrowed index of currently authorized, enabled operations and immutable Skill/contract references.",
       "path": "operations/capability.index.json",
-      "bytes": 6914,
-      "sha256": "a8a5f7fa74efda3f25d26ef4121188084ccdb04de0bc69b9841d002067ca16df"
+      "bytes": 9843,
+      "sha256": "119b2424e3a9eee5ebbf91269612dda880184b185c3aba35c2fe61332e8c6c4e"
     },
     "capability.list": {
       "summary": "Read registered actions and components. Does not start R or a Core Host.",
@@ -210,14 +210,14 @@
     "composition.apply": {
       "summary": "composition.apply",
       "path": "operations/composition.apply.json",
-      "bytes": 4818,
-      "sha256": "f49eb350754e94d3bf5e140a50a93d3c1c48734c25217096f1e62fff72526e27"
+      "bytes": 7521,
+      "sha256": "556682e9c0b086389842fd694dd444e69ba9d9074a5ee85d4dc423e5b7a7e8e1"
     },
     "composition.delete": {
       "summary": "Delete a Studio workspace layout with its views, as closing each would, never the project directory, documents or their unsaved buffers, resources, conversations or running sessions. Requires its observed expectedVersion and a stable changeId. The same request returns its original receipt without deleting a recreated workspace. Layouts holding a protected view, conversation and active-task layouts are refused. The deleted layout and its history remain readable with composition.read and recoverable with composition.undo; it is omitted from active workspace lists. Recreating it uses a conditional composition.apply replacement at its retained version.",
       "path": "operations/composition.delete.json",
       "bytes": 883,
-      "sha256": "53e19f4fefbf34652e1ed2ef01423386f47979e3245d8e36d673f03bffcf862a"
+      "sha256": "4b148672d38be29ccf3c2d460db8c4e60ccf71b925ef9d844a6455e1fe3e6faa"
     },
     "composition.put": {
       "summary": "composition.put",
@@ -229,13 +229,13 @@
       "summary": "composition.read",
       "path": "operations/composition.read.json",
       "bytes": 524,
-      "sha256": "a9d8349ada5bcc064ed793d43a429a2a5edefa5da89797cd2ba1fa42dd4f7c44"
+      "sha256": "2c1ffc06abd58e88288b1f70ca634fe2a6c7a95839251500c5a7c98e11861010"
     },
     "composition.undo": {
       "summary": "composition.undo",
       "path": "operations/composition.undo.json",
       "bytes": 227,
-      "sha256": "d64055de05a63ecc59a0926c5bbb33aa4ce30d30f0cfeda2ddf9b7ed72e19212"
+      "sha256": "e7e2ebf5f729085ba2765be8d88fab1415b4fca4e7e49524aa9ccd00a3427aec"
     },
     "console.events": {
       "summary": "Who ran each Console command and when, newest first, for the timeline: the folder, how it ended and its first line. No output.",
@@ -823,7 +823,7 @@
       "summary": "Read the full project by default. Select parts or use after with a knownCatalogDigest to cover all visible changes since a cursor. A gap requires the full project. With knownCatalogDigest, a matching catalog can be reused (refresh=workspace). Also supply activityAfter to accept an activity-only update when the retained interval contains only document reads. Set includeHost to check the Host on such an update. Omit both after a gap.",
       "path": "operations/observation.snapshot.json",
       "bytes": 12428,
-      "sha256": "8e13c2e0725731f15ce3c4dcb38439a89139efe4f19ffcacaefb5888a7123511"
+      "sha256": "8c54fc290d65d1141c4503f0a88954f2260840f03cce3a42ac403adc97ad3267"
     },
     "project.create": {
       "summary": "project.create",
@@ -852,8 +852,8 @@
     "project.graph.read": {
       "summary": "Person at this machine only: read the unified server-computed work graph projection (optionally claimsOnly, unchanged for a matching knownRevision, or knownTurns for ordered reuse by content digest with only unmatched turns in order) across Rho conversations, external sessions, live/persisted Notebook cells, terminal commands, static R/Python script AST lineage and the shared notes claim ledger in one request. Starts no Agent, kernel or Host.",
       "path": "operations/project.graph.read.json",
-      "bytes": 5049,
-      "sha256": "b5e2f5b7f1cc7ecd604d04b3d0bc33076d19cd08f6c4c850313a23dd1b385b59"
+      "bytes": 5343,
+      "sha256": "73d1464fd1356f2aaa452d7ef49340199276a0352757a1dff3b650c2fcb20af2"
     },
     "project.graph.synthesize": {
       "summary": "Person at this machine or operator only: check statusOnly or schedule an asynchronous background sub-agent to distill completed project work into the causal Inquiry Web and branch notes in graph-notes.json without creating a foreground chat workspace or touching raw records.",
@@ -889,7 +889,7 @@
       "summary": "Open one text file from the selected project as a document and place it in the person's own layout in one conditional step, so a person can see and edit their own source files without an Agent. Accepts a project-relative path or the @<sourceId>/<path> reference the listing returns; it executes nothing.",
       "path": "operations/project.openFile.json",
       "bytes": 1475,
-      "sha256": "85522f34ad9ff301db572a9b8db421e70c36e966dc939a68a0944e8d02e66e92"
+      "sha256": "376f06ed0bbf0f4d6f6ca13ffab6e6c8ec1948e4ab826743b5572a2e5517ac02"
     },
     "project.paths": {
       "summary": "Read the canonical path map for this project without starting any runtime: working root directory (where generated scripts, results, Notebook sessions and project-notes.md belong), project kind (folder vs managed-workspace), attached external source folders (@<sourceId> aliases, real disk roots and availability status), configured remote compute places, and addressing conventions.",
@@ -999,6 +999,12 @@
       "bytes": 742,
       "sha256": "1007a4826ae6d4970ae322695fe203f2e206f11df7fa91443201d35d886b4180"
     },
+    "resource.write": {
+      "summary": "Conditionally replace or append a project file using an expected SHA-256 digest (or \"none\" for new files), guarded by an atomic cross-process file lock and open editor unsaved-buffer checks. Version mismatches refuse without partial writes and record a durable conflict receipt observable in the work graph.",
+      "path": "operations/resource.write.json",
+      "bytes": 4719,
+      "sha256": "e61b66fc66da368c17eb2d99b7225b114768c8e37f25c56b0ecd183940c1b524"
+    },
     "selection.set": {
       "summary": "selection.set",
       "path": "operations/selection.set.json",
@@ -1026,8 +1032,8 @@
     "session.grant": {
       "summary": "session.grant",
       "path": "operations/session.grant.json",
-      "bytes": 5666,
-      "sha256": "034fd125bbde9646985bbdabd8f1bf24ebdd4230ef4cff53a4501ff6f7681b3d"
+      "bytes": 5696,
+      "sha256": "aaaa1c2b803d528ee2296b3327b860346feacdce5ac4253ef721c58e9271be22"
     },
     "session.instructions": {
       "summary": "Person at this machine or operator only: read a prompt for the person's own MCP client to connect itself to this existing project. Returns local launcher paths, never credential contents. Reading or copying grants no access, edits no client configuration and starts no runtime.",
@@ -1111,7 +1117,7 @@
       "summary": "view.close",
       "path": "operations/view.close.json",
       "bytes": 845,
-      "sha256": "19a25db76ad8472b96f6ac4519cd9af7d5dd1e89907106ffa7dd95fc25c52635"
+      "sha256": "74d9c87b9236fd652326c28d9adf76323e9345f8830bfe2a1aa1368af28db480"
     },
     "view.observations.read": {
       "summary": "view.observations.read",
@@ -1129,7 +1135,7 @@
       "summary": "view.protection.set",
       "path": "operations/view.protection.set.json",
       "bytes": 948,
-      "sha256": "316138637df4c08f5328e4717cf233a29ec8e6aa77777dfb731c54699ce142c6"
+      "sha256": "c05e8bf2875bd28264e55a27e5479cc5e9c088ec0eb4615171758774d39280ae"
     },
     "visual.read": {
       "summary": "Read-only Agent Visual Lens: inspect the Rho WebUI as a compact Shadow-DOM/iframe visual tree and/or screenshot, OR call mode=\"scan\" (preset: delta|integrity|gallery|empathy) to receive a zero-chrome, high-density Agent Visual Contact Sheet with [A1..D4] fiducials, S0->S1 baseline visual diff, mechanical figure-integrity badges, unrolled table strips and K-set read-only locks (dual-track Chromium + zero-browser Pillow/Node fallback). Never starts Core Hosts, kernels or Agents.",

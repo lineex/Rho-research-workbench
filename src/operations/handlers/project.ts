@@ -224,7 +224,7 @@ export async function projectMembership(this: ServicePorts, { method, principal,
   }
   // An Agent that has answered keeps its connection for a while; it ends with the removal.
   await this.conversations.release(p.id);
-  this.workGraph.closeProject(p.id);
+  await this.workGraph.closeProject(p.id);
   this.visualLens.clearProject(p.id);
   return this.serial('projects', async () => {
     await this.hosts.releaseProject(p.id);

@@ -16,7 +16,20 @@ import './project-workspaces.css';
 export function views(composition: CompositionSummary) { return getLanguage().t.viewCount(composition.views.length); }
 
 // Each Agent session with its derived/saved Studio workspace.
-export interface SessionRow { id: string; title: string; agent: string; originAgent?: string | null; running: boolean; waiting: boolean; state?: string; when: string; canTrash?: boolean }
+export interface SessionRow {
+  id: string;
+  title: string;
+  agent: string;
+  originAgent?: string | null;
+  running: boolean;
+  waiting: boolean;
+  state?: string;
+  when: string;
+  canTrash?: boolean;
+  /** Conversation-tree metadata supplied by the current Rho conversation API. */
+  parentId?: string | null;
+  depth?: number;
+}
 // How many conversation workspaces the sidebar lists before the rest are reached from the Agent page.
 export const sessionRows = 8;
 // How long ago a task last moved, short enough to sit beside its title: 11m, 3h, 2d, then the
@@ -396,6 +409,7 @@ export interface WorkspaceNavigation {
   onOpenChatOnly?: (conversationId: string) => void;
   onAskInWorkspace?: (compositionId: string) => void;
   onNewLayout?: () => void;
+  onCloseSession?: (id: string) => void;
   onCloseLayout?: (id: string) => void;
   onBatchRemove?: (batch: { workspaceIds: string[]; conversations: Array<{ id: string; title: string }> }) => Promise<void> | void;
   onRenameLayout?: (id: string, title: string) => void;

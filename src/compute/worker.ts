@@ -126,6 +126,7 @@ output.on('message', job => {
     if (job.invalidate) {
       if (job.remove) { graph.closeProject(job.invalidate); tables?.sourceFolders.delete(job.invalidate); }
       else graph.invalidate(job.invalidate);
+      if (job.acknowledge) output.postMessage({ invalidated: job.invalidate });
       return;
     }
     try {

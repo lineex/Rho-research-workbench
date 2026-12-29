@@ -514,7 +514,12 @@ export class State {
     await this.checkFormat(project.root);
     const directory = await stateDirectory(project.root, '.rho');
     const held = this.leaseIdentity(project.id);
-    if (held) { await this.onAcquired?.(project, held); return { directory, release: Object.assign(async () => {}, { owns: () => true, nonce: held }) }; }
+    // `initializeProject()` is the single owner of the on-acquired callback.
+    // Calling it here as well when this service already holds the project lease
+    // opens a second record store during project.restore(); the first writer is
+    // then orphaned and keeps records.sqlite locked on Windows. Reuse the lease
+    // but let initialization bind the project exactly once.
+    if (held) return { directory, release: Object.assign(async () => {}, { owns: () => true, nonce: held }) };
     const release = await lease(directory);
     return { directory, release };
   }
