@@ -1,4 +1,3 @@
-import { WebdavSync } from './webdav.js';
 import { explainFailure } from './failure.js';
 import { openProjectRecords } from './storage/migration.js';
 import { paths as recordPaths, preflight } from './storage/format.js';
@@ -15,16 +14,7 @@ import { recoverableProjects } from './project-format.js';
 import { Shutdown } from './shutdown.js';
 import { Extensions, extensionLimits } from './extensions.js';
 import { LocalApps, localAppLimits } from './local-apps.js';
-import {
-  listLocalMcpServers,
-  localMcpLimits,
-  removeLocalMcpServer,
-  saveLocalMcpServer,
-  syncLocalMcpServer,
-  testLocalMcpServer,
-  toggleLocalMcpServer,
-  type LocalMcpSourceId,
-} from './local-mcp.js';
+import { managementRoute, manageApps, manageMcp, manageProcesses, manageProjects } from './browser-management.js';
 import { LayoutTemplates, layoutTemplateLimits } from './layout-templates.js';
 import { evidenceExportLimits } from './evidence-export.js';
 import { VisualLensService } from './visual/index.js';
@@ -35,7 +25,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Ajv } from 'ajv';
-import { atomicJson, canonical, digest, Fault, now, readJson, requireThat } from '@rho-workspace/plugin-contracts';
+import { atomicJson, canonical, digest, Fault, now, requireThat } from '@rho-workspace/plugin-contracts';
 import { Plugins, selectedPluginVersions, type PluginConfig } from './plugins.js';
 import { operations } from './protocol.js';
 import { CoreBridge } from './bridge.js';
@@ -64,6 +54,8 @@ import { isRhoMethod } from './contract-runtime.js';
 import { seedExampleProject, type ExampleSeed } from './example-project.js';
 import type { nativeActivityLimits, agentDeliveryLimits } from '@rho-workspace/plugin-agent';
 import { ownerContracts } from './contracts/owners.generated.js';
+import { stickyIntentLimits, type StickyIntentInputNote } from './conversation/sticky-intent.js';
+import type { Backend } from './conversation-types.js';
 import { Conversations, conversationLimits, type ConversationConfig } from './conversations.js';
 import { captureUiContext } from './ui-context.js';
 import { fileURLToPath } from 'node:url';
@@ -81,13 +73,9 @@ import { createProjectGraphPorts } from './graph/ports.js';
 import { GraphSynthesizer, type GraphSynthesisConfig } from './graph/synthesizer.js';
 import { mapNotesPath } from './graph/map-notes.js';
 import { RuntimeHosts } from './runtime-hosts.js';
-import { checkServiceBuildFreshness, processBuildStamp } from './build-stamp.js';
-import { foundationPathsForState, type FoundationProcessRecord } from './foundation.js';
-import { inspectRhoProcesses, isEphemeralStatePath, pruneRhoProcesses, stopRhoProcessByPid } from './processes.js';
-import { spawn } from 'node:child_process';
-import { DocxState, docxLimits } from './docx-state.js';
-import { prepareWordCopy } from './word-copy.js';
-import { ZoteroDocuments } from './zotero-documents.js';
+import { processBuildStamp } from './build-stamp.js';
+import { type FoundationProcessRecord } from './foundation.js';
+import { isEphemeralStatePath } from './processes.js';
 
 export interface ServiceProcessRegistry {
   register(record: Omit<FoundationProcessRecord, 'owner' | 'startedAt'> & Partial<Pick<FoundationProcessRecord, 'owner' | 'startedAt'>>): Promise<unknown>;
@@ -99,12 +87,11 @@ export interface NativeAdapterRegistration {
   externalSessionId: string; transportCapabilities: Record<string, unknown>;
   proof: { kind: 'claude-code-init'; sessionId: string; clientVersion: string };
 }
-export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { figures?: Partial<import('@rho-workspace/plugin-figures').FigureLimits>; storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; localApps?: Partial<typeof localAppLimits>; layoutTemplates?: Partial<typeof layoutTemplateLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; graphSynthesis?: GraphSynthesisConfig; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
+export interface ServiceConfig extends Partial<typeof computeLimits>, Partial<typeof serviceLimits>, Partial<typeof requestLimits>, PluginConfig { figures?: Partial<import('@rho-workspace/plugin-figures').FigureLimits>; storage?: Partial<import('./storage/policy.js').StoreLimits>; keepSessions?: boolean; ephemeralState?: boolean; processRegistry?: ServiceProcessRegistry; projectRemoval?: Partial<typeof projectRemovalLimits>; root: string; stateDir: string; extensions?: Partial<typeof extensionLimits>; localApps?: Partial<typeof localAppLimits>; layoutTemplates?: Partial<typeof layoutTemplateLimits>; coreBinary?: string; rscript: string; python?: string; terminalShell?: string; ssh?: string; hoploom?: string; serverctl?: string; port?: number; nativeFolders?: Partial<typeof nativeFolderLimits>; workspace?: Partial<typeof workspaceLimits>; interactions?: Partial<typeof interactionLimits>; taskMap?: Partial<typeof taskMapLimits>; noteBranches?: Partial<typeof noteBranchLimits>; executionSupport?: Partial<typeof import('./graph/execution.js').executionLimits>; browser?: Partial<typeof browserLimits>; webRoot?: string; example?: boolean; agentNativeActivity?: Partial<typeof nativeActivityLimits>; presentationWitness?: Partial<typeof presentationWitnessLimits>; visibility?: Partial<typeof visibilityLimits>; agentDelivery?: Partial<typeof agentDeliveryLimits>; deliveryTransportTimeoutMs?: number; claude?: string; agentBackend?: ConversationConfig['backend']; claudeAcp?: ConversationConfig['claudeAcp']; acpCommand?: ConversationConfig['acpCommand']; codex?: string; codexAcp?: ConversationConfig['codexAcp']; conversations?: Partial<typeof conversationLimits>; describe?: Partial<typeof describeLimits>; codeAssist?: import('./conversation-types.js').ConversationPorts['codeAssist']; stickyIntent?: import('./conversation-types.js').ConversationPorts['stickyIntent']; graphSynthesis?: GraphSynthesisConfig; modelsDev?: { url?: string; maxBytes?: number; timeoutMs?: number; refreshMs?: number; retryMs?: number }; evidence?: Partial<typeof evidenceExportLimits>; connect?: Partial<typeof connectLimits> }
 const ajv = new Ajv({ allErrors: true, strict: false, allowUnionTypes: true });
 // The same timestamp check every published contract uses; an unknown format would be skipped silently.
 ajv.addFormat('date-time', { type: 'string', validate: isNativeTime });
 
-const validators = Object.fromEntries(Object.entries(operations).map(([k, v]) => [k, ajv.compile<any>(v)]));
 // `x-rho-client: name/version`, each part URI-encoded: the MCP client's own name for itself.
 // Printable text only, bounded; anything else is ignored rather than shown.
 function clientOf(header: string | string[] | undefined) {
@@ -117,9 +104,6 @@ function clientOf(header: string | string[] | undefined) {
 }
 export class RhoService {
   extensions: Extensions; localApps: LocalApps; layoutTemplates: LayoutTemplates; plugins: Plugins; state: State; bridge: CoreBridge; url = ''; adminToken = ''; server: http.Server;
-  private webdav: WebdavSync;
-  docxState = new DocxState();
-  zoteroDocuments = new ZoteroDocuments();
   // What the start did about the project Rho ships, if anything.
   example: ExampleSeed | null = null;
   private barrier = new ProjectWriteBarrier();
@@ -388,6 +372,8 @@ export class RhoService {
         return { file, principal: 'agent:' + digest(project.id + ':' + session).slice(0, 32) };
       },
       notebook: () => this.plugins.availableIds().includes('kernel'),
+      ...(config.codeAssist ? { codeAssist: config.codeAssist } : {}),
+      ...(config.stickyIntent ? { stickyIntent: config.stickyIntent } : {}),
       hasLiveBrowser: (projectId: string) => this.visualLens.sessions.latest(projectId).status.connected,
       // start/send already holds the service's project serializer while this
       // observation is frozen, before the conversation is recorded or launched.
@@ -399,6 +385,19 @@ export class RhoService {
         const context = await this.plugins.project(project.root, project.id).need('agent').peekContext(id);
         requireThat(context.projectId === project.id, 'scope', 'The context belongs to another project.');
         return context;
+      },
+      pluginInstructions: async () => {
+        // Third-party Skills are normally discoverable on demand. This one is the
+        // opt-in routing guide for an installed Clab bridge: put its bounded text
+        // (along with the live plugin digest) into each new Agent session so task
+        // triage and extension.call work on Turn 1 without extra discovery trips.
+        const installed = this.extensions.list().plugins.find(p => p.id === 'lineex.clab' && p.enabled);
+        if (!installed) return [];
+        const plugin = this.extensions.describe(installed.id);
+        const skill = plugin.manifest.skills.find(s => s.id === 'clab-routing');
+        if (!skill) return [];
+        const content = await this.extensions.content(plugin.id, plugin.digest, 'skill', skill.id);
+        return [`# Installed Rho plugin Skill: ${skill.title}\n\n- Plugin ID: \`${plugin.id}\`\n- Version: \`${plugin.version}\`\n- Current \`expectedDigest\`: \`${plugin.digest}\`\n\n${content.text}`];
       },
       capture: (project, file, maximum, count) => this.serial(project.id, async () => {
         const owners = this.plugins.project(project.root, project.id), files = owners.need('files');
@@ -414,8 +413,7 @@ export class RhoService {
             const names = (format: any) => JSON.stringify((format?.columns ?? []).map((c: any) => c.name));
             if (known && owners.tables && (!lexical || names(known.format) === names(lexical.format))) return { path: relative, kind: 'table', format: known.format as any };
             if (lexical) return lexical;
-            const mime: Record<string,string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', pdf: 'application/pdf' };
-            const type = mime[relative.split('.').at(-1)!.toLowerCase()];
+            const type = this.plugins.optional('agent')?.activityMediaType(relative);
             return { path: relative, kind: type && owners.media ? 'media' : 'file', format: { mimeType: type ?? 'text/plain' } };
           } });
           add(captured, { kind: 'disk', path: file });
@@ -487,6 +485,7 @@ export class RhoService {
         const pendingOps = await readColdManagedOperations(project.root, undefined, metadata(project)).catch(() => []);
         const hasAnyManagedOps = pendingOps.length > 0 || await metadata(project).names(path.join(project.root, metadata(project).rho, 'operations'))
           .then(list => list.some(n => n.endsWith('.json'))).catch(() => false);
+        const hasClabEnabled = this.extensions.list().plugins.some(p => p.id === 'lineex.clab' && p.enabled);
         const targetMethods = [
           'visual.read',
           'notes.append',
@@ -494,6 +493,7 @@ export class RhoService {
           ...(openNotes.length > 0 ? ['annotation.read', 'annotation.reply'] : []),
           ...((hasBoundTableNote || hasAnyManagedOps) && this.plugins.availableIds().includes('tables') ? ['data.page'] : []),
           ...(hasAnyManagedOps ? ['action.lookup', 'action.observe', 'resource.list'] : []),
+          ...(hasClabEnabled ? ['extension.describe', 'extension.call', 'extension.content', 'extension.read'] : []),
         ];
         if (!targetMethods.length) return {};
         const routing = this.runtimes.get(project).routing;
@@ -681,6 +681,7 @@ export class RhoService {
     return this;
     } catch (e) {
       if (this.server.listening) await new Promise<void>(resolve => this.server.close(() => resolve()));
+      await this.state.settleAcquisitions();
       for (const layout of this.plugins.records.values()) await layout.store.close().catch(() => {});
       this.plugins.records.clear();
       await this.state.close(); throw e;
@@ -903,218 +904,43 @@ export class RhoService {
         requireThat(body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 1 && 'code' in body, 'invalid', 'Pairing accepts only the one-time code.');
         this.json(res, 200, { apiVersion: '2.0', ok: true, value: await this.serial('browser:sessions', () => this.browser.pair(body.code)) }); return;
       }
-      if (url.pathname.startsWith('/api/browser/apps/')) {
+      const route = managementRoute(url.pathname);
+      if (route) {
         const principal = this.authenticate(req, 'project.list');
-        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Embedded local apps belong to the person at this machine.');
-        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Local app requests use a same-origin JSON POST without URL credentials.');
-        const body = await this.readBody(req, 16384);
+        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', route.scope);
+        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', route.invalid);
+        const body = await this.readBody(req, route.limit);
         requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Request body must be a JSON object.');
-        const action = url.pathname.slice('/api/browser/apps/'.length);
-        if (action === 'list') {
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: { apps: await this.localApps.list() } });
-          return;
+        const reply = (value: unknown) => this.json(res, 200, { apiVersion: '2.0', ok: true, value });
+        if (route.group === 'processes') {
+          return await manageProcesses(route.action, body, this.config, this.url, reply);
         }
-        if (action === 'open') {
-          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
-          req.setTimeout(30000);
-          res.setTimeout(30000);
-          let projectRoot: string | undefined;
-          if (typeof body.projectId === 'string' && body.projectId) {
-            const p = await this.state.project(body.projectId, principal).catch(() => null);
-            if (p) projectRoot = p.root;
-          }
-          const result = await this.localApps.open(body.id, { projectRoot, restart: Boolean(body.restart) });
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
-          return;
+        if (route.group === 'projects') {
+          return reply(await manageProjects(route.action, this.config));
         }
-        if (action === 'stop') {
-          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
-          const result = await this.localApps.stop(body.id);
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
-          return;
+        if (route.group === 'notes') {
+          requireThat(route.action === 'intent', 'not_found', 'Unknown sticky note management action.');
+          requireThat(typeof body.projectId === 'string' && body.projectId.length > 0, 'invalid', 'projectId is required.');
+          requireThat(Array.isArray(body.notes) && body.notes.length > 0, 'invalid', 'notes array is required.');
+          const project = await this.state.project(body.projectId, principal);
+          req.setTimeout(stickyIntentLimits.timeoutMs + 5000);
+          res.setTimeout(stickyIntentLimits.timeoutMs + 5000);
+          const backend = typeof body.backend === 'string' && /^(claude-acp|codex-acp|acp|acp:[a-z0-9][a-z0-9-]{0,39})$/.test(body.backend)
+            ? body.backend as Backend : undefined;
+          return reply(await this.conversations.stickyIntents(project, {
+            notes: body.notes as StickyIntentInputNote[],
+            ...(typeof body.locale === 'string' ? { locale: body.locale } : {}),
+            ...(backend ? { backend } : {}),
+          }));
         }
-        if (action === 'save') {
-          const result = await this.localApps.saveCustom({
-            ...(typeof body.id === 'string' && body.id ? { id: body.id } : {}),
-            name: String(body.name ?? ''),
-            url: String(body.url ?? ''),
-            ...(typeof body.command === 'string' ? { command: body.command } : {}),
-            ...(typeof body.cwd === 'string' ? { cwd: body.cwd } : {}),
-            ...(typeof body.icon === 'string' ? { icon: body.icon } : {}),
-            ...(typeof body.description === 'string' ? { description: body.description } : {}),
-          });
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
-          return;
-        }
-        if (action === 'remove') {
-          requireThat(typeof body.id === 'string' && body.id.trim().length > 0, 'invalid', 'App id is required.');
-          const result = await this.localApps.removeCustom(body.id);
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: result });
-          return;
-        }
-        requireThat(false, 'not_found', 'Unknown local app action.');
-      }
-      if (url.pathname.startsWith('/api/browser/mcp/')) {
-        const principal = this.authenticate(req, 'project.list');
-        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Local MCP server management belongs to the person at this machine.');
-        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'MCP management requests use a same-origin JSON POST without URL credentials.');
-        const body = await this.readBody(req, 65536);
-        requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Request body must be a JSON object.');
-        const action = url.pathname.slice('/api/browser/mcp/'.length);
-        let projectRoot: string | undefined;
-        if (typeof body.projectId === 'string' && body.projectId) {
-          const p = await this.state.project(body.projectId, principal).catch(() => null);
-          if (p) projectRoot = p.root;
-        }
-        const opts = { ...(projectRoot ? { projectRoot } : {}), limits: localMcpLimits };
-        if (action === 'list') {
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value: await listLocalMcpServers(opts) });
-          return;
-        }
-        if (action === 'save') {
-          const envMap = body.env && typeof body.env === 'object' && !Array.isArray(body.env) ? body.env as Record<string, string | null> : undefined;
-          const headersMap = body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers) ? body.headers as Record<string, string | null> : undefined;
-          const value = await this.serial('local-mcp', () => saveLocalMcpServer({
-            sourceId: String(body.sourceId ?? '') as LocalMcpSourceId,
-            name: String(body.name ?? ''),
-            ...(typeof body.previousName === 'string' && body.previousName ? { previousName: body.previousName } : {}),
-            transport: (body.transport === 'http' || body.transport === 'sse' ? body.transport : 'stdio'),
-            ...(typeof body.command === 'string' ? { command: body.command } : {}),
-            ...(Array.isArray(body.args) ? { args: body.args.map((a: unknown) => String(a)) } : {}),
-            ...(typeof body.url === 'string' ? { url: body.url } : {}),
-            ...(typeof body.cwd === 'string' ? { cwd: body.cwd } : {}),
-            ...(typeof body.enabled === 'boolean' ? { enabled: body.enabled } : {}),
-            ...(envMap ? { env: envMap } : {}),
-            ...(headersMap ? { headers: headersMap } : {}),
-          }, opts));
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
-          return;
-        }
-        if (action === 'toggle') {
-          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string' && typeof body.enabled === 'boolean', 'invalid', 'sourceId, name and enabled are required.');
-          const value = await this.serial('local-mcp', () => toggleLocalMcpServer({
-            sourceId: body.sourceId as LocalMcpSourceId,
-            name: body.name,
-            enabled: body.enabled,
-          }, opts));
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
-          return;
-        }
-        if (action === 'remove') {
-          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string', 'invalid', 'sourceId and name are required.');
-          const value = await this.serial('local-mcp', () => removeLocalMcpServer({
-            sourceId: body.sourceId as LocalMcpSourceId,
-            name: body.name,
-          }, opts));
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
-          return;
-        }
-        if (action === 'sync') {
-          requireThat(typeof body.fromSourceId === 'string' && typeof body.toSourceId === 'string' && typeof body.name === 'string', 'invalid', 'fromSourceId, toSourceId and name are required.');
-          const value = await this.serial('local-mcp', () => syncLocalMcpServer({
-            fromSourceId: body.fromSourceId as LocalMcpSourceId,
-            toSourceId: body.toSourceId as LocalMcpSourceId,
-            name: body.name,
-            ...(typeof body.targetName === 'string' && body.targetName ? { targetName: body.targetName } : {}),
-          }, opts));
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
-          return;
-        }
-        if (action === 'test') {
-          requireThat(typeof body.sourceId === 'string' && typeof body.name === 'string', 'invalid', 'sourceId and name are required.');
-          req.setTimeout(20000);
-          res.setTimeout(20000);
-          const value = await testLocalMcpServer({
-            sourceId: body.sourceId as LocalMcpSourceId,
-            name: body.name,
-          }, opts);
-          this.json(res, 200, { apiVersion: '2.0', ok: true, value });
-          return;
-        }
-        requireThat(false, 'not_found', 'Unknown local MCP action.');
-      }
-      if (url.pathname.startsWith('/api/browser/processes/')) {
-        const principal = this.authenticate(req, 'project.list');
-        requireThat(principal.id === localBrowserId || principal.id === 'operator', 'scope', 'Process inspection and management belong to the person at this machine.');
-        requireThat(!url.search && req.method === 'POST' && req.headers['content-type']?.split(';')[0] === 'application/json', 'invalid', 'Process requests use a same-origin JSON POST without URL credentials.');
-        const body = await this.readBody(req, 4096);
-        requireThat(body && typeof body === 'object' && !Array.isArray(body), 'invalid', 'Request body must be a JSON object.');
-        const action = url.pathname.slice('/api/browser/processes/'.length);
-        const paths = foundationPathsForState(this.config.stateDir, this.config.root);
-        const scanOs = typeof body.scanOs === 'boolean' ? body.scanOs : undefined;
-        if (action === 'list') {
-          const report = await inspectRhoProcesses(paths, { ...(scanOs !== undefined ? { scanOs } : {}) });
-          this.json(res, 200, {
-            apiVersion: '2.0',
-            ok: true,
-            value: { ...report, currentPid: process.pid, currentStateDir: path.resolve(this.config.stateDir), currentUrl: this.url },
-          });
-          return;
-        }
-        if (action === 'prune') {
-          if (body.pid !== undefined) {
-            requireThat(typeof body.pid === 'number' && Number.isInteger(body.pid) && body.pid > 1, 'invalid', 'pid must be a positive integer.');
-            const result = await stopRhoProcessByPid(paths, body.pid, { ...(scanOs !== undefined ? { scanOs } : {}) });
-            this.json(res, 200, {
-              apiVersion: '2.0',
-              ok: true,
-              value: {
-                dryRun: false,
-                generatedAt: new Date().toISOString(),
-                candidates: [result.action],
-                applied: [result.action],
-                stopped: result.stopped,
-                report: { ...result.report, currentPid: process.pid, currentStateDir: path.resolve(this.config.stateDir), currentUrl: this.url },
-              },
-            });
-            return;
-          }
-          const result = await pruneRhoProcesses(paths, {
-            apply: Boolean(body.apply),
-            includeDetached: Boolean(body.includeDetached),
-            ...(scanOs !== undefined ? { scanOs } : {}),
-          });
-          this.json(res, 200, {
-            apiVersion: '2.0',
-            ok: true,
-            value: {
-              ...result,
-              report: { ...result.report, currentPid: process.pid, currentStateDir: path.resolve(this.config.stateDir), currentUrl: this.url },
-            },
-          });
-          return;
-        }
-        if (action === 'restart') {
-          const ifStale = Boolean(body.ifStale);
-          const stopSessions = Boolean(body.stopSessions);
-          const stateDir = path.resolve(this.config.stateDir);
-          const conn = await readJson<{ pid?: unknown; version?: unknown; buildId?: unknown; startedAt?: unknown } | null>(path.join(stateDir, 'connection.json'), null);
-          const lock = await readJson<{ pid?: number; startedAt?: string } | null>(path.join(stateDir, 'service.lock'), null);
-          const freshness = await checkServiceBuildFreshness(stateDir, conn, lock);
-          if (ifStale && !freshness.staleBuild) {
-            this.json(res, 200, {
-              apiVersion: '2.0',
-              ok: true,
-              value: { restarting: false, reason: 'current', previousPid: process.pid, stateDir, url: this.url, buildId: freshness.currentBuildId },
-            });
-            return;
-          }
-          const cliScript = fileURLToPath(new URL('./cli.js', import.meta.url));
-          const hasCli = await fs.stat(cliScript).then(s => s.isFile(), () => false);
-          requireThat(hasCli && !!conn, 'condition', 'This Rho service was not started with a managed state file and cannot self-restart here. Restart it from your terminal.');
-          this.json(res, 200, {
-            apiVersion: '2.0',
-            ok: true,
-            value: { restarting: true, previousPid: process.pid, stateDir, url: this.url, buildId: freshness.currentBuildId },
-          });
-          const restartArgs = [cliScript, 'restart', ...(ifStale ? ['--if-stale'] : []), ...(stopSessions ? ['--stop-sessions'] : []), '--state-dir', stateDir, '--root', path.resolve(this.config.root)];
-          setTimeout(() => {
-            const child = spawn(process.execPath, restartArgs, { stdio: 'ignore', detached: true, windowsHide: true });
-            child.unref();
-          }, 80).unref();
-          return;
-        }
-        requireThat(false, 'not_found', 'Unknown process management action.');
+        const timeout = (ms: number) => { req.setTimeout(ms); res.setTimeout(ms); };
+        const projectRoot = async () => typeof body.projectId === 'string' && body.projectId
+          ? this.state.project(body.projectId, principal).then(p => p.root, () => undefined)
+          : undefined;
+        reply(route.group === 'apps'
+          ? await manageApps(route.action, body, this.localApps, projectRoot, timeout)
+          : await manageMcp(route.action, body, await projectRoot(), fn => this.serial('local-mcp', fn), timeout));
+        return;
       }
       if (url.pathname.startsWith('/api/adapter/feedback.')) {
         const principal = this.authenticate(req, 'binding.activity.append');
@@ -1422,7 +1248,6 @@ export class RhoService {
   private operationPorts() {
     const host = this;
     return {
-      validators,
       get runtimes(): ProjectRuntimes { return host.runtimes; },
       agentConnection: this.agentConnection.bind(this),
       agentSessions: this.agentSessions.bind(this),
@@ -1632,6 +1457,9 @@ export class RhoService {
     const idle = setInterval(() => this.server.closeIdleConnections(), 25);
     await closed; clearInterval(idle);
     await workersClosed;
+    // A first Windows start can still be importing the bundled example.
+    // Let it finish registering its store before closing project resources.
+    await this.state.settleAcquisitions();
     // A message being answered is stopped and recorded as stopped; the conversation continues
     // after the next start, and nothing is sent again on its behalf.
     const cleanup = new Shutdown();

@@ -13,6 +13,9 @@
 .dav-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .dav-check { flex-direction: row; align-items: center; }
 .dav-scope, .dav-confirm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 12px; border-radius: 9px; background: var(--color-well); }
+.dav-onboarding { display: grid; gap: 4px; margin: 0 0 12px; padding: 12px; border: 1px solid var(--color-hairline); border-radius: 9px; background: var(--color-well); }
+.dav-onboarding p { margin: 2px 0; }
+.dav-onboarding small { color: var(--color-ink-muted); }
 .dav-scope strong { display: flex; align-items: center; gap: 6px; }
 .dav-scope summary { cursor: pointer; color: var(--color-accent-strong); padding: 4px 0; }
 .dav-scope ul { margin: 0; padding: 0; max-height: 145px; overflow: auto; }

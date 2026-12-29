@@ -307,3 +307,81 @@ test('height-only resizes do not enqueue the same stage width or short table ran
     assert.ok(after.retired <= before.retired, 'destroyed focus handlers accumulated across height changes');
     assert.ok(after.updates < before.updates + cycles, 'React retained unchanged measurements on each resize');
   }));
+
+test('a replaced table filter ignores a late failure and keeps the current rows and column actions', t =>
+  withTable(t, async ({ page, url }) => {
+    const late = Promise.withResolvers(), current = Promise.withResolvers();
+    await page.route('**/api/v2/data.page', async route => {
+      const value = route.request().postDataJSON().filter?.value;
+      if (value === 'group-1') await current.promise;
+      if (value !== 'group-0') return route.continue();
+      await late.promise;
+      await route.fulfill({ status: 400, json: { ok: false, error: { kind: 'invalid', message: 'Retired query failed' } } });
+    });
+    await page.goto(url);
+    const row = page.locator('.ag-row[row-index="0"] .ag-cell[col-id="id"]').first();
+    await expect(row).toContainText('row-0', { timeout: 15000 });
+    const apply = async value => {
+      await page.locator('.rho-table-filter-wrap > button').click();
+      const form = page.locator('.rho-table-filter-pop');
+      await form.locator('select').first().selectOption('category');
+      await form.locator('input').last().fill(value);
+      await form.locator('button[type="submit"]').click();
+    };
+    // The grid has one read slot. Hold the next page while inspecting the retired failure.
+    const requested = value => page.waitForRequest(r => r.url().endsWith('/api/v2/data.page') && r.postDataJSON().filter?.value === value);
+    try {
+      const pending = requested('group-0');
+      await apply('group-0');
+      await pending;
+      const next = requested('group-1');
+      await apply('group-1');
+      late.resolve();
+      await next;
+      await expect(page.locator('.rho-table-alert')).toHaveCount(0);
+    } finally {
+      late.resolve();
+      current.resolve();
+    }
+    await expect(row).toContainText('row-1');
+    await page.locator('.rho-table-cols-wrap > button').click();
+    const column = page.locator('.rho-table-col-row').filter({ hasText: 'stage' });
+    await column.getByRole('checkbox').uncheck();
+    await expect(page.locator('.ag-header-cell[col-id="stage"]')).toHaveCount(0);
+    await column.locator('.rho-table-col-jump').click();
+    await expect(page.locator('.ag-header-cell[col-id="stage"]')).toBeVisible();
+    await expect(page.locator('.rho-table-alert')).toHaveCount(0);
+    await expect(row).toContainText('row-1');
+    await page.locator('.rho-table-chip-clear').click();
+    await expect(row).toContainText('row-0');
+  }));
+
+test('narrowing a desktop Studio window across 1023px folds navigation for the table while preserving manual reopen', t =>
+  withTable(t, async ({ page, url }) => {
+    await page.goto(url);
+    const id = page.locator('.ag-header-cell[col-id="id"]');
+    await expect(page.getByText('row-1', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('.project-rail')).toBeVisible();
+    await page.waitForFunction(() => {
+      const cell = document.querySelector('.ag-header-cell[col-id="id"]');
+      return cell && cell.offsetWidth > 0 && cell.offsetWidth < 180;
+    }, { timeout: 5000 });
+    // Resizing directly from 1040px to 892px crosses 1023px without crossing 767px.
+    await page.setViewportSize({ width: 892, height: 720 });
+    await expect(page.locator('.project-rail')).toHaveCount(0);
+    await page.waitForFunction(() => {
+      const cell = document.querySelector('.ag-header-cell[col-id="id"]');
+      return cell && cell.offsetWidth > 180;
+    }, { timeout: 5000 });
+    // A manual reopen stays open across width tweaks inside 768–1023px.
+    await page.locator('.topbar button[aria-expanded]').first().click();
+    await expect(page.locator('.project-rail')).toBeVisible();
+    await page.setViewportSize({ width: 960, height: 720 });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('.project-rail')).toBeVisible();
+    // Returning to Overview inside 768–1023px keeps navigation visible.
+    await page.locator('.topbar button[aria-expanded]').first().click();
+    await expect(page.locator('.project-rail')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await expect(page.locator('.project-rail')).toBeVisible();
+  }));

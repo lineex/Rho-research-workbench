@@ -42,10 +42,9 @@ function fingerprint(root, windows = process.platform === 'win32') {
   return hash.digest('hex');
 }
 
-// Cold opens dominate the first Windows verification. Queue at most 96
-// descriptors per tree, including large files. Wait for the oldest at
-// capacity and stream it through one buffer in the packager's order.
-async function windowsFingerprint(root, onBatch) {
+// Bound outstanding opens and stream the oldest file through one buffer
+// in the packager's order, regardless of the order opens complete in.
+async function windowsFingerprint(root, onBatch, maxPending = 96) {
   const hash = createHash('sha256');
   const chunk = Buffer.allocUnsafe(1024 * 1024);
   const pending = [];
@@ -63,7 +62,7 @@ async function windowsFingerprint(root, onBatch) {
       pending.push(entry.path ? new Promise(done => {
         fs.open(entry.path, 'r', (error, fd) => done({ entry, fd, error }));
       }) : { entry });
-      if (pending.length === 96) await consume();
+      if (pending.length === maxPending) await consume();
     }
     while (pending.length) await consume();
     if (processed % 32) onBatch?.(processed);
@@ -75,27 +74,84 @@ async function windowsFingerprint(root, onBatch) {
   }
 }
 
-async function copyWindows(root, copyTo, onBatch) {
-  const batch = [];
+async function prepareWindows(roots, progress, verify = windowsFingerprints, copyNode) {
+  const [root, copyTo] = roots;
+  const large = [], small = [];
+  const pending = new Set();
+  let openingNode, failure;
   let processed = 0;
+  let stopped = false;
+  function stop(error) {
+    if (!stopped) failure = error;
+    stopped = true;
+  }
+  // A first read-only open can be slow on either side of an upgrade.
+  // Close these handles before verification reopens both final trees.
+  async function warm(path) {
+    const handle = await fs.promises.open(path, 'r');
+    await handle.close();
+  }
+  async function warmSource(queue) {
+    while (!stopped && queue.length) await warm(queue.pop().path);
+  }
+  async function copy(queue) {
+    while (!stopped && queue.length) {
+      const { path, header } = queue.pop();
+      const target = join(copyTo, header[1]);
+      await fs.promises.copyFile(path, target, fs.constants.COPYFILE_EXCL);
+      if (stopped) return;
+      if (queue === large) await warm(target);
+      else if (pending.size < 8) {
+        // Never queue small copies behind a slow read. Skip the hint
+        // when all eight slots are busy. Verification still reads every file.
+        const read = warm(target).catch(stop).finally(() => pending.delete(read));
+        pending.add(read);
+      }
+      if (++processed % 32 === 0) progress?.();
+    }
+  }
   async function flush() {
-    const results = await Promise.allSettled(batch.map(({ path, header }) =>
-      path && fs.promises.copyFile(path, join(copyTo, header[1]), fs.constants.COPYFILE_EXCL)));
-    for (const result of results) if (result.status === 'rejected') throw result.reason;
-    processed += batch.length;
-    batch.length = 0;
-    onBatch?.();
+    large.sort((a, b) => a.header[2] - b.header[2]);
+    // On the first launch after installation, medium source files can
+    // still delay the digest. Give larger ones priority in this queue.
+    const originals = small.filter(entry => entry.header[2] >= 8 * 1024).concat(large);
+    const workers = (run, queue, limit) => Array.from({ length: Math.min(limit, queue.length) }, () =>
+      run(queue).catch(stop));
+    // Drain readers and writers before discarding or verifying staging.
+    await Promise.all([
+      ...workers(warmSource, originals, 16), ...workers(copy, large, 16), ...workers(copy, small, 8),
+    ]);
+    await Promise.all(pending);
+    if (stopped) throw failure;
   }
-  for (const entry of entries(root, true)) {
-    if (!entry.path) fs.mkdirSync(join(copyTo, entry.header[1]));
-    batch.push(entry);
-    if (batch.length === 32) await flush();
-  }
-  if (batch.length) await flush();
-  return processed;
+  try {
+    for (const entry of entries(root, true)) {
+      if (stopped) break;
+      if (!entry.path) {
+        fs.mkdirSync(join(copyTo, entry.header[1]));
+        processed++;
+      } else if (copyNode && entry.header[1] === 'bin/node.exe') {
+        // Open the installed executable while enumerating node_modules.
+        // The independent version check reads only the private copy.
+        copyNode(entry.path, join(copyTo, entry.header[1]));
+        openingNode = warm(entry.path).catch(stop);
+        processed++;
+      } else {
+        const queue = entry.header[2] >= 16 * 1024 ? large : small;
+        queue.push(entry);
+        // Bound queued path metadata even for an unexpectedly large tree.
+        if (large.length + small.length === 8192) await flush();
+      }
+    }
+    await flush();
+  } finally { await openingNode; }
+  if (stopped) throw failure;
+  progress?.();
+  // Only the first copy uses a wider read-ahead window on the new tree.
+  return verify(roots, progress && (n => progress(n, processed * 2)), 192);
 }
 
-async function windowsFingerprints([source, copy], progress) {
+async function windowsFingerprints([source, copy], progress, copyWindow, readSource = windowsFingerprint) {
   // The two digests are independent. Wait for both readers to release
   // their files before either publishing or discarding the staging tree.
   const completed = [0, 0];
@@ -104,8 +160,8 @@ async function windowsFingerprints([source, copy], progress) {
     progress(completed[0] + completed[1]);
   });
   const [original, retained] = await Promise.allSettled([
-    windowsFingerprint(source, report(0)),
-    windowsFingerprint(copy, report(1)),
+    readSource(source, report(0)),
+    windowsFingerprint(copy, report(1), copyWindow),
   ]);
   if (original.status === 'rejected') throw original.reason;
   if (retained.status === 'rejected') throw retained.reason;
@@ -124,7 +180,29 @@ async function publish(staging, destination, windows) {
   }
 }
 
-async function retainedRuntime(resources, profile, expected, onFirstCopy, verifyNewRuntime = windowsFingerprints) {
+async function firstWindowsCopy(roots, show, prepare) {
+  // Loading the progress page and starting the copy are independent.
+  // Neither a late window failure nor an unfinished writer may outlive
+  // the staging directory. Report the most recent progress on load.
+  if (!show) return prepare(roots);
+  let report, latest, failure;
+  const ready = Promise.resolve(show()).then(callback => {
+    report = callback;
+    if (latest) report?.(...latest);
+  }).catch(error => { failure = error || new Error('Startup window failed.'); });
+  let digests;
+  try {
+    digests = await prepare(roots, (...progress) => {
+      if (failure) throw failure;
+      if (report) report(...progress);
+      else latest = progress;
+    });
+  } finally { await ready; }
+  if (failure) throw failure;
+  return digests;
+}
+
+async function retainedRuntime(resources, profile, expected, onFirstCopy, prepare = prepareWindows) {
   const source = join(resources, 'service');
   const windows = process.platform === 'win32';
   if (expected !== undefined && (typeof expected !== 'string' || !/^[a-f0-9]{64}$/.test(expected)))
@@ -141,20 +219,18 @@ async function retainedRuntime(resources, profile, expected, onFirstCopy, verify
   const staging = exists ? null : fs.mkdtempSync(join(parent, '.staging-'));
   try {
     const copy = join(staging ?? destination, 'service');
-    let progress, count;
-    if (staging) {
-      if (windows) {
-        progress = await onFirstCopy?.();
-        count = await copyWindows(source, copy, progress);
-      } else fs.cpSync(source, copy, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
-    } else if (!fs.lstatSync(destination).isDirectory()) throw new Error('Unexpected runtime directory.');
+    if (!staging && !fs.lstatSync(destination).isDirectory()) throw new Error('Unexpected runtime directory.');
     let checked;
     if (windows) {
-      const verify = staging ? verifyNewRuntime : windowsFingerprints;
-      const [original, retained] = await verify([source, copy], progress && (n => progress(n, count * 2)));
+      const [original, retained] = staging
+        ? await firstWindowsCopy([source, copy], onFirstCopy, prepare)
+        : await windowsFingerprints([source, copy]);
       if (original !== id) throw new Error('Bundled runtime differs from its composition.');
       checked = retained;
-    } else checked = fingerprint(copy);
+    } else {
+      if (staging) fs.cpSync(source, copy, { recursive: true, verbatimSymlinks: true, mode: fs.constants.COPYFILE_FICLONE });
+      checked = fingerprint(copy);
+    }
     if (checked !== id)
       throw new Error(staging ? 'Incomplete service copy.' : 'The retained service files changed.');
     if (staging) await publish(staging, destination, windows);
@@ -164,4 +240,4 @@ async function retainedRuntime(resources, profile, expected, onFirstCopy, verify
   return destination;
 }
 
-module.exports = { retainedRuntime, fingerprint, windowsFingerprint, windowsFingerprints };
+module.exports = { retainedRuntime, prepareWindows, fingerprint, windowsFingerprint, windowsFingerprints };

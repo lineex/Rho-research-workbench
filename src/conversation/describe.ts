@@ -1,19 +1,19 @@
 import path from 'node:path';
-import type { ConversationsPorts } from './conversations.js';
-import { type Live, blankSettings, type FileChange, type DescribeRequest } from './conversation-types.js';
-import { describeLimits, describable, fileFacts, raster, addSpend, figureContext, type MadeStep } from './file-describer.js';
-import { resolveDescribePolicy, type DescribePolicy } from './agent-preferences.js';
-import { compare, disk, readHead } from './conversation-files.js';
-import { projectNotesPath } from './project-notes.js';
-import { privateEvidencePath } from './evidence-capture.js';
+import type { ConversationsPorts } from '../conversations.js';
+import { type Live, blankSettings, type FileChange, type DescribeRequest } from '../conversation-types.js';
+import { describeLimits, describable, fileFacts, raster, addSpend, figureContext, type MadeStep } from '../file-describer.js';
+import { resolveDescribePolicy, type DescribePolicy } from '../agent-preferences.js';
+import { compare, disk, readHead } from '../conversation-files.js';
+import { projectNotesPath } from '../project-notes.js';
+import { privateEvidencePath } from '../evidence-capture.js';
 import { now } from '@rho-workspace/plugin-contracts';
-import { generic } from './agent-commands.js';
-import { commandFiles } from './work-graph.js';
+import { generic } from '../agent-commands.js';
+import { commandFiles } from '../work-graph.js';
 
 // While a message runs, what each file it writes holds: facts as soon as the file rests, then
 // the model's sentence. Checked again when the message ends; a sentence still being written
 // then is kept when it arrives.
-export function describe(this: ConversationsPorts, live: Live, final = false): Promise<void> {
+export function describe(this: Pick<ConversationsPorts, 'describeFile' | 'describing' | 'limits' | 'ports' | 'readSettings'>, live: Live, final = false): Promise<void> {
   if (!live.before) return Promise.resolve();
   if (live.describing) return live.describing;
   const { project } = live;
@@ -35,7 +35,9 @@ export function describe(this: ConversationsPorts, live: Live, final = false): P
   })().catch(() => {}).finally(() => { live.describing = undefined; });
   return live.describing;
 }
-export async function describeFile(this: ConversationsPorts, live: Live, change: FileChange, final: boolean, policy: DescribePolicy) {
+export async function describeFile(this: Pick<ConversationsPorts,
+    'describing' | 'madeContext' | 'ports' | 'schedule' | 'serial'
+    | 'writing'>, live: Live, change: FileChange, final: boolean, policy: DescribePolicy) {
   const { project, conversation: c, turn } = live, file = change.path, limits = this.describing;
   if (!describable(file) || file === projectNotesPath || file.startsWith('@') || privateEvidencePath(file)) return;
   if (!final && Date.now() - Date.parse(change.modifiedAt!) < limits.settleMs) return;
@@ -123,7 +125,7 @@ export async function describeFile(this: ConversationsPorts, live: Live, change:
     .finally(() => { this.writing.delete(key); this.schedule(project, c); });
 }
 // What made a figure, from this message's steps and the scripts its command ran.
-export function madeContext(this: ConversationsPorts, live: Live, change: FileChange) {
+export function madeContext(live: Live, change: FileChange) {
   return figureContext(change.path, change.modifiedAt!, live.turn.steps as MadeStep[], async (file, maxBytes) => {
     const read = await readHead(path.join(live.project.root, file), maxBytes, maxBytes);
     return read && read.bytes <= maxBytes ? read.data.toString('utf8') : null;

@@ -22,7 +22,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const r=JSON.parse(line),p=r.params,reply=result=>out({id:r.id,result});
  const update=update=>out({method:'session/update',params:{sessionId:'kept-session',update}});
  if(!r.method){log({kind:'choice',value:r.result});if(permission){out({id:permission,result:{stopReason:'end_turn'}});permission=null;}return;}
- log({kind:r.method,sessionId:p?.sessionId,text:p?.prompt?.[0]?.text,mcp:p?.mcpServers?.[0]?.env?.find(x=>x.name==='RHO_AGENT_CONNECTION')?.value,plugins:p?._meta?.claudeCode?.options?.plugins,...(r.method==='session/new'?{maxTurns:p?._meta?.claudeCode?.options?.maxTurns}:{})});
+ log({kind:r.method,sessionId:p?.sessionId,text:p?.prompt?.[0]?.text,mcp:p?.mcpServers?.[0]?.env?.find(x=>x.name==='RHO_AGENT_CONNECTION')?.value,plugins:p?._meta?.claudeCode?.options?.plugins,systemPrompt:p?.systemPrompt?.content?.map(x=>x.text).join('\\n'),...(r.method==='session/new'?{maxTurns:p?._meta?.claudeCode?.options?.maxTurns}:{})});
  if(r.method==='initialize')return reply({protocolVersion:1,agentCapabilities:{loadSession:true}});
  // Only when a test names one: a permission mode as Claude's adapter offers it, opened in that mode.
  const mode=v=>({id:'mode',name:'Mode',category:'mode',type:'select',currentValue:v,options:['default','acceptEdits','plan','auto'].map(value=>({value,name:value}))});
@@ -332,4 +332,35 @@ test('external ACP joins the project read without acquiring input or runtime own
     await f.service.close(); assert.equal(readExternalAcp(f.project.root).sessions[0].connected, true);
     f = await setup(root); assert.equal((await f.call('project.work.read', {})).sessions[0].id, entry.id); assert.equal((await f.calls()).length, 0);
   } finally { external?.close(); await f.service.close(); await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('an enabled Clab plugin skill is injected into new Agent sessions', async () => {
+  const root = await fs.mkdtemp(path.join(shortTemp, 'rho-clab-routing-')); const f = await setup(root);
+  try {
+    const pluginRoot = path.join(root, 'test-clab-plugin');
+    await fs.mkdir(pluginRoot, { recursive: true });
+    await fs.writeFile(path.join(pluginRoot, 'package.json'), JSON.stringify({
+      name: 'rho-plugin-routing-fixture',
+      version: '0.1.0',
+      rhoPlugin: 'rho-plugin.json',
+      files: ['rho-plugin.json', 'SKILL.md'],
+    }));
+    await fs.writeFile(path.join(pluginRoot, 'rho-plugin.json'), JSON.stringify({
+      apiVersion: 1,
+      id: 'lineex.clab',
+      title: 'Clab fixture',
+      description: 'Rho Clab routing test fixture.',
+      operations: [],
+      skills: [{ id: 'clab-routing', title: 'Clab route fixture', file: 'SKILL.md' }],
+      views: [],
+    }));
+    await fs.writeFile(path.join(pluginRoot, 'SKILL.md'), '# CLAB_ROUTING_INJECTED\nUse the fixture route guide.');
+    const installed = await f.service.extensions.install(pluginRoot);
+
+    const started = await f.call('conversation.start', { changeId: 'inject-clab-guide', text: 'check routing' });
+    await f.wait(started.conversation.conversationId, ended);
+    const session = (await f.calls()).find(x => x.kind === 'session/new');
+    assert.match(session.systemPrompt ?? '', /CLAB_ROUTING_INJECTED/);
+    assert.match(session.systemPrompt ?? '', new RegExp(installed.digest));
+  } finally { await f.service.close(); await fs.rm(root, { recursive: true, force: true }); }
 });

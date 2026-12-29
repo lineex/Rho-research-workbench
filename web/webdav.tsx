@@ -127,11 +127,18 @@ export default function WebdavPanel({ client, onClose }: { client: BrowserClient
       setStatus(next);
       if (action === 'save') { setEditing(false); setMessage(uiText("Settings saved. No upload started.")); }
       if (action === 'forget') setMessage(uiText("Local settings removed. Remote snapshots were kept."));
+      return next;
     } catch (e) {
       if (id === sequence.current) setError(e instanceof BrowserApiError ? e.message : uiText("Connection interrupted. Refresh the status before retrying."));
     } finally {
       if (id === sequence.current) setPending(undefined);
     }
+  }
+  async function restoreLatest() {
+    const latest = await run('preview');
+    const version = latest?.versions?.[0];
+    if (version) setConfirm({ action: 'restore', version });
+    else if (latest) setMessage(uiText("No snapshots found."));
   }
   useEffect(() => { void run('status'); return () => { ++sequence.current; }; }, [client]);
   // A transfer might already be running when the panel opens. Only observe it; never resubmit it.
@@ -147,6 +154,11 @@ export default function WebdavPanel({ client, onClose }: { client: BrowserClient
       <button className="icon-button" aria-label={t.close} onClick={onClose}><Icon name="close" size={17} /></button>
     </header>
     <div className="sheet-body">
+      {status && !status.configured && <section className="dav-onboarding">
+        <strong>{uiText("Set up once, then restore after reinstall")}</strong>
+        <p>{uiText("On this Windows account, Rho keeps the connection profile in its user data folder. If that folder is retained during reinstall, open this panel and choose Restore latest backup. If the folder was removed or you use another account, enter the WebDAV URL, login and encryption passphrase again.")}</p>
+        <small>{uiText("Remote snapshots contain encrypted project data, not WebDAV credentials or the encryption passphrase.")}</small>
+      </section>}
       {settings && <Settings status={status} disabled={!!busy} onCancel={() => { clear(); setEditing(false); }} onRun={run} onChange={clear} />}
       {status && !settings && <>
         <section className="dav-target">
@@ -177,6 +189,7 @@ export default function WebdavPanel({ client, onClose }: { client: BrowserClient
           <p>{uiText("Upload encrypted snapshots. Restore a separate copy without replacing your current projects.")}</p>
           {!confirm && <div className="dav-row">
             <button className="text-button danger" disabled={!!busy} onClick={() => setConfirm({ action: 'forget' })}>{uiText("Forget settings")}</button>
+            <button disabled={!!busy} onClick={() => void restoreLatest()}><Icon name="restore" size={15} />{uiText("Restore latest backup")}</button>
             <button disabled={!!busy} onClick={() => void run('preview')}><Icon name="restore" size={15} />{uiText("View snapshots")}</button>
             <button disabled={!!busy} className="primary" onClick={() => setConfirm({ action: 'sync' })}><Icon name="arrow-up" size={15} />{uiText("Sync now")}</button>
           </div>}

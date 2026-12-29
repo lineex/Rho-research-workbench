@@ -4,6 +4,7 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFile } from 'node:child_process';
+import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 
@@ -12,6 +13,50 @@ import { setTimeout } from 'node:timers/promises';
 // has ended and its output is closed, so a start that kept the caller's output open would time out
 // here, as `Start-Process` with redirection did on Windows.
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
+
+test('loading the service does not load the capture browser, MCP parsers or notes parser', async () => {
+  const optional = new Set(['playwright-core', 'toml-eslint-parser', 'yaml', 'remark-parse', 'remark-gfm', 'csv-parse', 'csv-parse/sync', 'csv-parse/browser/esm/sync']);
+  const loaded = new Set();
+  const hook = registerHooks({
+    resolve(name, context, next) {
+      if (optional.has(name)) loaded.add(name);
+      return next(name, context);
+    },
+  });
+  try {
+    await import('../dist/server.js');
+    assert.deepEqual([...loaded], []);
+  } finally { hook.deregister(); }
+});
+
+test('desktop launch respects the configured profile and reuses its service', { timeout: 150000 }, async () => {
+  const home = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'rho-desktop-profile-'));
+  const state = path.join(home, 'named state'), config = path.join(home, 'config');
+  const env = { ...process.env, HOME: home, USERPROFILE: home, RHO_HOME: home, RHO_PROFILE: 'named',
+    APPDATA: home, LOCALAPPDATA: home, XDG_STATE_HOME: home, XDG_DATA_HOME: home, XDG_RUNTIME_DIR: home,
+    RHO_CONFIG_DIR: config, RHO_RUNNING_DIR: path.join(home, 'running') };
+  delete env.RHO_STATE_DIR;
+  delete env.RHO_PROJECTS_DIR;
+  const run = (...args) => new Promise((resolve, reject) => execFile(process.execPath, args,
+    { cwd: home, timeout: 70000, windowsHide: true, env }, (error, stdout) => error ? reject(error) : resolve(stdout)));
+  const status = async (...args) => JSON.parse((await run(...args)).split('\n')[0]).status;
+  const desktop = fileURLToPath(new URL('../dist/desktop-start.js', import.meta.url));
+  const inspect = () => status(cli, '--status', '--state-dir', state);
+  try {
+    await fs.mkdir(config);
+    await fs.writeFile(path.join(config, 'profiles.json'), JSON.stringify({ named: { state, root: path.join(home, 'projects') } }));
+    assert.equal((await inspect()).running, false);
+    const first = await status(desktop);
+    assert.equal(first.state, state);
+    assert.equal(first.answers, 200);
+    assert.equal(first.lock.pid, first.pid);
+    assert.equal((await status(desktop)).pid, first.pid);
+    assert.equal((await status(cli, '--status')).running, false);
+  } finally {
+    if ((await inspect()).running) await run(cli, '--stop', '--state-dir', state);
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+  }
+});
 
 test('--background returns once Rho is ready, --status says how it runs and how it ended, and the last log is kept', { timeout: 180000 }, async () => {
   const root = await fs.mkdtemp(path.join(await fs.realpath(tmpdir()), 'rho-background-'));
@@ -37,8 +82,11 @@ test('--background returns once Rho is ready, --status says how it runs and how 
     assert.match(lines[2], /^Rho runs in the background as process \d+, with its output in /);
     // The command has ended; Rho has not.
     let now = await status();
+    // Keep the test service reachable for cleanup even if HTTP readiness fails.
+    if (now.status.state === state && now.status.url === ready.url && now.status.lock?.pid === now.status.pid)
+      pid = now.status.pid;
     assert.deepEqual([now.status.running, now.status.answers, now.status.url, now.status.log], [true, 200, ready.url, path.join(state, 'rho.log')]);
-    pid = now.status.pid;
+    assert.ok(pid);
     const again = await rho(...start, '--background');
     assert.deepEqual([again.code, again.stderr.trim()], [1, `Rho is already running for ${state} at ${ready.url}. Open that url, or stop that service before starting it again.`]);
     if (headless) {

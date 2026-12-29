@@ -7,6 +7,15 @@ import { BrowserClient } from '../dist/browser.js';
 import { launchCaptureBrowser } from '../dist/capture/browser.js';
 import { RhoService } from '../dist/server.js';
 import { CheckedClient as RhoClient } from './checked-client.mjs';
+import { commandWords } from '../web/command-words.ts';
+
+test('Agent and MCP commands preserve empty words and their own quoting rules', () => {
+  assert.deepEqual(commandWords(String.raw`"C:\test\agent.exe" '' --name="a b"`), ['C:\\test\\agent.exe', '', '--name=a b']);
+  const args = ['', '\r\n', '\t', 'end\\', '中 文', '"', "a'b", '\u000b', 'a\\tb'];
+  assert.deepEqual(commandWords(args.map(v => JSON.stringify(v)).join(' '), 'json'), args);
+  assert.equal(commandWords('echo "unfinished', 'json'), null);
+  assert.equal(commandWords("echo 'unfinished"), null);
+});
 
 const MOCK_MCP_SERVER_JS = `
 import readline from 'node:readline';
@@ -50,6 +59,7 @@ test('Local MCP APIs: multi-Agent discovery, secret redaction, JSON/TOML/OpenCod
   const stateDir = path.join(root, 'state');
   const projectsRoot = path.join(root, 'projects');
   const mockServerPath = path.join(root, 'mock-mcp.mjs');
+  const probeArgs = [mockServerPath, '', '词 组', 'C:\\folder\\a b', 'a"b', "don't", 'a\tb', 'last'];
   await fs.mkdir(projectsRoot, { recursive: true });
   await fs.mkdir(path.join(fakeHome, '.codex'), { recursive: true });
   await fs.mkdir(path.join(fakeHome, '.gemini', 'antigravity'), { recursive: true });
@@ -216,13 +226,14 @@ test('Chrome E2E: Skills moved into Settings menu, MCP management page works end
   const stateDir = path.join(root, 'state');
   const projectsRoot = path.join(root, 'projects');
   const mockServerPath = path.join(root, 'mock-mcp.mjs');
+  const probeArgs = [mockServerPath, '', '词 组', 'C:\\folder\\a b', 'a"b', "don't", 'a\tb', 'last'];
   await fs.mkdir(projectsRoot, { recursive: true });
   await fs.mkdir(path.join(fakeHome, '.codex'), { recursive: true });
   await fs.writeFile(mockServerPath, MOCK_MCP_SERVER_JS, 'utf8');
 
   await fs.writeFile(path.join(fakeHome, '.claude.json'), JSON.stringify({
     mcpServers: {
-      'bio-probe': { command: process.execPath, args: [mockServerPath], env: { API_TOKEN: 'secret-999' } },
+      'bio-probe': { command: process.execPath, args: probeArgs, env: { API_TOKEN: 'secret-999' } },
       context7: { type: 'http', url: 'https://mcp.context7.com/mcp' },
     },
   }, null, 2), 'utf8');
@@ -253,9 +264,9 @@ test('Chrome E2E: Skills moved into Settings menu, MCP management page works end
     await page.goto(`${service.url}/#project=${encodeURIComponent(project.id)}&page=overview`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.application[data-rho-phase="live"]', { timeout: 15000 });
 
-    // 1. Skills lives in Settings; keep the custom research workbench tab.
+    // 1. Topbar no longer shows `技能` tab (only 概览 | 工作台 | 关系图).
     const topTabs = await page.locator('.place-tab').allInnerTexts();
-    assert.deepEqual(topTabs.map(s => s.trim()), ['概览', '工作台', '关系图', '研究工作台']);
+    assert.deepEqual(topTabs.map(s => s.trim()), ['概览', '工作台', '关系图']);
 
     // 2. Open Settings & tools popover -> contains 技能, MCP 服务器, compact 1-row presets, and 自定义主题…
     await page.locator('.nav-tools-trigger').click();
@@ -274,6 +285,62 @@ test('Chrome E2E: Skills moved into Settings menu, MCP management page works end
     await page.locator('.mcp-test-tray.ok').waitFor({ timeout: 10000 });
     await page.locator('.mcp-tool-chip', { hasText: 'query_gene' }).waitFor();
     await snap(page, '02-mcp-management.png');
+
+    const file = path.join(fakeHome, '.claude.json');
+    const external = JSON.stringify({ ...JSON.parse(await fs.readFile(file, 'utf8')), external: 'keep' });
+    await fs.writeFile(file, external);
+    const toggle = page.locator('.mcp-card', { hasText: 'bio-probe' }).getByRole('switch');
+    await toggle.click();
+    await page.locator('.mcp-error', { hasText: '请刷新服务器列表后重试' }).waitFor({ timeout: 5000 });
+    assert.equal(await fs.readFile(file, 'utf8'), external);
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+    await snap(page, '02a-config-conflict.png');
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/browser/mcp/list') && r.ok()),
+      page.locator('.mcp-refresh-btn').click(),
+    ]);
+    await page.locator('.mcp-error').waitFor({ state: 'hidden' });
+    await toggle.click();
+    await page.locator('.mcp-switch[aria-checked="false"]').waitFor({ timeout: 5000 });
+    const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(saved.external, 'keep');
+    assert.equal(saved.mcpServers['bio-probe'].disabled, true);
+    assert.equal(saved.mcpServers['bio-probe'].env.API_TOKEN, 'secret-999');
+    await toggle.click();
+    await page.locator('.mcp-switch[aria-checked="false"]').waitFor({ state: 'hidden', timeout: 5000 });
+    await snap(page, '02b-config-recovered.png');
+
+    // Opening and saving without edits must preserve the actual process argument vector.
+    await page.locator('.mcp-card', { hasText: 'bio-probe' }).locator('.mcp-card-icon').first().click();
+    const args = page.locator('.mcp-form input[placeholder*="context7-mcp"]');
+    const original = await args.inputValue();
+    await args.fill(original + ' "open');
+    await page.locator('.mcp-form button[type=submit]').click();
+    await page.locator('.mcp-form [role=alert]', { hasText: '请先补全引号' }).waitFor({ timeout: 5000 });
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).mcpServers['bio-probe'].args, probeArgs);
+    await snap(page, '02c-config-editor.png');
+    await args.fill(original);
+    await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/api/browser/mcp/save') && r.ok()),
+      page.locator('.mcp-form button[type=submit]').click(),
+    ]);
+    await page.locator('.mcp-form').waitFor({ state: 'hidden' });
+    const edited = JSON.parse(await fs.readFile(file, 'utf8'));
+    assert.equal(edited.external, 'keep');
+    assert.equal(edited.mcpServers['bio-probe'].env.API_TOKEN, 'secret-999');
+    assert.deepEqual(edited.mcpServers['bio-probe'].args, probeArgs);
+
+    // Import fills a draft only. Cancel must never replace the existing server.
+    for (const snippet of [{ mcpServers: { sample: { command: 'echo', args: probeArgs } } },
+      { mcp: { sample: { command: ['echo', ...probeArgs] } } }]) {
+      await page.locator('.mcp-add-btn').click();
+      await page.locator('.mcp-json-toggle').click();
+      await page.locator('.mcp-json-box textarea').fill(JSON.stringify(snippet));
+      await page.locator('.mcp-json-actions button').click();
+      assert.deepEqual(commandWords(await args.inputValue(), 'json'), probeArgs);
+      await page.locator('.mcp-dialog-foot button[type=button]').click();
+    }
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), edited);
 
     // 4. Open Theme Studio from Settings menu -> apply Nordic Lab seed, customize accent, high contrast, lab grid, save custom theme!
     await page.locator('.nav-tools-trigger').click();

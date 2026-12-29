@@ -1,7 +1,6 @@
 import { fileMetadata, type MetadataFiles } from '@rho-workspace/plugin-contracts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { watch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import {
   readAnnotationThreadCold,
@@ -9,8 +8,6 @@ import {
   type ColdAnnotationThread,
   type OpenAnnotationSummary,
 } from '@rho-workspace/plugin-annotations';
-import { isIgnoredProjectEntry } from '../project-ignore.js';
-import { loadProjectIgnoreMatcher, type ProjectIgnoreMatcher } from '../project-ignore-fs.js';
 import { peekDocument } from '@rho-workspace/plugin-documents';
 
 import { commandHistory } from './command-history.js';
@@ -26,32 +23,57 @@ import {
   type NativeSessionFileEntry,
   type NativeSessionSources,
 } from '@rho-workspace/plugin-agent/native-sessions';
-import { sessionProducer } from '../session-identity.js';
-import { externalWork, workAgent } from '../external-work.js';
-import { linksOf } from '../notes-meaning.js';
-import { notebookWork } from '../kernel-work.js';
-import { commandWork, type ConsoleCommandRecord, type TerminalCommandRecord, type TerminalOwner } from '../terminal-work.js';
+import { externalWork } from '../external-work.js';
+import { linksOf } from '../notes-links.js';
+import { contentSignature, graphFingerprint, mergeGraphTurns, type GraphConversation } from './graph-inputs.js';
+import type { ConsoleCommandRecord, TerminalCommandRecord } from '../terminal-work.js';
 import {
   buildWorkGraph,
   foldVersions,
-  type FileKind,
   type GraphFile,
   type GraphTurn,
   type KernelCellFiles,
   type PathScope,
   type ScriptAstSummary,
 } from '../work-graph.js';
-import { buildWorkLayers } from '../work-layers.js';
+import { buildWorkLayers, type ChoiceAlternativeRef, type ClaimChoiceStatus } from '../work-layers.js';
 import { projectNotesPath } from '../project-notes.js';
 import type { KeptVersion, NotesVersion } from '../notes-meaning.js';
 import { detectScriptLanguage, parseProjectScriptFile } from './ast-lineage.js';
 import { findingChecks, findingLimits } from './finding-check.js';
-import { ClaimsLedgerStore, type LedgerLimits } from './claims-ledger.js';
-import { DEFAULT_DIGEST_TOKENS, HotWorkGraph, type GraphReadInput, type PendingManagedOperation } from './hot-graph.js';
-import { deriveNotesLedger, type MakerTouchCandidate } from './notes-ledger.js';
+import { ClaimsLedgerStore, type LedgerLimits } from './claims-ledger-store.js';
+import { DEFAULT_DIGEST_TOKENS, HotWorkGraph, type GraphReadInput } from './hot-graph.js';
+import type { MakerTouchCandidate } from './notes-ledger.js';
 import { WorkGraphSqliteStore, type NormalizedTurnRow } from './sqlite-store.js';
-import { profileTabularFile, profileXlsxFile, type TableProfile, type WorkbookProfile } from './table-profile.js';
+import { isSupportedTabularPath, profileTabularFile, profileXlsxFile, type TableProfile, type WorkbookProfile } from './table-profile-core.js';
 import type { PersonPerspectiveInput, PerspectiveSummary, RecordedDigestBaseline } from '../perspective.js';
+import { sha256Hex, type ClaimSelector } from './hash.js';
+import {
+  attachHotClaimExtras,
+  clipDigestTextForPolicy,
+  clipGraphReadForPolicy,
+  clipProjectionForPolicy,
+  collectUpstreamStaticInputs,
+  computeProjectClaimEvidenceDeps,
+  type CallerPermissionPolicy,
+  type ClaimEvidenceDependencyResult,
+} from './evidence-deps.js';
+
+import {
+  classifyFileKind, mapBounded, ProjectWatch, WALK_STAT_CONCURRENCY, type DirectoryListing, type GraphWatchOptions, type ProjectWalkResult,
+} from './project-watch.js';
+import {
+  buildClaimTableTransitionsCold,
+  readColdManagedOperations,
+  readColdRhoConversations,
+  statColdRhoConversations,
+  type TableTransitionSummary,
+} from './cold-records.js';
+
+export {
+  classifyFileKind, MAX_FILES_PER_DIR, MAX_WALK_FILES, walkProjectFiles, type GraphWatchOptions, type ProjectWalkResult,
+} from './project-watch.js';
+export { readColdManagedOperations } from './cold-records.js';
 
 // WorkLayersService:
 // Read-only, zero-process-wakeup graph service backing `/api/v2/graph.read`,
@@ -60,22 +82,7 @@ import type { PersonPerspectiveInput, PerspectiveSummary, RecordedDigestBaseline
 // L2 `graphology` + `MiniSearch` hot caching (5-minute idle TTL eviction).
 
 export const HOT_GRAPH_IDLE_MS = 5 * 60_000;
-export const MAX_WALK_FILES = 2000;
-export const MAX_FILES_PER_DIR = 250;
-const MAX_WALK_DEPTH = 6;
-const WALK_STAT_CONCURRENCY = 16;
 const MAX_CLAIM_HASH_BYTES = 64 * 1024 * 1024;
-
-export function classifyFileKind(relPath: string): FileKind {
-  const clean = relPath.replace(/^@[^/]+\//, '');
-  const lower = clean.toLowerCase();
-  if (lower === 'project-notes.md' || lower.endsWith('.md')) return 'notes';
-  if (/\.(?:png|jpe?g|svg|gif|webp|pdf|tiff?)$/i.test(lower)) return 'figures';
-  if (detectScriptLanguage(lower) || /\.jl$/i.test(lower)) return 'code';
-  if (/^(?:results?|outputs?|tables?|out)\//i.test(lower)) return 'results';
-  if (/\.(?:csv|tsv|parquet|feather|rds|rdata|xlsx?|h5|h5ad|hdf5|mtx|json|jsonl)$/i.test(lower)) return 'data';
-  return null;
-}
 
 export type GraphProjectRef = PathScope & {
   id: string;
@@ -89,7 +96,7 @@ export interface LiveProjectPorts {
   consoleMetadata?: MetadataFiles;
   figuresMetadata?: MetadataFiles;
   canReadFigures?: boolean;
-  claims?: import('./claims-ledger.js').ClaimRecords;
+  claims?: import('./claims-ledger-store.js').ClaimRecords;
   currentEpoch?: () => boolean;
   lease?: string;
   agentEnabled?: boolean;
@@ -122,36 +129,45 @@ export interface LiveProjectPorts {
   readProjectPrincipals?: () => Promise<Array<{ id: string; kind?: string; projectId?: string; label?: string; client?: unknown; conversationId?: string; added?: unknown }>>;
   notebookNames?: () => Promise<Record<string, string>>;
   readPersonPerspective?: () => PersonPerspectiveInput | null;
+  permissionPolicy?: CallerPermissionPolicy | null;
 }
+
+export type EnrichedClaimSummary = ReturnType<HotWorkGraph['claimSummary']> & {
+  selector?: ClaimSelector;
+  ambiguous?: boolean;
+  citedPaths?: string[];
+  choiceStatus?: ClaimChoiceStatus;
+  choiceSlot?: string;
+  supersedes?: string[];
+  supersededBy?: string;
+  supersededChoiceId?: string;
+  supersededByChoiceId?: string;
+  alternatives?: ChoiceAlternativeRef[];
+  evidenceDependencySig?: string;
+  tableTransitions?: TableTransitionSummary[];
+};
 
 export interface ProjectGraphProjection {
   observationIssues?: string[];
   revision: string;
+  notesRevision?: string;
+  claimsRevisionSig?: string;
+  checkSig?: string;
+  principalFingerprint?: string;
   turns: GraphTurn[];
   files: GraphFile[];
   cells: KernelCellFiles[];
   scriptAst: Record<string, ScriptAstSummary>;
   notesText: string;
   notesModifiedAt: number | null;
-  claims: ReturnType<HotWorkGraph['claimSummary']>[];
+  claims: EnrichedClaimSummary[];
+  claimDependencySigs?: Record<string, string>;
   perspective?: PerspectiveSummary;
   agentDigest?: string;
   filesTruncated?: boolean;
   truncatedDirs?: string[];
+  truncationDetails?: ProjectWalkResult['truncationDetails'];
 }
-
-type GraphConversation = {
-  id: string;
-  title: string;
-  agent: string;
-  principal: string | null;
-  sessionId: string | null;
-  // Only a confirmed native session of this producer can shadow a transcript.
-  producer?: string | null;
-  trashed: boolean;
-  turns: any[];
-  observation?: any;
-};
 
 interface ProjectCacheEntry {
   store: WorkGraphSqliteStore;
@@ -161,6 +177,9 @@ interface ProjectCacheEntry {
   fileHashCache: Map<string, { sig: string; sha256: string }>;
   tableProfileCache: Map<string, { sig: string; profile: TableProfile | null }>;
   workbookProfileCache: Map<string, { sig: string; profile: WorkbookProfile | null }>;
+  upstreamInputs: Set<string>;
+  depsByClaimId: Map<string, ClaimEvidenceDependencyResult>;
+  principalCache: Map<string, { grantFingerprint: string; revision: string; projection: ProjectGraphProjection }>;
   hot: HotWorkGraph | null;
   projection: ProjectGraphProjection | null;
   fingerprint: string;
@@ -169,350 +188,6 @@ interface ProjectCacheEntry {
   lastNativeDiscoveryAt: number;
   knownNativeFiles: NativeSessionFileEntry[];
   evictTimer?: ReturnType<typeof setTimeout>;
-}
-
-async function readJsonSafe<T>(filePath: string, fallback: T): Promise<T> {
-  try {
-    const raw = await fs.readFile(filePath, 'utf8');
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-// Pure cold disk inspection of `.rho/rho/operations/*.json` without waking or contacting any Core Host.
-// Surfaces unconfirmed or `unknown` managed operations in `<rho_work_state_digest>` and `overview`.
-export async function readColdManagedOperations(projectRoot: string, issues?: string[], metadata = fileMetadata): Promise<PendingManagedOperation[]> {
-  const warn = () => {
-    const message = 'Some operation records could not be read.';
-    if (issues && !issues.includes(message)) issues.push(message);
-  };
-  let opsDir: string, names: string[];
-  try {
-    opsDir = await confined(projectRoot, metadata.rho + '/operations', true);
-    names = (await metadata.names(opsDir)).filter(n => /^[a-f0-9]{64}\.json$/.test(n)).sort();
-  } catch (error: any) {
-    if (error.code !== 'ENOENT') warn();
-    return [];
-  }
-  if (!names.length) return [];
-  const pending: PendingManagedOperation[] = [];
-  for (const name of names) {
-    const op = await confined(projectRoot, metadata.rho + '/operations/' + name, true).then(file => metadata.readJson<any>(file, null)).catch(() => null);
-    if (!op || typeof op.operationId !== 'string') { warn(); continue; }
-    const confirmedTerminal = ['completed', 'failed'].includes(op.execution)
-      || Boolean(op.native?.terminal)
-      || Boolean(op.native?.status?.Finished);
-    if (confirmedTerminal) continue;
-    const needsRecon = ['answered', 'sending', 'unknown'].includes(op.delivery) || op.execution === 'unknown';
-    if (!needsRecon) continue;
-    // Cold reads never probe a Core Host socket (a stale `.rho/host.sock` survives SIGKILL),
-    // so non-terminal persisted records are always surfaced as `unknown` or `unconfirmed`, never `active`.
-    const status = (op.execution === 'unknown' || op.delivery === 'unknown')
-      ? 'unknown'
-      : 'unconfirmed';
-    pending.push({
-      operationId: op.operationId,
-      action: typeof op.action === 'string' ? op.action : 'managed',
-      execution: status,
-      delivery: typeof op.delivery === 'string' ? op.delivery : 'unknown',
-      ...(typeof op.acceptedAt === 'string' ? { acceptedAt: op.acceptedAt } : {}),
-    });
-  }
-  pending.sort((a, b) => (b.acceptedAt ?? '').localeCompare(a.acceptedAt ?? '') || a.operationId.localeCompare(b.operationId));
-  return pending;
-}
-
-export interface ProjectWalkResult {
-  files: Array<GraphFile & { absPath: string; changeKey: string }>;
-  filesTruncated: boolean;
-  truncatedDirs: string[];
-}
-
-async function mapBounded<T, R>(items: readonly T[], concurrency: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const idx = next++;
-      out[idx] = await fn(items[idx]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
-  return out;
-}
-
-// Listing signatures protect the bounded, sorted names cache independently of native events.
-// Oversized listings are still scanned and simply bypass the per-project cache.
-const MAX_CACHED_NAMES = 100_000;
-interface DirectoryListing { identity: string; signature: string; dirs: string[]; files: string[] }
-const directoryKey = (st: { dev: number; ino: number; mtimeMs: number; ctimeMs: number }) =>
-  [st.dev, st.ino, st.mtimeMs, st.ctimeMs].join(':');
-
-export interface GraphWatchOptions {
-  maxWatchDirectories?: number;
-  reconcileMs?: number;
-  onFilesChanged?: (projectId: string) => void;
-}
-
-// Watch only directories admitted by the walk, without recursive subscriptions
-// into ignored mounts. Events invalidate observations, never establish a write.
-class ProjectWatch {
-  private handles = new Map<string, { identity: string; watcher: FSWatcher }>();
-  private cached?: { scope: string; at: number; walk: ProjectWalkResult };
-  private epoch = 0;
-  private notify?: NodeJS.Timeout;
-  private disposed = false;
-  constructor(private id: string, private options: GraphWatchOptions) {}
-
-  private changed() {
-    this.epoch++;
-    this.cached = undefined;
-    if (this.notify || !this.options.onFilesChanged || this.disposed) return;
-    this.notify = setTimeout(() => {
-      this.notify = undefined;
-      this.options.onFilesChanged?.(this.id);
-    }, 150);
-    this.notify.unref();
-  }
-  private attach(dir: string, identity: string) {
-    if (this.disposed) return false;
-    const old = this.handles.get(dir);
-    if (old?.identity === identity) return true;
-    if (old) { old.watcher.close(); this.handles.delete(dir); }
-    if (this.handles.size >= (this.options.maxWatchDirectories ?? 512)) return false;
-    try {
-      const watcher = watch(dir, { persistent: false }, (_, name) => {
-        if (name && isIgnoredProjectEntry(name)) return;
-        this.changed();
-      });
-      this.handles.set(dir, { identity, watcher });
-      watcher.on('error', () => {
-        if (this.handles.get(dir)?.watcher !== watcher) return;
-        this.handles.delete(dir);
-        watcher.close();
-        this.changed();
-      });
-      return true;
-    } catch { return false; }
-  }
-
-  async read(project: PathScope, listings: Map<string, DirectoryListing>, references: string[]) {
-    const scope = JSON.stringify([project.root, project.sources, references]);
-    const cached = this.cached, start = Date.now();
-    if (cached && cached.scope === scope && start - cached.at < (this.options.reconcileMs ?? 5000)) {
-      // Renames can precede OS event delivery. Check directory identities and
-      // direct evidence on every read, including same-size, same-mtime writes.
-      const roots = new Set([project.root, ...(project.sources ?? []).map(s => s.root)]);
-      const dirs = await mapBounded([...listings], WALK_STAT_CONCURRENCY, async ([dir, listing]) =>
-        await listDirectory(dir, listing, roots.has(dir)) === listing);
-      if (dirs.every(Boolean) && cached === this.cached) {
-        const refs = new Set(references);
-        const critical = cached.walk.files.filter(f => refs.has(f.path) || f.category === 'code' || /(?:^|\/)\.(?:git|rho)ignore$/.test(f.path));
-        const stable = await mapBounded(critical, WALK_STAT_CONCURRENCY, async f => {
-          const st = await fs.lstat(f.absPath).catch(() => null);
-          return st?.isFile() && st.size === f.bytes && st.mtime.toISOString() === f.modifiedAt &&
-            [st.dev, st.ino, st.ctimeMs].join(':') === f.changeKey;
-        });
-        if (stable.every(Boolean) && cached === this.cached) return cached.walk;
-      }
-    }
-    this.cached = undefined;
-    const epoch = ++this.epoch;
-    let covered = true, observed = 0;
-    const watched = new Set<string>();
-    const empty: Array<[string, string]> = [];
-    const result = await walkProjectFiles(project, listings, references, (dir, identity, emptyLeaf) => {
-      observed++;
-      // Give populated directories priority. Empty leaves still have their
-      // signatures rechecked on every read when watcher slots run out.
-      if (emptyLeaf) {
-        if (empty.length < (this.options.maxWatchDirectories ?? 512)) empty.push([dir, identity]);
-        return;
-      }
-      watched.add(dir);
-      if (!this.attach(dir, identity)) covered = false;
-    });
-    if (epoch === this.epoch) {
-      for (const [dir, { watcher }] of this.handles) if (!watched.has(dir)) {
-        watcher.close(); this.handles.delete(dir);
-      }
-      for (const [dir, identity] of empty) if (this.attach(dir, identity)) watched.add(dir);
-      if (covered && observed > 0 && observed === listings.size && this.handles.size === watched.size) {
-        this.cached = { scope, at: start, walk: result };
-      }
-    }
-    return result;
-  }
-  reset(dispose = false) {
-    this.disposed ||= dispose;
-    this.epoch++;
-    this.cached = undefined;
-    if (this.notify) clearTimeout(this.notify);
-    this.notify = undefined;
-    for (const { watcher } of this.handles.values()) watcher.close();
-    this.handles.clear();
-  }
-}
-
-type WatchDirectory = (dir: string, identity: string, emptyLeaf: boolean) => void;
-const sameNames = (a: string[], b: string[]) => a.length === b.length && a.every((name, i) => name === b[i]);
-async function listDirectory(dir: string, previous: DirectoryListing | undefined, isRoot: boolean): Promise<DirectoryListing | null> {
-  const st = await fs.lstat(dir).catch(() => null);
-  if (!st?.isDirectory()) return null;
-  const signature = directoryKey(st);
-  // A new top-level folder or a file at the limit can change coverage
-  // before either the directory clock or the watcher catches up. Recheck
-  // names in both cases while still reusing a quiet walk's file stats.
-  const sameClock = previous?.signature === signature;
-  if (!isRoot && sameClock && previous.files.length < MAX_FILES_PER_DIR) return previous;
-  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null);
-  if (!entries) return null;
-  const dirs: string[] = [], files: string[] = [], code: string[] = [];
-  for (const item of entries) {
-    if (item.isSymbolicLink() || isIgnoredProjectEntry(item.name, item.isDirectory())) continue;
-    if (item.isDirectory()) dirs.push(item.name);
-    else if (item.isFile()) (detectScriptLanguage(item.name) ? code : files).push(item.name);
-  }
-  dirs.sort();
-  const ordered = code.sort().concat(files.sort());
-  if (sameClock && sameNames(previous.dirs, dirs) && sameNames(previous.files, ordered)) return previous;
-  return { identity: st.dev + ':' + st.ino, signature, dirs, files: ordered };
-}
-
-export async function walkProjectFiles(project: PathScope, listings?: Map<string, DirectoryListing>, references: string[] = [], observe?: WatchDirectory): Promise<ProjectWalkResult> {
-  const priority = new Map<string, Set<string>>();
-  for (const ref of references) {
-    let prefix = '';
-    for (const part of ref.split('/')) {
-      if (!priority.has(prefix)) priority.set(prefix, new Set());
-      priority.get(prefix)!.add(part);
-      prefix = prefix ? prefix + '/' + part : part;
-    }
-  }
-  const nextListings = new Map<string, DirectoryListing>();
-  let cachedNames = 0;
-  const results: Array<GraphFile & { absPath: string; changeKey: string }> = [];
-  let filesTruncated = false;
-  const truncatedDirs: string[] = [];
-  const markTruncated = (dirLabel: string) => {
-    filesTruncated = true;
-    if (truncatedDirs.length < 16 && !truncatedDirs.includes(dirLabel)) truncatedDirs.push(dirLabel);
-  };
-
-  const queue: Array<{ dir: string; prefix: string; depth: number; ignore: ProjectIgnoreMatcher }> = [
-    { dir: project.root, prefix: '', depth: 0, ignore: await loadProjectIgnoreMatcher(project.root) },
-  ];
-  for (const src of project.sources ?? []) {
-    queue.push({ dir: src.root, prefix: `@${src.id}`, depth: 0, ignore: await loadProjectIgnoreMatcher(src.root) });
-  }
-
-  // Resolve sibling directory signatures concurrently, consuming the results
-  // in stable breadth-first order. File and directory concurrency stay bounded.
-  let cursor = 0;
-  while (cursor < queue.length && results.length < MAX_WALK_FILES) {
-    const batch = queue.slice(cursor, cursor + WALK_STAT_CONCURRENCY);
-    const lists = await mapBounded(batch, WALK_STAT_CONCURRENCY, item =>
-      listDirectory(item.dir, listings?.get(item.dir), item.depth === 0));
-    for (const listing of lists) {
-      if (results.length >= MAX_WALK_FILES) break;
-      const { dir, prefix, depth, ignore } = queue[cursor++]!;
-      if (!listing) { markTruncated(prefix || '.'); continue; }
-      const emptyLeaf = depth > 0 && !listing.files.length && !listing.dirs.length;
-      observe?.(dir, listing.identity, emptyLeaf);
-      const weight = 1 + listing.files.length + listing.dirs.length;
-      if (listings && cachedNames + weight <= MAX_CACHED_NAMES) {
-        nextListings.set(dir, listing);
-        cachedNames += weight;
-      }
-      const preferred = priority.get(prefix);
-      const rank = (name: string) => preferred?.has(name) ? 0
-        : /^(scripts?|src|analysis|results?|outputs?|figures?|notebooks?)$/i.test(name) ? 1 : 2;
-      const relative = (name: string) => prefix ? prefix + '/' + name : name;
-      for (const name of [...listing.dirs].sort((a, b) => rank(a) - rank(b))) {
-        const relPath = relative(name);
-        if (ignore(relPath, true)) continue;
-        if (depth + 1 > MAX_WALK_DEPTH) markTruncated(relPath);
-        else queue.push({ dir: path.join(dir, name), prefix: relPath, depth: depth + 1, ignore });
-      }
-
-      const limit = Math.min(MAX_FILES_PER_DIR, MAX_WALK_FILES - results.length);
-      const kept: string[] = [];
-      const names = preferred?.size ? [...listing.files].sort((a, b) => Number(preferred.has(b)) - Number(preferred.has(a))) : listing.files;
-      for (const name of names) {
-        if (ignore(relative(name), false)) continue;
-        if (kept.length >= limit) { markTruncated(prefix || '.'); break; }
-        kept.push(name);
-      }
-      if (!kept.length) continue;
-      const statted = await mapBounded(kept, WALK_STAT_CONCURRENCY, async name => {
-        const absPath = path.join(dir, name);
-        const st = await fs.lstat(absPath).catch(() => null);
-        if (!st?.isFile()) return null;
-        const relPath = relative(name);
-        return {
-          path: relPath, absPath, bytes: st.size, modifiedAt: st.mtime.toISOString(),
-          // Replacement and in-place writes can preserve both size and mtime.
-          changeKey: [st.dev, st.ino, st.ctimeMs].join(':'),
-          category: classifyFileKind(relPath),
-        };
-      });
-      for (const f of statted) if (f) results.push(f); else markTruncated(prefix || '.');
-    }
-  }
-  if (cursor < queue.length) markTruncated(queue[cursor]!.prefix || '.');
-  if (listings) {
-    listings.clear();
-    for (const [dir, listing] of nextListings) listings.set(dir, listing);
-  }
-  return { files: results, filesTruncated, truncatedDirs };
-}
-
-async function statColdRhoConversations(projectRoot: string, directory = '.rho/rho'): Promise<{ names: string[]; sig: string }> {
-  const convDir = path.join(projectRoot, directory, 'conversations');
-  let names: string[];
-  try {
-    names = (await fs.readdir(convDir)).filter(n => n.startsWith('c-') && n.endsWith('.json')).sort();
-  } catch {
-    return { names: [], sig: '' };
-  }
-  const parts: string[] = [];
-  for (const name of names) {
-    const st = await fs.stat(path.join(convDir, name)).catch(() => null);
-    if (st) parts.push(`${name}:${st.size}:${st.mtimeMs}:${st.ino}:${st.ctimeMs}`);
-  }
-  return { names, sig: parts.join('|') };
-}
-
-async function readColdRhoConversations(projectRoot: string, names?: string[], directory = '.rho/rho'): Promise<GraphConversation[]> {
-  const convDir = path.join(projectRoot, directory, 'conversations');
-  let convNames = names;
-  if (!convNames) {
-    try {
-      convNames = (await fs.readdir(convDir)).filter(n => n.startsWith('c-') && n.endsWith('.json')).sort();
-    } catch {
-      return [];
-    }
-  }
-  const out: GraphConversation[] = [];
-  for (const name of convNames) {
-    const c = await readJsonSafe<any>(path.join(convDir, name), null);
-    if (!c || typeof c.id !== 'string' || !Array.isArray(c.turns)) continue;
-    const sessionId = c.acpSessionId ?? c.nativeSessionId ?? null;
-    const obsTitle = typeof c.observation?.info?.title === 'string' ? c.observation.info.title.trim() : '';
-    out.push({
-      id: c.id,
-      title: obsTitle || c.title || c.id,
-      agent: workAgent(c.client ?? 'claude-code'),
-      principal: c.principal ?? null,
-      sessionId,
-      producer: sessionProducer({ client: c.client, sessionId, origin: c.origin }),
-      trashed: !!c.trashedAt,
-      turns: c.turns,
-      observation: c.observation ?? null,
-    });
-  }
-  return out;
 }
 
 export class WorkLayersService {
@@ -533,19 +208,12 @@ export class WorkLayersService {
     if (!entry) {
       entry = {
         store: new WorkGraphSqliteStore(projectRoot),
-        ledger: new ClaimsLedgerStore(projectRoot, this.options.ledgerLimits, directory),
-        listings: new Map(),
-        watch: new ProjectWatch(projectId, this.options),
-        fileHashCache: new Map(),
-        tableProfileCache: new Map(),
-        workbookProfileCache: new Map(),
-        hot: null,
-        projection: null,
-        fingerprint: '',
-        coldConvStatSig: '',
-        coldConvs: [],
-        lastNativeDiscoveryAt: 0,
-        knownNativeFiles: [],
+        ledger: new ClaimsLedgerStore(projectRoot, this.options.ledgerLimits, directory, projectId),
+        listings: new Map(), watch: new ProjectWatch(projectId, this.options),
+        fileHashCache: new Map(), tableProfileCache: new Map(), workbookProfileCache: new Map(),
+        upstreamInputs: new Set(), depsByClaimId: new Map(), principalCache: new Map(),
+        hot: null, projection: null, fingerprint: '', coldConvStatSig: '', coldConvs: [],
+        lastNativeDiscoveryAt: 0, knownNativeFiles: [],
       };
       this.entries.set(projectId, entry);
     }
@@ -556,27 +224,24 @@ export class WorkLayersService {
   private bumpEviction(projectId: string, entry: ProjectCacheEntry): void {
     if (entry.evictTimer) clearTimeout(entry.evictTimer);
     entry.evictTimer = setTimeout(() => {
-      entry.hot = null;
-      entry.projection = null;
-      entry.listings.clear();
-      entry.watch.reset();
-      entry.coldConvs = [];
-      entry.coldConvStatSig = '';
+      entry.hot = null; entry.projection = null;
+      entry.principalCache.clear(); entry.depsByClaimId.clear(); entry.listings.clear();
+      entry.watch.reset(); entry.coldConvs = []; entry.coldConvStatSig = '';
     }, HOT_GRAPH_IDLE_MS);
     entry.evictTimer.unref?.();
   }
 
+  clearPrincipalCache(projectId?: string, principalId?: string): void {
+    const clearEntry = (e: ProjectCacheEntry) => principalId ? e.principalCache.delete(principalId) : e.principalCache.clear();
+    if (projectId) { const e = this.entries.get(projectId); if (e) clearEntry(e); }
+    else for (const e of this.entries.values()) clearEntry(e);
+  }
+
   invalidate(projectId: string): void {
     const entry = this.entries.get(projectId);
-    if (entry) {
-      entry.fingerprint = '';
-      entry.listings.clear();
-      entry.watch.reset();
-      entry.fileHashCache.clear();
-      entry.tableProfileCache.clear();
-      entry.workbookProfileCache.clear();
-      entry.lastNativeDiscoveryAt = 0;
-    }
+    if (!entry) return;
+    entry.fingerprint = ''; entry.lastNativeDiscoveryAt = 0; entry.watch.reset();
+    for (const m of [entry.listings, entry.fileHashCache, entry.tableProfileCache, entry.workbookProfileCache, entry.principalCache]) m.clear();
   }
 
   closeProject(projectId: string): void {
@@ -613,6 +278,7 @@ export class WorkLayersService {
     retries: number,
     canPublish: boolean,
   ): Promise<{ hot: HotWorkGraph; projection: ProjectGraphProjection; store: WorkGraphSqliteStore; l2Hit: boolean }> {
+    const { deriveNotesLedger } = await import('./notes-ledger.js');
     const nowMs = Date.now();
     const entry = this.getEntry(project.id, project.root, ports.metadata?.rho);
     const store = entry.store;
@@ -683,87 +349,28 @@ export class WorkLayersService {
       activeSourceKeys.add(sourceKey);
       const prevCursor = store.getCursor(sourceKey);
       const prevInode = prevCursor ? Number(prevCursor.inode) : null;
-      if (
-        prevCursor
-        && prevInode === nf.inode
-        && prevCursor.byteOffset === nf.size
-        && Math.abs(prevCursor.mtimeMs - nf.mtimeMs) < 1
-      ) {
-        continue;
-      }
-
+      if (prevCursor && prevInode === nf.inode && prevCursor.byteOffset === nf.size && Math.abs(prevCursor.mtimeMs - nf.mtimeMs) < 1) continue;
       const prevTurns = prevCursor && prevInode === nf.inode ? store.getTurnsForSource(sourceKey) : [];
-      // If `prevCursor.byteOffset < nf.size`, `safeByteOffset` either sits at EOF of completed turns
-      // or at the byte start of the single trailing unfinished turn.
-      const completedPrefixCount = prevTurns.length > 0 && prevTurns.at(-1)?.state !== 'completed'
-        ? prevTurns.length - 1
-        : prevTurns.length;
-
-      const inc = await readNativeSessionIncremental({
-        file: nf.file,
-        producer: nf.producer,
-        scope: project,
-        inode: prevInode,
-        byteOffset: prevCursor?.byteOffset ?? 0,
-      });
+      const completedPrefixCount = prevTurns.length > 0 && prevTurns.at(-1)?.state !== 'completed' ? prevTurns.length - 1 : prevTurns.length;
+      const inc = await readNativeSessionIncremental({ file: nf.file, producer: nf.producer, scope: project, inode: prevInode, byteOffset: prevCursor?.byteOffset ?? 0 });
       if (inc.unchanged) continue;
-
       const startOrdinal = inc.reset ? 0 : completedPrefixCount;
-      // Renumber newly read turns so their IDs remain sequential (`turn-1`, `turn-2`, ...)
-      const numberedTurns = inc.turns.map((t, idx) => ({
-        ...t,
-        id: `turn-${startOrdinal + idx + 1}`,
-      }));
-
+      const numberedTurns = inc.turns.map((t, idx) => ({ ...t, id: `turn-${startOrdinal + idx + 1}` }));
       const syntheticRead = {
-        session: {
-          ...nf.summary,
-          turns: startOrdinal + numberedTurns.length,
-          omittedTurns: 0,
-          sourceCursor: inc.safeByteOffset,
-          observedAt: new Date(nowMs).toISOString(),
-        },
-        first: startOrdinal,
-        turns: numberedTurns,
+        session: { ...nf.summary, turns: startOrdinal + numberedTurns.length, omittedTurns: 0, sourceCursor: inc.safeByteOffset, observedAt: new Date(nowMs).toISOString() },
+        first: startOrdinal, turns: numberedTurns,
       };
-      const converted = externalWork(syntheticRead as any, project);
-      const turnRows: NormalizedTurnRow[] = converted.map((gt, idx) => {
-        const ord = startOrdinal + idx;
-        const turnPk = `${sourceKey}/${gt.turn.id}`;
-        const replyText = gt.turn.steps.filter(s => s.kind === 'text' && s.text).map(s => s.text!).join('\n');
-        return {
-          turnPk,
-          sourceKey,
-          conversationId: gt.conversationId,
-          conversationTitle: gt.conversationTitle,
-          agent: gt.agent,
-          turnId: gt.turn.id,
-          ordinal: ord,
-          sentAt: Date.parse(gt.turn.sentAt) || nowMs,
-          endedAt: gt.turn.endedAt ? Date.parse(gt.turn.endedAt) || null : null,
-          state: gt.turn.state,
-          promptText: redactSecrets(gt.turn.text),
-          replyText: redactSecrets(replyText),
-          turnJson: JSON.stringify(gt),
-        };
-      });
-
+      const turnRows: NormalizedTurnRow[] = externalWork(syntheticRead as any, project).map((gt, idx) => ({
+        turnPk: `${sourceKey}/${gt.turn.id}`, sourceKey, conversationId: gt.conversationId,
+        conversationTitle: gt.conversationTitle, agent: gt.agent, turnId: gt.turn.id, ordinal: startOrdinal + idx,
+        sentAt: Date.parse(gt.turn.sentAt) || nowMs, endedAt: gt.turn.endedAt ? Date.parse(gt.turn.endedAt) || null : null,
+        state: gt.turn.state, promptText: redactSecrets(gt.turn.text),
+        replyText: redactSecrets(gt.turn.steps.filter(s => s.kind === 'text' && s.text).map(s => s.text!).join('\n')),
+        turnJson: JSON.stringify(gt),
+      }));
       store.upsertSessionIncremental(
-        {
-          sourceKey,
-          producer: nf.producer,
-          sessionId: nf.sessionId,
-          filePath: nf.file,
-          inode: String(inc.inode),
-          byteOffset: inc.safeByteOffset,
-          mtimeMs: nf.mtimeMs,
-          title: nf.summary.title,
-          state: nf.summary.state,
-          lastAt: nf.summary.lastAt,
-          updatedAt: nowMs,
-        },
-        turnRows,
-        startOrdinal,
+        { sourceKey, producer: nf.producer, sessionId: nf.sessionId, filePath: nf.file, inode: String(inc.inode), byteOffset: inc.safeByteOffset, mtimeMs: nf.mtimeMs, title: nf.summary.title, state: nf.summary.state, lastAt: nf.summary.lastAt, updatedAt: nowMs },
+        turnRows, startOrdinal,
       );
     }
     store.pruneMissingSources(activeSourceKeys);
@@ -779,7 +386,7 @@ export class WorkLayersService {
     const notesText = notes?.text ?? '';
     const notesModifiedAt = notes?.modifiedAt ?? null;
 
-    const references = new Set(linksOf(notesText));
+    const references = new Set([...linksOf(notesText), ...entry.upstreamInputs]);
     for (const row of ledger.rows) {
       for (const ref of Object.keys(JSON.parse(row.boundResourcesJson))) references.add(ref);
     }
@@ -830,30 +437,12 @@ export class WorkLayersService {
       : await readFigureIndexCold(project.root, ports.figuresMetadata).catch(() => emptyFigureIndex);
     const pendingOperations = await readColdManagedOperations(project.root, observationIssues, ports.metadata);
 
-    // Check fast L2 fingerprint before rebuilding graphology + MiniSearch!
-    const cursorSig = store.listCursors().map(c => `${c.sourceKey}:${c.inode}:${c.byteOffset}`).sort().join('|');
-    // Text deltas, replaced messages, tool results and renamed conversations
-    // can all change the projection without incrementing a structural count.
-    const contentSignature = (items: readonly unknown[]) => {
-      const hash = createHash('sha256');
-      for (const item of items) hash.update(JSON.stringify(item)).update('\0');
-      return hash.digest('hex');
-    };
-    const ownedSig = contentSignature([...ownedConvs.filter(c => !c.trashed), ...parentBySource]);
-    const fileSig = contentSignature(walkedFiles);
-    const cellSig = contentSignature([nbNames, agentLabels, ...rawCells]);
-    const termSig = contentSignature(history.terminal);
-    const consoleSig = contentSignature(history.commands);
-    const harnessSig = contentSignature(harnessTurns);
-    const mcpSig = contentSignature(mcpTurns);
-    const pathSig = contentSignature([!!project.workspace, ...(project.sources ?? [])]);
+    const turnInputs = { ownedConvs, parentBySource, harnessTurns, mcpTurns, rawCells, nbNames, history };
     const personPerspective = ports.readPersonPerspective ? ports.readPersonPerspective() : null;
-    const notesSig = contentSignature(openNotes);
-    const figureSig = contentSignature([figureIndex.changeMarker, figureIndex.entries]);
-    const personSig = contentSignature([personPerspective]);
-    const opsSig = contentSignature(pendingOperations);
-    const fingerprint = contentSignature([project.root, project.name ?? path.basename(project.root), notes ?? null, walk.filesTruncated, walk.truncatedDirs,
-      cursorSig, ownedSig, fileSig, cellSig, termSig, consoleSig, harnessSig, mcpSig, pathSig, notesSig, figureSig, personSig, opsSig, ledger.token]);
+    const fingerprint = graphFingerprint(turnInputs, {
+      project, notes, walk, agentLabels, openNotes, figureIndex, personPerspective, pendingOperations,
+      cursors: store.listCursors(), ledgerToken: ledger.token,
+    });
 
     if (!observationIssues.length && entry.hot && entry.projection && entry.fingerprint === fingerprint && !store.rebuiltOnOpen) {
       return { hot: entry.hot, projection: entry.projection, store, l2Hit: true };
@@ -875,46 +464,7 @@ export class WorkLayersService {
       }
     }
 
-    // 5. Assemble unified turns across Rho conversations, cached native JSONL turns, Harness, Notebook, and Terminal
-    const ownedTurns: GraphTurn[] = [];
-    const termOwners: TerminalOwner[] = [];
-    for (const c of ownedConvs) {
-      if (c.trashed) continue;
-      termOwners.push({ conversationId: c.id, principal: c.principal });
-      for (const t of c.turns) {
-        ownedTurns.push({
-          conversationId: c.id,
-          conversationTitle: c.title,
-          agent: c.agent,
-          turn: t,
-          observation: c.observation ?? null,
-        });
-      }
-    }
-
-    const cachedNativeRows = store.getAllNormalizedTurns();
-    const nativeTurns: GraphTurn[] = [];
-    for (const row of cachedNativeRows) {
-      try {
-        // A parent can be continued or restored while the child's bytes
-        // stay unchanged. Rebind even rows written by older cache versions.
-        const turn = JSON.parse(row.turnJson) as GraphTurn;
-        if (turn.subagent) turn.parentConversationId = parentBySource.get(row.sourceKey);
-        nativeTurns.push(turn);
-      } catch { /* skip malformed cached row */ }
-    }
-
-    const baseTurns = [...ownedTurns, ...nativeTurns, ...harnessTurns, ...mcpTurns];
-    const notebookTurns = notebookWork(rawCells as any, nbNames, {
-      includeExternal: true,
-      existingTurns: baseTurns,
-      owners: termOwners,
-      principalName,
-    });
-    const mergedWithTerminal = commandWork(
-      commandWork([...baseTurns, ...notebookTurns], history.terminal, termOwners, nowMs),
-      history.commands, termOwners, nowMs,
-    );
+    const mergedWithTerminal = mergeGraphTurns(turnInputs, store.getAllNormalizedTurns(), principalName, nowMs);
 
     const covered = new Set(walkedFiles.map(w => w.path));
     for (const cache of [entry.fileHashCache, entry.tableProfileCache, entry.workbookProfileCache]) {
@@ -950,38 +500,13 @@ export class WorkLayersService {
       now: nowMs,
     });
 
-    const makersByPath = new Map<string, MakerTouchCandidate[]>();
-    let latestNotesStep: { stepId: string | null; turn: string | null; at: number } | null = null;
-    for (const t of prelimLayers.touches) {
-      const wn = prelimLayers.nodes.get(t.work);
-      if (t.makes && t.path === projectNotesPath) {
-        if (!latestNotesStep || t.at >= latestNotesStep.at) {
-          latestNotesStep = { stepId: wn?.level === 'step' ? wn.id : null, turn: wn?.turn ?? null, at: t.at };
-        }
-        continue;
-      }
-      if (!t.makes) continue;
-      makersByPath.set(t.path, [
-        ...(makersByPath.get(t.path) ?? []),
-        {
-          stepId: t.work,
-          title: wn?.title ?? t.work,
-          path: t.path,
-          at: t.at,
-          verb: t.verb,
-          basis: t.basis,
-          turn: wn?.turn,
-        },
-      ]);
-    }
-
-    // Collect historical captured versions (including project-notes.md text snapshots via Files owner reader)
+    const { makersByPath, latestNotesStep, recordedBaselines, baselineTrackedPaths } = this.collectPreliminaryBaselines(
+      prelimLayers, ledger.rows, mergedWithTerminal, openNotes,
+    );
     const keptByPath = new Map<string, KeptVersion[]>();
     const notesVersions: NotesVersion[] = [];
-    const readCapturedNotesText = async (resource: { id: string; version: string }): Promise<string | null> => {
-      if (ports.readCapturedNotesText) return ports.readCapturedNotesText(resource);
-      return readCapturedText(project.root, resource);
-    };
+    const readCapturedNotesText = (resource: { id: string; version: string }) =>
+      ports.readCapturedNotesText ? ports.readCapturedNotesText(resource) : readCapturedText(project.root, resource);
     for (const gt of mergedWithTerminal) {
       const turnKey = `${gt.conversationId}/${gt.turn.id}`;
       for (const rec of gt.turn.evidence?.records ?? []) {
@@ -991,62 +516,9 @@ export class WorkLayersService {
           keptByPath.set(rec.path, [...(keptByPath.get(rec.path) ?? []), { at: obsAt, resource: snap.resource, turn: turnKey }]);
           if (rec.path === projectNotesPath && snap.resource?.id && snap.resource?.version) {
             const snapText = await readCapturedNotesText(snap.resource);
-            if (snapText !== null) {
-              notesVersions.push({
-                text: snapText,
-                at: obsAt,
-                turn: turnKey,
-                conversationId: gt.conversationId,
-                resource: snap.resource,
-              });
-            }
+            if (snapText !== null) notesVersions.push({ text: snapText, at: obsAt, turn: turnKey, conversationId: gt.conversationId, resource: snap.resource });
           }
         }
-      }
-    }
-
-    // Collect durable content-digest baselines from claims-ledger.json & captured turn evidence
-    // so Track-2 partial-propagation detection survives equalized mtimes (e.g. git checkout/tar).
-    const recordedBaselines: RecordedDigestBaseline[] = [];
-    const baselineTrackedPaths = new Set<string>();
-    const isSha256 = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
-    for (const row of ledger.rows) {
-      try {
-        const parsed = JSON.parse(row.boundResourcesJson);
-        if (!parsed || typeof parsed !== 'object') continue;
-        const files = new Map<string, string>();
-        for (const [rel, val] of Object.entries(parsed as Record<string, any>)) {
-          const sha = isSha256(val?.sha256) ? val.sha256
-            : isSha256(val?.kept?.resource?.version) ? val.kept.resource.version
-            : isSha256(val?.resource?.version) ? val.resource.version
-            : null;
-          if (sha) {
-            files.set(rel, sha);
-            baselineTrackedPaths.add(rel);
-          }
-        }
-        if (files.size >= 2) recordedBaselines.push({ files, label: `claim:${row.claimId}`, at: row.substantiveAt });
-      } catch { /* malformed entry ignored */ }
-    }
-    for (const gt of mergedWithTerminal) {
-      const files = new Map<string, string>();
-      for (const rec of gt.turn.evidence?.records ?? []) {
-        const lastSnap = rec.snapshots?.at(-1);
-        const sha = lastSnap?.resource?.version;
-        if (isSha256(sha)) {
-          files.set(rec.path, sha);
-          baselineTrackedPaths.add(rec.path);
-        }
-      }
-      if (files.size >= 2) {
-        const at = Date.parse(String(gt.turn.endedAt ?? gt.turn.sentAt ?? ''));
-        recordedBaselines.push({ files, label: `turn:${gt.conversationId}/${gt.turn.id}`, at: Number.isFinite(at) ? at : 0 });
-      }
-    }
-    // Also hash open STANCE=protect anchored files so LegibilityAudit can detect protected-anchor drift.
-    for (const n of openNotes) {
-      if ((n.stance ?? n.suggestedStance) === 'protect' && n.path) {
-        baselineTrackedPaths.add(n.path.replace(/^\.?\//, ''));
       }
     }
 
@@ -1059,6 +531,9 @@ export class WorkLayersService {
         for (const p of script.staticReads.slice(0, limits.inputs)) declaredInputs.add(p);
       }
     }
+    const notesUpstream = collectUpstreamStaticInputs(references, scriptAst, limits.inputs * 4);
+    for (const p of notesUpstream.all) declaredInputs.add(p);
+    entry.upstreamInputs = new Set(notesUpstream.all);
     const diskModifiedMap = new Map<string, number>();
     const diskSigMap = new Map<string, string>();
     const contentHashMap = new Map<string, string>();
@@ -1122,8 +597,18 @@ export class WorkLayersService {
       }
     }
 
+    const rawNotesVersion = notes && 'version' in notes ? notes.version : undefined;
+    const notesRevision = rawNotesVersion !== undefined
+      ? String(rawNotesVersion)
+      : (notesText ? sha256Hex(notesText).slice(0, 16) : undefined);
+    const savedNotesText = notes && 'dirty' in notes && notes.dirty
+      ? (await peekDocument(project.root, projectNotesPath, { paths }).catch(() => null))?.text
+      : undefined;
     const checks = checkedLinks ? findingChecks(project, notesText, checkedScripts, contentHashMap, limits) : null;
     const reconciled = deriveNotesLedger({
+      projectId: project.id,
+      notesRevision,
+      ...(savedNotesText !== undefined ? { savedNotesText } : {}),
       declaredInputs: checks?.inputs,
       inputLimit: limits.inputs,
       notesText,
@@ -1148,16 +633,19 @@ export class WorkLayersService {
       turns: mergedWithTerminal,
       graph: rawGraph,
       project,
+      projectId: project.id,
+      notesRevision,
       meanings: reconciled.meanings,
       traces: reconciled.traces,
       claimIds: reconciled.claimIds,
+      selectors: reconciled.selectors,
       scriptAst,
       projectFiles: graphFiles,
       now: nowMs,
     });
 
     await checks?.apply(finalLayers.claims);
-    const proposal = entry.ledger.propose(ledger, reconciled.upserts);
+    const proposal = entry.ledger.propose(ledger, reconciled.upserts, reconciled.migratedAnchors);
     if (proposal.issue) observationIssues.push(proposal.issue);
     const unchanged = async () => {
       const bound = new Set(reconciled.upserts.flatMap(row => Object.keys(JSON.parse(row.boundResourcesJson))));
@@ -1209,59 +697,119 @@ export class WorkLayersService {
       }
     }
     const postFingerprint = observationIssues.length ? contentSignature([fingerprint, observationIssues]) : fingerprint;
-    const claimsRevisionSig = finalLayers.claims
-      .map(c => `${c.id}:${c.substantiveAt ?? ''}:${(c.trace?.files ?? []).map(f => `${f.path}=${f.later || 'ok'}`).join(',')}`)
-      .join('|');
-    const projectName = project.name ?? path.basename(project.root);
-    const notesTotalLines = notesText ? notesText.replace(/\r\n/g, '\n').split('\n').length : 0;
-    const checkSig = checks ? contentSignature(finalLayers.claims.map(c => c.consistency ?? null)) : '';
-    const hot = new HotWorkGraph(
-      project.id,
-      projectName,
-      finalLayers,
-      `${postFingerprint}\0${claimsRevisionSig}${checkSig}`,
-      {
-        root: project.root,
-        workspace: project.workspace,
-        sources: project.sources,
-      },
-      {
-        openNotes,
-        figureRevisions: figureIndex.entries,
-        notesTotalLines,
-        pendingOperations,
-        tableProfiles,
-        workbookProfiles,
-        scriptAst,
-        diskModifiedMs: diskModifiedMap,
-        artifactDigests: contentHashMap,
-        recordedBaselines,
-        personPerspective,
-        filesTruncated: walk.filesTruncated,
-        truncatedDirs: walk.truncatedDirs,
-      },
-    );
-    const projection: ProjectGraphProjection = {
-      ...(observationIssues.length ? { observationIssues } : {}),
-      revision: hot.revision,
-      turns: mergedWithTerminal,
-      files: graphFiles,
-      cells: cellFiles,
-      scriptAst: Object.fromEntries(scriptAst.entries()),
-      notesText,
-      notesModifiedAt,
-      claims: finalLayers.claims.map(c => ({ ...hot.claimSummary(c), ...(c.consistency ? { consistency: c.consistency } : {}) })),
-      perspective: hot.perspective,
-      agentDigest: hot.formatDigest(DEFAULT_DIGEST_TOKENS, openNotes, undefined, observationIssues),
-      ...(walk.filesTruncated ? { filesTruncated: true, truncatedDirs: walk.truncatedDirs } : {}),
-    };
-
+    const { hot, projection, depsByClaimId } = await this.assembleHotProjection({
+      project, paths, walkedFiles, finalLayers, scriptAst, contentHashMap, diskSigMap, diskModifiedMap,
+      figureIndex, openNotes, pendingOperations, tableProfiles, workbookProfiles, recordedBaselines,
+      personPerspective, walk, mergedWithTerminal, graphFiles, cellFiles, notesText, notesModifiedAt,
+      notesRevision, observationIssues, postFingerprint, maxInputs: limits.inputs,
+    });
+    entry.depsByClaimId = depsByClaimId;
     if (!observationIssues.length) {
-      entry.hot = hot;
-      entry.projection = projection;
-      entry.fingerprint = postFingerprint;
+      entry.hot = hot; entry.projection = projection; entry.fingerprint = postFingerprint; entry.principalCache.clear();
     }
     return { hot, projection, store, l2Hit: false };
+  }
+
+  private collectPreliminaryBaselines(
+    prelimLayers: ReturnType<typeof buildWorkLayers>,
+    ledgerRows: readonly import('./sqlite-store.js').ClaimLedgerRow[],
+    mergedTurns: readonly GraphTurn[],
+    openNotes: readonly OpenAnnotationSummary[],
+  ) {
+    const makersByPath = new Map<string, MakerTouchCandidate[]>();
+    let latestNotesStep: { stepId: string | null; turn: string | null; at: number } | null = null;
+    for (const t of prelimLayers.touches) {
+      const wn = prelimLayers.nodes.get(t.work);
+      if (t.makes && t.path === projectNotesPath) {
+        if (!latestNotesStep || t.at >= latestNotesStep.at) latestNotesStep = { stepId: wn?.level === 'step' ? wn.id : null, turn: wn?.turn ?? null, at: t.at };
+        continue;
+      }
+      if (!t.makes) continue;
+      makersByPath.set(t.path, [...(makersByPath.get(t.path) ?? []), { stepId: t.work, title: wn?.title ?? t.work, path: t.path, at: t.at, verb: t.verb, basis: t.basis, turn: wn?.turn }]);
+    }
+    const recordedBaselines: RecordedDigestBaseline[] = [];
+    const baselineTrackedPaths = new Set<string>();
+    const isSha256 = (s: unknown): s is string => typeof s === 'string' && /^[a-f0-9]{64}$/.test(s);
+    for (const row of ledgerRows) {
+      try {
+        const parsed = JSON.parse(row.boundResourcesJson);
+        if (!parsed || typeof parsed !== 'object') continue;
+        const files = new Map<string, string>();
+        for (const [rel, val] of Object.entries(parsed as Record<string, any>)) {
+          const sha = isSha256(val?.sha256) ? val.sha256 : isSha256(val?.kept?.resource?.version) ? val.kept.resource.version : isSha256(val?.resource?.version) ? val.resource.version : null;
+          if (sha) { files.set(rel, sha); baselineTrackedPaths.add(rel); }
+        }
+        if (files.size >= 2) recordedBaselines.push({ files, label: `claim:${row.claimId}`, at: row.substantiveAt });
+      } catch { /* malformed entry ignored */ }
+    }
+    for (const gt of mergedTurns) {
+      const files = new Map<string, string>();
+      for (const rec of gt.turn.evidence?.records ?? []) {
+        const sha = rec.snapshots?.at(-1)?.resource?.version;
+        if (isSha256(sha)) { files.set(rec.path, sha); baselineTrackedPaths.add(rec.path); }
+      }
+      if (files.size >= 2) {
+        const at = Date.parse(String(gt.turn.endedAt ?? gt.turn.sentAt ?? ''));
+        recordedBaselines.push({ files, label: `turn:${gt.conversationId}/${gt.turn.id}`, at: Number.isFinite(at) ? at : 0 });
+      }
+    }
+    for (const n of openNotes) if ((n.stance ?? n.suggestedStance) === 'protect' && n.path) baselineTrackedPaths.add(n.path.replace(/^\.?\//, ''));
+    return { makersByPath, latestNotesStep, recordedBaselines, baselineTrackedPaths };
+  }
+
+  private async assembleHotProjection(ctx: {
+    project: GraphProjectRef; paths?: ProjectPaths; walkedFiles: Array<GraphFile & { absPath: string; changeKey: string }>;
+    finalLayers: ReturnType<typeof buildWorkLayers>; scriptAst: Map<string, ScriptAstSummary>;
+    contentHashMap: Map<string, string>; diskSigMap: Map<string, string>; diskModifiedMap: Map<string, number>;
+    figureIndex: FigureAssetIndex; openNotes: OpenAnnotationSummary[]; pendingOperations: Awaited<ReturnType<typeof readColdManagedOperations>>;
+    tableProfiles: Map<string, TableProfile>; workbookProfiles: Map<string, WorkbookProfile>;
+    recordedBaselines: RecordedDigestBaseline[]; personPerspective: PersonPerspectiveInput | null;
+    walk: Omit<ProjectWalkResult, 'files'>; mergedWithTerminal: GraphTurn[];
+    graphFiles: GraphFile[]; cellFiles: KernelCellFiles[]; notesText: string; notesModifiedAt: number | null;
+    notesRevision?: string; observationIssues: string[]; postFingerprint: string; maxInputs: number;
+  }) {
+    const staleTabular = ctx.finalLayers.claims.filter(c =>
+      (c.trace?.files ?? []).some(tf => isSupportedTabularPath(tf.path) && (Boolean(tf.later) || (Boolean(tf.boundSha256) && tf.boundSha256 !== tf.currentSha256))),
+    );
+    const claimTableTransitions = staleTabular.length > 0
+      ? await buildClaimTableTransitionsCold({
+          projectRoot: ctx.project.root, claims: staleTabular,
+          currentTables: new Map(ctx.walkedFiles.filter(wf => isSupportedTabularPath(wf.path)).map(wf => [wf.path, { absPath: wf.absPath, sha256: ctx.contentHashMap.get(wf.path) ?? null }])),
+          resolveCurrentPath: async rel => { try { return ctx.paths ? (await ctx.paths.resolve(rel, true)).file : await confined(ctx.project.root, rel, true); } catch { return null; } },
+        })
+      : new Map<string, TableTransitionSummary[]>();
+    const depSummary = computeProjectClaimEvidenceDeps({
+      claims: ctx.finalLayers.claims, layers: ctx.finalLayers, scriptAst: ctx.scriptAst,
+      artifactDigests: ctx.contentHashMap, diskSigMap: ctx.diskSigMap,
+      figureRevisions: ctx.figureIndex.entries, projectId: ctx.project.id, maxInputs: ctx.maxInputs,
+    });
+    const hot = new HotWorkGraph(
+      ctx.project.id, ctx.project.name ?? path.basename(ctx.project.root), ctx.finalLayers,
+      `${ctx.postFingerprint}\0${depSummary.claimsRevisionSig}${depSummary.checkSig}`,
+      { root: ctx.project.root, workspace: ctx.project.workspace, sources: ctx.project.sources },
+      {
+        openNotes: ctx.openNotes, figureRevisions: ctx.figureIndex.entries,
+        notesTotalLines: ctx.notesText ? ctx.notesText.replace(/\r\n/g, '\n').split('\n').length : 0,
+        pendingOperations: ctx.pendingOperations, tableProfiles: ctx.tableProfiles, workbookProfiles: ctx.workbookProfiles,
+        claimTableTransitions, scriptAst: ctx.scriptAst, diskModifiedMs: ctx.diskModifiedMap,
+        artifactDigests: ctx.contentHashMap, recordedBaselines: ctx.recordedBaselines,
+        personPerspective: ctx.personPerspective, filesTruncated: ctx.walk.filesTruncated, truncatedDirs: ctx.walk.truncatedDirs,
+      },
+    );
+    attachHotClaimExtras(hot, { depsByClaimId: depSummary.byClaimId, claimTableTransitions });
+    const projection: ProjectGraphProjection = {
+      ...(ctx.observationIssues.length ? { observationIssues: ctx.observationIssues } : {}),
+      revision: hot.revision, ...(ctx.notesRevision ? { notesRevision: ctx.notesRevision } : {}),
+      claimsRevisionSig: depSummary.claimsRevisionSig, checkSig: depSummary.checkSig,
+      turns: ctx.mergedWithTerminal, files: ctx.graphFiles, cells: ctx.cellFiles,
+      scriptAst: Object.fromEntries(ctx.scriptAst.entries()), notesText: ctx.notesText, notesModifiedAt: ctx.notesModifiedAt,
+      claims: ctx.finalLayers.claims.map(c => ({ ...(hot.claimSummary(c) as EnrichedClaimSummary), ...(c.consistency ? { consistency: c.consistency } : {}) })),
+      claimDependencySigs: Object.fromEntries(depSummary.sigByClaimId.entries()),
+      perspective: hot.perspective,
+      agentDigest: hot.formatDigest(DEFAULT_DIGEST_TOKENS, ctx.openNotes, undefined, ctx.observationIssues),
+      ...(ctx.walk.filesTruncated ? { filesTruncated: true, truncatedDirs: ctx.walk.truncatedDirs, truncationDetails: ctx.walk.truncationDetails } : {}),
+    };
+    return { hot, projection, depsByClaimId: depSummary.byClaimId };
   }
 
   async read(
@@ -1283,7 +831,6 @@ export class WorkLayersService {
     }
     const result: Record<string, unknown> = { ...hot.read(input, (q, lim) => store.searchColdTurns(q, lim), coldNote),
       ...(projection.observationIssues ? { observationIssues: projection.observationIssues } : {}) };
-    // Caller-specific overlays must never enter the shared hot graph or search index.
     const extras: Record<string, unknown> = {};
     if (ports.execution && result.mode === 'support' && !input.before) {
       const target = input.path?.replace(/^\.\//, '') ?? (result.claim as { consistency?: { table?: string } } | null)?.consistency?.table;
@@ -1296,7 +843,7 @@ export class WorkLayersService {
     if (input.entity && result.mode === 'support') {
       const beforeMs = input.before ? Date.parse(input.before) : Infinity;
       const cutoff = Number.isFinite(beforeMs) ? beforeMs : Infinity;
-      if (ports.canReadFigures === false) {
+      if (ports.canReadFigures === false || ports.permissionPolicy?.canReadFigures === false) {
         extras.entityFigures = { authorized: false, hits: [], reason: 'Caller grant does not include figure.read.' };
       } else {
         const hits = await findFiguresByEntityCold(project.root, ports.figuresMetadata ?? fileMetadata, {
@@ -1310,15 +857,31 @@ export class WorkLayersService {
         if (hits.length > 0) result.found = true;
       }
     }
-    return Object.keys(extras).length ? { ...result, ...extras } : result;
+    const combined = Object.keys(extras).length ? { ...result, ...extras } : result;
+    if (!ports.permissionPolicy) return combined;
+    const entry = this.entries.get(project.id);
+    const cached = entry?.principalCache.get(ports.permissionPolicy.principalId);
+    if (cached && cached.grantFingerprint !== ports.permissionPolicy.grantFingerprint) {
+      entry?.principalCache.delete(ports.permissionPolicy.principalId);
+    }
+    return clipGraphReadForPolicy(combined, hot.layers, entry?.depsByClaimId ?? new Map(), ports.permissionPolicy);
   }
 
   async projection(
     project: GraphProjectRef,
     ports: LiveProjectPorts = {},
   ): Promise<ProjectGraphProjection> {
-    const { projection } = await this.syncProject(project, ports);
-    return projection;
+    const { hot, projection } = await this.syncProject(project, ports);
+    if (!ports.permissionPolicy) return projection;
+    const entry = this.entries.get(project.id);
+    const policy = ports.permissionPolicy;
+    const prev = entry?.principalCache.get(policy.principalId);
+    if (prev && prev.grantFingerprint === policy.grantFingerprint && prev.revision === projection.revision) {
+      return prev.projection;
+    }
+    const clipped = clipProjectionForPolicy(projection, hot.layers, entry?.depsByClaimId ?? new Map(), policy);
+    entry?.principalCache.set(policy.principalId, { grantFingerprint: policy.grantFingerprint, revision: projection.revision, projection: clipped });
+    return clipped;
   }
 
   async digest(
@@ -1354,17 +917,15 @@ export class WorkLayersService {
       || hot.workbookProfiles.size >= 2
       || [...hot.workbookProfiles.values()].some(wb => wb.sheetCount >= 2),
     );
-    const text = hot.formatDigest(maxTokens, openNotes, preseededRefs, projection.observationIssues);
+    const rawText = hot.formatDigest(maxTokens, openNotes, preseededRefs, projection.observationIssues);
+    const text = ports.permissionPolicy
+      ? clipDigestTextForPolicy(rawText, hot.layers, this.entries.get(project.id)?.depsByClaimId ?? new Map(), ports.permissionPolicy)
+      : rawText;
     const { estimateTokens } = await import('./hot-graph.js');
     return {
       ...(projection.observationIssues ? { observationIssues: projection.observationIssues } : {}),
-      digest: text,
-      revision: hot.revision,
-      tokens: estimateTokens(text),
-      hasPriorWork,
-      openStickyNotes: openNotes.length,
-      pendingManagedOps: hot.pendingOperations.length,
-      notesTotalLines: hot.notesTotalLines,
+      digest: text, revision: hot.revision, tokens: estimateTokens(text), hasPriorWork,
+      openStickyNotes: openNotes.length, pendingManagedOps: hot.pendingOperations.length, notesTotalLines: hot.notesTotalLines,
     };
   }
 }

@@ -15,6 +15,7 @@ export interface WorkspaceViews {
   has(component: string): boolean;
   // The notebook that takes what another view sends, and each named notebook of the project.
   notebookTarget?: string | null;
+  runPlace?(language: 'r' | 'python'): string | undefined;
   notebookNames?: Readonly<Record<string, string>>;
   scope?: SessionScope;
   openConversation?(conversationId: string): void;
@@ -25,5 +26,9 @@ export interface WorkspaceViews {
   sessionTarget?: { viewId: string; notebook: string | null; language: 'r' | 'python'; taken(): void } | null;
   showCell?(cellId: string, notebook: string | null): void;
   showSessions?(): void;
+  // Optional pane-level maximize controls for narrow split views (e.g. Notebook code inspection).
+  canMaximizeView?(viewId: string): boolean;
+  isViewMaximized?(viewId: string): boolean;
+  toggleMaximizeView?(viewId: string): void;
 }
 export const WorkspaceViewsContext = createContext<WorkspaceViews | null>(null);

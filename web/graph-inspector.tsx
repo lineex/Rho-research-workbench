@@ -5,10 +5,11 @@ import { type WorkLayers, ancestors, isNotes, type WorkNode, lineFiles, flows, t
 import type { WorkGraph as Graph, GraphTurn, GraphNode } from '../src/work-graph.js';
 import type { Holds } from '../src/file-describer.js';
 import type { BrowserClient, WorkspaceSnapshot } from '../src/browser.js';
-import { useCallback, useContext, useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode, useMemo } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, useMemo } from 'react';
 import { ShellContext } from './shell-services.js';
 import { MapNotes, NotePanel } from './graph-notes.js';
 import { ClaimEvidence } from './graph-findings.js';
+import { claimCheckStatus, claimCheckLabel } from './graph-canvas.js';
 import { openInWorkspace } from './canvas.js';
 import { kindOf, tablePath } from './sources.js';
 import { type IconName, Icon } from './icons.js';
@@ -20,11 +21,79 @@ import { TerminalOutput } from '@rho-workspace/plugin-console/ui';
 import { Snapshot } from './snapshot.js';
 import { VersionDiff } from './version-diff.js';
 import { resolveQuoteLine } from '../src/graph/hash.js';
-import { ChoiceOptions } from './choices.js';
 import { size } from './project.js';
 import { observations, observed, type Entry } from '../src/recorded-files.js';
 import { comparisonSource, requestTableCompare, staleTable } from './table-compare-link.js';
 import type { ServerClaimSummary } from './use-graph-projection.js';
+import {
+  ClaimCognitiveInspector,
+  buildColumnTrialGroup,
+  evaluateColumnTrial,
+  resolveClaimCognitiveVerdict,
+  resolveInspectorWriteGate,
+  type CognitiveInspectorBridge,
+} from './graph-inspector-trial.js';
+
+const inspectorWidthKey = 'rho.graph.inspectorWidth.v1';
+const clampInspectorWidth = (w: number) => Math.max(360, Math.min(820, Math.round(w)));
+
+export function useInspectorLayout() {
+  const [minimized, setMinimized] = useState(false);
+  const [wide, setWide] = useState(false);
+  const [customWidth, setCustomWidth] = useState<number | null>(() => {
+    try {
+      const raw = Number(localStorage.getItem(inspectorWidthKey));
+      return Number.isFinite(raw) && raw >= 360 ? clampInspectorWidth(raw) : null;
+    } catch { return null; }
+  });
+  const [resizing, setResizing] = useState(false);
+
+  const onResizeStart = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    const aside = event.currentTarget.closest('.graph-inspector') as HTMLElement | null;
+    if (!aside) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startWidth = aside.getBoundingClientRect().width;
+    setWide(false);
+    setResizing(true);
+    let latest = startWidth;
+    const move = (e: PointerEvent) => {
+      latest = clampInspectorWidth(startWidth + (startX - e.clientX));
+      setCustomWidth(latest);
+    };
+    const up = () => {
+      setResizing(false);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      try { localStorage.setItem(inspectorWidthKey, String(latest)); } catch { /* ignore */ }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }, []);
+
+  const resetWidth = useCallback(() => {
+    setWide(false);
+    setCustomWidth(null);
+    try { localStorage.removeItem(inspectorWidthKey); } catch { /* ignore */ }
+  }, []);
+
+  const toggleWide = useCallback(() => {
+    setMinimized(false);
+    setWide(w => !w);
+  }, []);
+
+  const toggleMinimized = useCallback(() => {
+    setMinimized(m => {
+      if (!m) setWide(false);
+      return !m;
+    });
+  }, []);
+
+  const style = !minimized && !wide && customWidth ? ({ '--gi-width': `${customWidth}px` } as React.CSSProperties) : undefined;
+  return { minimized, wide, resizing, style, onResizeStart, resetWidth, toggleWide, toggleMinimized };
+}
 
 const inspectorWidthKey = 'rho.graph.inspectorWidth.v1';
 const clampInspectorWidth = (w: number) => Math.max(360, Math.min(820, Math.round(w)));
@@ -98,17 +167,25 @@ export interface InspectorReplayBanner {
 
 // The person's own place to read what is chosen: a level of the work with what it holds, a step's
 // record as it was kept, a file with its kept version, or a statement with what it rests on.
-export function Inspector({ target, layers, open, process, turns, notesText, holds, newest, waiting, serverClaim, client, snapshot, principalId, workspace, cursor, agentOf, replayBanner, onStudio, onAgent, onSelect, onToggleLine, onOpenAll, onClose }: {
+export function Inspector({ target, layers, open, process, turns, notesText, holds, newest, waiting, serverClaim, client, snapshot, principalId, workspace, cursor, agentOf, replayBanner, cognitive, onStudio, onAgent, onSelect, onToggleLine, onOpenAll, onClose }: {
   target: Target; layers: WorkLayers; open: ReadonlySet<string>; process: Graph; turns: GraphTurn[]; notesText: string; holds: (path: string) => Holds | undefined; newest: (path: string) => GraphNode | undefined; waiting?: NonNullable<GraphNode['waiting']>; serverClaim?: ServerClaimSummary;
-  client: BrowserClient; snapshot: WorkspaceSnapshot; principalId?: string; workspace: () => string; cursor: number | null; agentOf: (conversationId: string) => string | undefined; replayBanner?: InspectorReplayBanner | null;
+  client: BrowserClient; snapshot: WorkspaceSnapshot; principalId?: string; workspace: () => string; cursor: number | null; agentOf: (conversationId: string) => string | undefined; replayBanner?: InspectorReplayBanner | null; cognitive?: CognitiveInspectorBridge;
   onStudio: (compositionId: string, viewId?: string) => void; onAgent: (conversationId?: string) => void; onSelect: (id: string) => void; onToggleLine: (id: string, wanted?: boolean) => void; onOpenAll: (id: string) => void; onClose: () => void;
 }) {
   const shell = useContext(ShellContext);
   const mapNotes = useContext(MapNotes);
   const [placing, setPlacing] = useState(false), [problem, setProblem] = useState('');
   const { minimized, wide, resizing, style, onResizeStart, resetWidth, toggleWide, toggleMinimized } = useInspectorLayout();
+  const localBodyRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = cognitive?.inspectorBodyRef ?? localBodyRef;
+  const writeGate = cognitive?.writeGate ?? resolveInspectorWriteGate({ trialActive: false, replayActive: cursor !== null });
+  useLayoutEffect(() => {
+    const top = cognitive?.restoredScrollTop ?? 0;
+    if (!minimized && top > 0 && bodyRef.current) bodyRef.current.scrollTop = top;
+  }, [minimized, cognitive?.restoredScrollTop, bodyRef]);
   void principalId;
   async function openFile(path: string) {
+    cognitive?.persistReturnState();
     setPlacing(true); setProblem('');
     try { const placed = await openInWorkspace(client, snapshot, workspace(), path); if (placed) onStudio(placed.compositionId, placed.viewId); else setProblem(uiText("Rho has no viewer for this kind of file yet.")); }
     catch (error) { setProblem(error instanceof Error ? error.message : uiText("Rho couldn't open this file in Studio — check Files or try again.")); }
@@ -146,7 +223,20 @@ export function Inspector({ target, layers, open, process, turns, notesText, hol
   const kind = directMilestone
     ? (directMilestone.kind === 'decision' ? uiText("Decision") : uiText("Discovery"))
     : openInq ? uiText("Open inquiry") : node ? (node.terminal ? (node.level === 'ask' ? uiText("Terminal") : uiText("Line of work · in a terminal")) : node.level === 'line' && node.quiet ? uiText("Conversation") : levelLabel[node.level]) : talk ? (talk.terminal ? uiText("Terminal") : uiText("Conversation")) : claim ? (claim.kind === 'finding' ? uiText("Finding") : uiText("Choice")) + (" " + uiText("· in the notes")) : fileLabel(category);
-  const icon = openInq ? 'spark' : node ? workIcon(node) : talk ? (talk.terminal ? 'monitor' : 'chat') : claim ? (claim.kind === 'finding' ? 'check' : 'updown') : fileIcon(category);
+  const claimVerdict = claim ? resolveClaimCognitiveVerdict(claim, layers.claims, serverClaim) : null;
+  const claimStatus = claim?.kind === 'finding' ? claimCheckStatus(claim) : null;
+  const icon = openInq ? 'spark' : node ? workIcon(node) : talk ? (talk.terminal ? 'monitor' : 'chat') : claim ? (claim.kind === 'finding' ? (claimVerdict?.verdict === 'conflict' || claimVerdict?.verdict === 'affected' || claimVerdict?.verdict === 'incomplete' ? 'info' : claimStatus === 'match' ? 'check' : 'document') : 'updown') : fileIcon(category);
+  const headIconTone = target.kind === 'file'
+    ? (category ?? 'other')
+    : node?.level === 'ask'
+      ? 'question'
+      : claimVerdict?.verdict === 'conflict'
+        ? 'bad'
+        : claimVerdict?.verdict === 'affected' || claimVerdict?.verdict === 'incomplete'
+          ? 'warn'
+          : claimVerdict?.verdict === 'checked-scoped'
+            ? 'good'
+            : 'run';
 
   return <aside
     className={'graph-inspector' + (minimized ? ' minimized' : '') + (wide ? ' wide' : '') + (resizing ? ' resizing' : '') + (replayBanner?.isLiveReplay ? ' replay-reader' : '')}
@@ -170,10 +260,15 @@ export function Inspector({ target, layers, open, process, turns, notesText, hol
       <span className="gr-replay-count">{replayBanner.counter}</span>
       {replayBanner.onBack && <button type="button" className="gr-replay-back" onClick={replayBanner.onBack}>{uiText("Back to replay")}</button>}
     </div>}
+    {cognitive?.trialActive && <div className="gr-replay-strip gi-trial-strip" role="status" data-trial-banner="active">
+      <span className="gr-replay-badge"><span>{uiText("Read-only trial")}</span></span>
+      <span>{uiText("Write actions disabled")}</span>
+      <button type="button" className="gr-replay-back" onClick={() => cognitive.toggleTrial(false)}>{uiText("Exit trial (Esc)")}</button>
+    </div>}
     <header className="graph-inspector-head">
       {directMilestone
         ? <span className={'gi-head-dot kind-' + directMilestone.kind} aria-hidden="true"><i /></span>
-        : <span className={'graph-node-icon tone-' + (target.kind === 'file' ? category ?? 'other' : node?.level === 'ask' ? 'question' : 'run')}><Icon name={icon} size={16} stroke={1.8} /></span>}
+        : <span className={'graph-node-icon tone-' + headIconTone}><Icon name={icon} size={16} stroke={1.8} /></span>}
       <div>
         <small>{kind}{directMilestone && mapNotes?.web ? ` · ${mapNotes.web.agent}` : ''}</small>
         <h2 title={title}>{title}</h2>
@@ -191,16 +286,16 @@ export function Inspector({ target, layers, open, process, turns, notesText, hol
         <button type="button" className="icon-button" aria-label={uiText("Close")} onClick={onClose}><Icon name="close" size={16} /></button>
       </div>
     </header>
-    {!minimized && <div className="graph-inspector-body">
+    {!minimized && <div ref={bodyRef} className="graph-inspector-body">
       {above.length > 0 && <nav className="lg-above" aria-label={uiText("Where this is")}>{above.map(id => <button key={id} className="graph-link" onClick={() => onSelect(id)}><span>{lineName(work(id)!)}</span></button>)}</nav>}
-      {cursor === null && noteId && node?.level !== 'line' && <NotePanel id={noteId} hideDirectMilestone={Boolean(directMilestone)} onAgent={onAgent} select={onSelect} />}
-      {waiting && <Choice key={waiting.permission} waiting={waiting} client={client} projectId={snapshot.project.id} />}
+      {!writeGate.disableWrites && noteId && node?.level !== 'line' && <NotePanel id={noteId} hideDirectMilestone={Boolean(directMilestone)} onAgent={onAgent} select={onSelect} />}
+      {!writeGate.disableWrites && waiting && <Choice key={waiting.permission} waiting={waiting} client={client} projectId={snapshot.project.id} />}
       {talk && <TalkSaid talk={talk} layers={layers} onAgent={onAgent} link={link} fileLink={fileLink} />}
-      {node?.level === 'line' && <LineSaid node={node} layers={layers} isOpen={open.has(node.id)} onToggle={() => onToggleLine(node.id)} onSelect={onSelect} onOpenAll={onOpenAll} onAgent={onAgent} link={link} notePanel={cursor === null && noteId ? <NotePanel id={noteId} hideDirectMilestone={Boolean(directMilestone)} onAgent={onAgent} select={onSelect} /> : null} />}
+      {node?.level === 'line' && <LineSaid node={node} layers={layers} isOpen={open.has(node.id)} onToggle={() => onToggleLine(node.id)} onSelect={onSelect} onOpenAll={onOpenAll} onAgent={onAgent} link={link} notePanel={!writeGate.disableWrites && noteId ? <NotePanel id={noteId} hideDirectMilestone={Boolean(directMilestone)} onAgent={onAgent} select={onSelect} /> : null} />}
       {node?.level === 'ask' && <section className="graph-said"><p className="graph-question">{node.text}</p>
         <p className="graph-facts">{[node.agent, askEnd(node), took(node) && (uiText("took") + " ") + took(node), plural(node.steps, 'recorded step')].filter(Boolean).join(' · ')}</p>
         {node.answer && <div className="graph-answer"><AgentMarkdown text={node.answer} streaming={node.state === 'running'} /></div>}
-        <div className="graph-actions">{!node.terminal && <button onClick={() => onAgent(node.conversationId)}><Icon name="prompt" size={15} />{uiText("Show the conversation")}</button>}{node.steps > 0 && <button onClick={() => onOpenAll(node.id)}><Icon name="list" size={15} />{uiText("Show every step")}</button>}</div>
+        <div className="graph-actions">{!node.terminal && <button onClick={() => onAgent(node.conversationId)}><Icon name="prompt" size={15} />{uiText("Show the conversation")}</button>}{!node.terminal && node.conversationId && cognitive && <button type="button" data-open-original-answer={node.conversationId} onClick={() => cognitive.openOriginalAnswer(node.conversationId!)}><Icon name="overview" size={15} />{uiText("Open original answer")}</button>}{node.steps > 0 && <button onClick={() => onOpenAll(node.id)}><Icon name="list" size={15} />{uiText("Show every step")}</button>}</div>
         {node.children.length > 0 && <details className="gi-disclosure" open={node.children.length <= 5}><summary>{uiText("What it did")} ({node.children.length})</summary><div className="gi-disclosure-body"><ol className="graph-relations">{node.children.map(id => link(id, workIcon(work(id)!), work(id)!.title, plural(work(id)!.steps, 'step')))}</ol></div></details>}</section>}
       {node?.level === 'activity' && <section className="graph-said">
         {directMilestone ? <>
@@ -222,20 +317,21 @@ export function Inspector({ target, layers, open, process, turns, notesText, hol
         </details>
       </section>}
       {node?.level === 'step' && <StepSaid node={node} turns={turns} layers={layers} client={client} snapshot={snapshot} cursor={cursor} fileLink={fileLink} />}
-      {claim && <ClaimSaid claim={claim} claimInquiry={claimInquiry} serverClaim={serverClaim} notesText={notesText} layers={layers} client={client} snapshot={snapshot} agentOf={agentOf} onAgent={onAgent} onSelect={onSelect} fileLink={fileLink} openPath={path => shell?.openPath?.(path)} onCompareClaim={shell?.compareStaleClaim} onOpenNotes={() => void openFile('project-notes.md')} />}
+      {claim && <ClaimSaid claim={claim} claimInquiry={claimInquiry} serverClaim={serverClaim} notesText={notesText} layers={layers} client={client} snapshot={snapshot} agentOf={agentOf} cognitive={cognitive} writeGate={writeGate} onAgent={onAgent} onSelect={onSelect} fileLink={fileLink} openPath={path => { cognitive?.persistReturnState(); shell?.openPath?.(path); }} onCompareClaim={shell?.compareStaleClaim ? sc => { cognitive?.persistReturnState(); shell.compareStaleClaim!(sc); } : undefined} onOpenNotes={() => void openFile('project-notes.md')} />}
       {openInq && <section className="graph-said">
         <p className="gi-synth-summary">{openInq.summary}</p>
         {openInq.alternative && <div className="synth-alt"><b>{uiText("Alternative & trade-off")}</b><span>{openInq.alternative}</span></div>}
         {openInq.files.length > 0 && <details className="gi-disclosure" open><summary>{uiText("Grounded project files")} ({openInq.files.length})</summary><div className="gi-disclosure-body"><ul className="graph-relations lg-file-list">{openInq.files.map(p => fileLink(p))}</ul></div></details>}
         {openInq.sources.filter(s => layers.nodes.has(s)).length > 0 && <details className="gi-disclosure"><summary>{uiText("Raw execution records")} ({openInq.sources.filter(s => layers.nodes.has(s)).length})</summary><div className="gi-disclosure-body"><ol className="graph-relations">{openInq.sources.filter(s => layers.nodes.has(s)).map(s => link(s, stepIcon(layers.nodes.get(s)!), layers.nodes.get(s)!.title))}</ol></div></details>}
-        {shell?.draftAgent && <div className="graph-actions"><button className="gi-ghost-action" onClick={() => {
+        {shell?.draftAgent && <div className="graph-actions"><button className="gi-ghost-action" disabled={writeGate.disableWrites} onClick={() => {
+          if (writeGate.disableWrites) return;
           onAgent('new');
           const fileRef = openInq.files.length ? ` (${openInq.files.join(', ')})` : '';
           shell.draftAgent!(snapshot.project.id, `${openInq.title} — ${openInq.summary}${fileRef}`);
         }}><Icon name="prompt" size={13} /><span>{uiText("Explore further with Agent")}</span></button></div>}
       </section>}
-      {target.kind === 'file' && <FileSaid path={target.path} line={line} layers={layers} process={process} node={newest(target.path)} holds={holds(target.path)} client={client} snapshot={snapshot} workspace={workspace} cursor={cursor} placing={placing} onOpen={() => void openFile(target.path)} onStudio={onStudio} onSelect={onSelect} onReview={id => shell?.openReview?.(id)} />}
-      {cursor === null && noteId && <NotePanel id={noteId} footerOnly onAgent={onAgent} select={onSelect} />}
+      {target.kind === 'file' && <FileSaid path={target.path} line={line} layers={layers} process={process} node={newest(target.path)} holds={holds(target.path)} client={client} snapshot={snapshot} workspace={workspace} cursor={cursor} placing={placing} onOpen={() => void openFile(target.path)} onStudio={onStudio} onSelect={onSelect} onReview={id => { cognitive?.persistReturnState(); shell?.openReview?.(id); }} />}
+      {!writeGate.disableWrites && noteId && <NotePanel id={noteId} footerOnly onAgent={onAgent} select={onSelect} />}
       {problem && <p className="canvas-note" role="alert">{problem}</p>}
     </div>}
   </aside>;
@@ -310,8 +406,11 @@ function LineSaid({ node, layers, isOpen, onToggle, onSelect, onOpenAll, onAgent
     {!node.section && !node.quiet && <p className="muted">{uiText("The notes have no section for this work, so nothing says what was concluded from it.")}</p>}
     {claims.length > 0 && <details className="gi-disclosure" open={claims.length <= 4}><summary>{uiText("Concluded in the notes")} ({claims.length})</summary><div className="gi-disclosure-body"><ul className="graph-relations lg-claims">{claims.map(c => {
       const updated = c.trace?.files.filter(f => f.later).length ?? 0;
-      const historyHint = updated > 0 ? uiText("{0} {1} with later updates", updated, updated === 1 ? uiText("file") : uiText("files")) : undefined;
-      return link(c.id, c.kind === 'finding' ? 'check' : 'updown', c.text, historyHint);
+      const historyHint = updated > 0 ? uiText("{0} {1} with later updates", updated, updated === 1 ? uiText("file") : uiText("files")) : '';
+      const status = c.kind === 'finding' ? claimCheckStatus(c) : null;
+      const statusLabel = status ? claimCheckLabel(status) : '';
+      const iconName: IconName = c.kind !== 'finding' ? 'updown' : status === 'conflict' || status === 'unknown' ? 'info' : status === 'match' ? 'check' : 'document';
+      return link(c.id, iconName, c.text, [statusLabel, historyHint].filter(Boolean).join(' · ') || undefined);
     })}</ul></div></details>}
     {files.made.length > 0 && <details className="gi-disclosure" open={files.made.length <= 5}><summary>{uiText("Made")} ({files.made.length})</summary><div className="gi-disclosure-body"><ul className="graph-relations">{files.made.map(f => link(node.id + '|' + f.path, fileIcon(layers.artifacts.get(f.path)?.category ?? null), f.path, f.existing ? uiText("was here before") : undefined))}</ul></div></details>}
     {(into.length > 0 || out.length > 0) && <details className="gi-disclosure"><summary>{into.length > 0 ? uiText("Builds on") : uiText("Built on by")} ({into.length + out.length})</summary><div className="gi-disclosure-body">
@@ -376,7 +475,7 @@ function StepSaid({ node, turns, layers, client, snapshot, cursor, fileLink }: {
 
 // A statement of the notes with the record behind it: the files it names as the versions kept
 // then, the steps that made them, and the step that wrote the statement.
-function ClaimSaid({ claim, claimInquiry, serverClaim, notesText, layers, client, snapshot, agentOf, onAgent, onSelect, fileLink, openPath, onCompareClaim, onOpenNotes }: { claim: Claim; claimInquiry?: import('../src/graph/map-notes.js').InquiryNode; serverClaim?: ServerClaimSummary; notesText: string; layers: WorkLayers; client: BrowserClient; snapshot: WorkspaceSnapshot; agentOf: (conversationId: string) => string | undefined;
+function ClaimSaid({ claim, claimInquiry, serverClaim, notesText, layers, client, snapshot, agentOf, cognitive, writeGate, onAgent, onSelect, fileLink, openPath, onCompareClaim, onOpenNotes }: { claim: Claim; claimInquiry?: import('../src/graph/map-notes.js').InquiryNode; serverClaim?: ServerClaimSummary; notesText: string; layers: WorkLayers; client: BrowserClient; snapshot: WorkspaceSnapshot; agentOf: (conversationId: string) => string | undefined; cognitive?: CognitiveInspectorBridge; writeGate: ReturnType<typeof resolveInspectorWriteGate>;
   onAgent: (conversationId?: string) => void; onSelect: (id: string) => void; fileLink: (path: string, note?: string) => ReactNode; openPath: (path: string) => void; onCompareClaim?: (claim: ServerClaimSummary) => void; onOpenNotes: () => void }) {
   const birthCutoff = claim.substantiveAt ?? claim.trace?.written?.at ?? Infinity;
   // Trace provenance up to the claim's substantive birth time so later overwrites don't masquerade
@@ -388,9 +487,13 @@ function ClaimSaid({ claim, claimInquiry, serverClaim, notesText, layers, client
   const updatedFiles = claim.trace?.files.filter(f => f.later) ?? [];
   const tableDiff = useMemo(() => (serverClaim && onCompareClaim ? staleTable(serverClaim, snapshot) : null), [serverClaim, onCompareClaim, snapshot]);
   const resolvedLine = useMemo(() => claim.quote && notesText ? resolveQuoteLine(notesText, claim.quote, claim.statement.line) + 1 : claim.statement.line + 1, [claim, notesText]);
-  return <section className="graph-said meaning-said">
-    {claim.kind === 'choice' ? <ChoiceOptions statement={claim.statement} trace={claim.trace} conversationId={line?.section?.conversationId ?? null} client={client} projectId={snapshot.project.id} onPath={openPath} onSent={id => onAgent(id)} />
-      : <p className="meaning-statement">{claim.text}</p>}
+  const conversationId = written?.conversationId
+    ?? line?.section?.conversationId
+    ?? line?.conversations?.find(c => !c.startsWith('terminal:') && !c.startsWith('console:') && !c.startsWith('notebook:'))
+    ?? null;
+  const fallbackGroup = useMemo(() => cognitive?.trialGroup ?? buildColumnTrialGroup({ projectId: snapshot.project.id, claim, allClaims: layers.claims }), [cognitive?.trialGroup, snapshot.project.id, claim, layers.claims]);
+  const fallbackEval = useMemo(() => cognitive?.trialEvaluation ?? evaluateColumnTrial(fallbackGroup, []), [cognitive?.trialEvaluation, fallbackGroup]);
+  const extraChildren = <>
     {claimInquiry?.metrics && claimInquiry.metrics.length > 0 && <p className="synth-metrics">{claimInquiry.metrics.join('  ·  ')}</p>}
     {claimInquiry?.alternative && <div className="synth-alt"><b>{uiText("Alternative & trade-off")}</b><span>{claimInquiry.alternative}</span></div>}
     {updatedFiles.length > 0 && <div className="claim-history-box">
@@ -420,7 +523,12 @@ function ClaimSaid({ claim, claimInquiry, serverClaim, notesText, layers, client
         </li>;
       })}</ul>
     </div>}
-    <ClaimEvidence client={client} snapshot={snapshot} claim={claim} />
+    {claim.consistency ? (
+      <details className="gi-disclosure" open={claim.consistency.status !== 'match'}>
+        <summary>{uiText("Recorded snapshots & run history")}</summary>
+        <div className="gi-disclosure-body"><ClaimEvidence client={client} snapshot={snapshot} claim={claim} /></div>
+      </details>
+    ) : <ClaimEvidence client={client} snapshot={snapshot} claim={claim} />}
     {claim.paths.length > 0 ? <details className="gi-disclosure">
       <summary>{uiText("Rests on")} ({claim.paths.length})</summary>
       <div className="gi-disclosure-body">
@@ -443,9 +551,35 @@ function ClaimSaid({ claim, claimInquiry, serverClaim, notesText, layers, client
           : <p className="graph-facts">{uiText("No recorded step made")} {claim.paths.length === 1 ? uiText("this file") : uiText("these files")}.</p>)}
         <p className="graph-facts">{written ? <>{uiText("Written by")} {agentOf(written.conversationId) ?? uiText("the Agent")} {uiText("at")} {clock(written.at, true)} (line {resolvedLine}).</>
           : <>{uiText("In project-notes.md (line")} {resolvedLine}).</>}</p>
-        <div className="graph-actions"><button onClick={onOpenNotes}><Icon name="document" size={14} />{uiText("Open project notes (line")} {resolvedLine})</button>{claim.written && <button onClick={() => onSelect(claim.written!)}><Icon name="graph" size={14} />{uiText("Show the step that wrote it")}</button>}</div>
+        {claim.written && <div className="graph-actions"><button onClick={() => onSelect(claim.written!)}><Icon name="graph" size={14} />{uiText("Show the step that wrote it")}</button></div>}
       </div>
     </details>
+  </>;
+  return <section className="graph-said meaning-said">
+    <ClaimCognitiveInspector
+      claim={claim}
+      allClaims={layers.claims}
+      serverClaim={serverClaim}
+      notesText={notesText}
+      conversationId={conversationId}
+      client={client}
+      snapshot={snapshot}
+      trialGroup={fallbackGroup}
+      trialEvaluation={fallbackEval}
+      trialActive={Boolean(cognitive?.trialActive)}
+      excludedColumns={cognitive?.excludedColumns ?? []}
+      writeGate={writeGate}
+      onToggleTrial={next => cognitive?.toggleTrial(next)}
+      onToggleTrialColumn={col => cognitive?.toggleTrialColumn(col)}
+      onClearTrial={() => cognitive?.clearTrial()}
+      onPath={openPath}
+      onSelectClaim={onSelect}
+      onOpenOriginalAnswer={cognitive?.openOriginalAnswer}
+      onOpenNotes={onOpenNotes}
+      onAgent={onAgent}
+      resolvedLine={resolvedLine}
+      extraChildren={extraChildren}
+    />
   </section>;
 }
 
@@ -640,7 +774,11 @@ function FileSaid({ path, line, layers, process, node, holds, client, snapshot, 
     </div>
     {related.slice(1).map((t: any) => <button key={t.annotationId} onClick={() => onReview(t.annotationId)}>{uiText("Review:")} {t.messages[0].draft.text.slice(0, 70)}</button>)}
     {node && !node.exists && <p className="muted">{uiText("This file was not in the project folders when they were last read. It may have been moved or removed.")}</p>}
-    {claims.length > 0 && <details className="gi-disclosure"><summary>{uiText("Concluded from it")} ({claims.length})</summary><div className="gi-disclosure-body"><ul className="graph-relations lg-claims">{claims.map(c => <li key={c.id}><button className="graph-link" onClick={() => onSelect(c.id)}><Icon name={c.kind === 'finding' ? 'check' : 'updown'} size={14} /><span>{c.text}</span></button></li>)}</ul></div></details>}
+    {claims.length > 0 && <details className="gi-disclosure"><summary>{uiText("Concluded from it")} ({claims.length})</summary><div className="gi-disclosure-body"><ul className="graph-relations lg-claims">{claims.map(c => {
+      const status = c.kind === 'finding' ? claimCheckStatus(c) : null;
+      const iconName: IconName = c.kind !== 'finding' ? 'updown' : status === 'conflict' || status === 'unknown' ? 'info' : status === 'match' ? 'check' : 'document';
+      return <li key={c.id}><button className="graph-link" onClick={() => onSelect(c.id)}><Icon name={iconName} size={14} /><span>{c.text}</span></button></li>;
+    })}</ul></div></details>}
     {touches.length > 0 && <details className="gi-disclosure"><summary>{uiText("What happened to it")} ({touches.length})</summary><div className="gi-disclosure-body"><ol className="graph-history">{touches.map((t, i) => { const w = layers.nodes.get(t.work), other = lineOf(t.work), basisNote = touchBasisNote(t); return <li key={i} className={t.verb === 'concurrent_changed' ? 'concurrent' : undefined}><time>{clock(t.at)}</time><span>{t.verb === 'concurrent_changed' ? uiText("concurrent change") : t.verb}{basisNote ? ' · ' + basisNote : ''}{other && line && other !== line.id ? (" " + uiText("· in") + " ") + layers.nodes.get(other)!.title : ''}</span>{w && <button className="graph-link" onClick={() => onSelect(w.id)}>{w.title}</button>}</li>; })}</ol></div></details>}
   </>;
 }

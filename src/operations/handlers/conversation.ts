@@ -3,13 +3,13 @@ import { localBrowserId } from '../../browser-access.js';
 import { packExternalContinuation } from '../../conversations.js';
 import { type ServicePorts, type ProjectCall } from '../context.js';
 
-export async function conversationRead(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+export async function conversationRead(this: ServicePorts, { principal, b, p, owners }: ProjectCall): Promise<unknown> {
   requireThat(
     principal.id === localBrowserId,
     'unauthorized',
     'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.',
   );
-  return this.conversations.read(p, b);
+  return this.conversations.read(p, b, owners.documents);
 }
 
 export async function conversationBranchRead(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
@@ -50,13 +50,13 @@ export async function conversationStop(this: ServicePorts, { principal, b, p }: 
   return this.conversations.stop(p, principal.id, b);
 }
 
-export async function conversationDecide(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+export async function conversationDecide(this: ServicePorts, { principal, b, p, owners }: ProjectCall): Promise<unknown> {
   requireThat(
     principal.id === localBrowserId,
     'unauthorized',
     'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.',
   );
-  return this.conversations.decide(p, principal.id, b);
+  return this.conversations.decide(p, principal.id, b, owners.documents);
 }
 
 export async function conversationList(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
@@ -268,4 +268,63 @@ export async function conversationAgentsRemove(this: ServicePorts, { principal, 
   );
   this.plugins.need('agent');
   return this.conversations.removeAgent(b);
+}
+
+export async function conversationCode(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(
+    principal.id === localBrowserId || principal.id === 'operator',
+    'unauthorized',
+    'Inline AI code generation belongs to the person at this machine. Open Rho in a browser on this machine.',
+  );
+  this.plugins.need('agent');
+  let context: import('../../conversation/code.js').CodeAssistContext | undefined;
+  if (this.plugins.availableIds().includes('kernel')) {
+    const read = await this.hosts.readKernel(p, 24).catch(() => null);
+    if (read) {
+      const nb = typeof b.notebook === 'string' && b.notebook ? b.notebook : null;
+      const lang = b.language === 'python' ? 'python' : 'r';
+      const sessions = (read.sessions ?? []).filter((s: any) => s.language === lang && (s.notebook ?? null) === nb);
+      const latestSession = sessions.sort((a: any, c: any) => String(c.startedAt ?? '').localeCompare(String(a.startedAt ?? '')))[0];
+      const liveVars = latestSession && latestSession.state !== 'ended'
+        ? (latestSession.variables ?? [])
+        : ((read.checkpoints ?? [])
+            .filter((cp: any) => cp.language === lang && (cp.notebook ?? null) === nb)
+            .sort((a: any, c: any) => String(c.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0]?.variables ?? []);
+      const recentCells = (read.cells ?? [])
+        .filter((cell: any) => cell.language === lang && (cell.notebook ?? null) === nb)
+        .slice(-5)
+        .map((cell: any) => {
+          const outs = Array.isArray(cell.outputs) ? cell.outputs : [];
+          const errOut = outs.findLast((o: any) => o.kind === 'error' && o.text)?.text;
+          const stdOut = outs.filter((o: any) => o.kind === 'stdout' && o.text).map((o: any) => o.text).join('').trim();
+          return {
+            number: Number(cell.number ?? 0),
+            purpose: typeof cell.purpose === 'string' ? cell.purpose : null,
+            code: String(cell.code ?? ''),
+            state: String(cell.state ?? 'done'),
+            ...(stdOut ? { output: stdOut } : {}),
+            ...(errOut || cell.problem ? { error: String(errOut ?? cell.problem) } : {}),
+          };
+        });
+      context = {
+        variables: liveVars.slice(0, 24).map((v: any) => ({
+          name: String(v.name ?? ''),
+          type: String(v.type ?? ''),
+          ...(v.size ? { size: String(v.size) } : {}),
+          ...(v.summary ? { summary: String(v.summary) } : {}),
+        })).filter((v: any) => v.name),
+        recentCells,
+      };
+    }
+  }
+  return this.conversations.code(p, {
+    mode: b.mode,
+    language: b.language,
+    intent: b.intent,
+    currentCode: b.currentCode,
+    notebook: b.notebook,
+    backend: b.backend,
+    locale: b.locale,
+    context,
+  });
 }

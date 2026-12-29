@@ -11,7 +11,7 @@ function relativeTime(iso: string | null, now: number): string {
   if (!iso) return '';
   const ms = Math.max(0, now - Date.parse(iso));
   if (!Number.isFinite(ms)) return '';
-  if (ms < 5_000) return 'now';
+  if (ms < 5_000) return uiText("just now");
   if (ms < 60_000) return Math.floor(ms / 1000) + uiText("s ago");
   if (ms < 3_600_000) return Math.floor(ms / 60_000) + uiText("m ago");
   if (ms < 86_400_000) return Math.floor(ms / 3_600_000) + uiText("h ago");
@@ -44,6 +44,7 @@ export function shouldShowStudioAgentsBar(summary: StudioAgentsSummary, shownPro
 export function StudioAgentsBar({
   projectId,
   summary,
+  runningSessions, detailedSessions, pendingSessions,
   shownProcess,
   arrangeable,
   onOpenConversationStudio,
@@ -57,6 +58,9 @@ export function StudioAgentsBar({
 }: {
   projectId: string;
   summary: StudioAgentsSummary;
+  runningSessions: number;
+  detailedSessions: number;
+  pendingSessions: number;
   shownProcess: string | null;
   arrangeable: boolean;
   onOpenConversationStudio: (conversationId: string) => void;
@@ -84,7 +88,9 @@ export function StudioAgentsBar({
 
   if (!shouldShowStudioAgentsBar(summary, shownProcess)) return null;
 
-  const operatingCount = summary.operatingItems.length;
+  const waitingCount = pendingSessions;
+  const limited = runningSessions > detailedSessions;
+  const operatingCount = visibleAgents.filter(a => a.status === 'operating').length;
   const rejectedCount = visibleAgents.filter(a => a.status === 'rejected').length;
   const totalOps = Object.values(summary.operationsByAgent).reduce((sum, list) => sum + list.length, 0);
 
@@ -104,14 +110,15 @@ export function StudioAgentsBar({
 
   return (
     <div ref={barRef} className="studio-agents-bar" role="region" aria-label={uiText("Active Agents in Studio")}>
-      <div className={'studio-agents-lead' + (operatingCount > 0 ? ' operating' : rejectedCount > 0 ? ' warn' : '')}>
-        {operatingCount > 0 ? <span className="pulse-dot" aria-hidden="true" /> : <span className={'status-dot ' + (rejectedCount > 0 ? 'warn' : 'live')} aria-hidden="true" />}
+      <div className={'studio-agents-lead' + (waitingCount || !operatingCount ? ' warn' : ' operating')}>
+        {waitingCount > 0 && <span className="status-dot warn" aria-hidden="true" />}
+        {!waitingCount && operatingCount > 0 && <span className="pulse-dot" aria-hidden="true" />}
         <span>
-          {operatingCount > 0
-            ? <><RollingNumber value={operatingCount} /> {uiText("operating")}</>
-            : rejectedCount > 0
-              ? <><RollingNumber value={rejectedCount} /> {uiText("refused")}</>
-              : <><RollingNumber value={summary.items.length} /> {summary.items.length === 1 ? 'Agent' : uiText("Agents")}</>}
+          {waitingCount > 0 && uiText("{0} awaiting input", waitingCount)}
+          {waitingCount > 0 && (operatingCount > 0 || limited) && ' · '}
+          {limited ? uiText("Session details {0}/{1}", detailedSessions, runningSessions)
+            : operatingCount > 0 ? <><RollingNumber value={operatingCount} /> {uiText("operating")}</>
+            : !waitingCount && <><RollingNumber value={rejectedCount} /> {uiText("refused")}</>}
         </span>
       </div>
 
@@ -204,8 +211,9 @@ export function StudioAgentsBar({
                     >
                       <Icon name="file" size={13} />
                       <span className="studio-agent-pop-path" title={file.path}>{file.path}</span>
-                      <span className={'studio-agent-pop-verb' + (file.outcome === 'rejected' ? ' warn' : file.live ? ' live' : '')}>
-                        {file.verb}
+                      <span className={'studio-agent-pop-verb' + (file.outcome === 'failed' || file.outcome === 'rejected' ? ' warn' : file.live ? ' live' : '')}>
+                        {file.outcome === 'rejected' ? uiText("Unsuccessful") : file.outcome === 'failed' ? uiText("Failed")
+                          : file.outcome === 'unknown' ? uiText("Unknown") : file.verb === 'Read' ? uiText("Read") : file.verb}
                       </span>
                     </button>
                   </li>

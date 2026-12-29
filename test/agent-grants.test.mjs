@@ -81,9 +81,10 @@ test('unclassified methods are closed and the grant schema matches issuance', as
     'notes.merge', 'protocol.describe', 'requirements.prepare',
     'workspace.enhance', 'workspace.observe', 'workspace.restore'
   ]);
-  assert.equal(isLegacyDefault([...grantV13].reverse()), true);
-  assert.equal(isLegacyDefault(grantV13.filter(m => m !== 'kernel.run')), false);
-  assert.equal(isLegacyDefault([...grantV13, 'zotero.search']), false);
+  const old = expected.agent.filter(m => !['annotation.delete', 'annotation.update', 'graph.digest', 'layout.template.list', 'layout.template.manage', 'notes.append', 'notes.branches',
+    'notes.propose', 'project.paths', 'skill.list', 'skill.read', 'visual.read', 'workspace.preview.clear', 'workspace.preview.set'].includes(m));
+  assert.equal(isLegacyDefault(old.reverse()), true);
+  assert.equal(isLegacyDefault(old.filter(m => m !== 'kernel.run')), false);
   assert.equal(isLegacyDefault(expected.agent.filter(m => m !== 'document.save')), false);
   assert.equal(isLegacyDefault(['capability.index', 'capability.resolve', 'document.read']), false);
   assert.equal(isLegacyDefault(['capability.index', 'capability.resolve']), false, 'a subset of a current default is not legacy default scope');

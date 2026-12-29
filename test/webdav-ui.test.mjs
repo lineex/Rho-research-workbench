@@ -54,6 +54,7 @@ test('WebDAV settings keep secrets out of markup, require consent, and stay hidd
   await page.goto(service.url);
   await menu.click();
   await page.getByRole('menuitem', { name: 'WebDAV 同步' }).click();
+  await dialog.getByText('配置一次，重装后即可恢复').waitFor();
   await dialog.getByRole('alert').getByText('Check saved WebDAV settings.').waitFor();
   await field('WebDAV 目录地址').fill('https://dav.example.org/资料/');
   await dialog.getByRole('alert').waitFor({ state: 'hidden' });
@@ -100,6 +101,13 @@ test('WebDAV settings keep secrets out of markup, require consent, and stay hidd
   await capture('webdav-synced');
   await button('查看快照').click();
   await button('恢复副本').click();
+  assert.equal(calls.at(-1).action, 'preview');
+  await button('确认恢复').click();
+  await dialog.getByText(folder).waitFor();
+  assert.deepEqual(calls.at(-1), { action: 'restore', input: { id: snapshot.id } });
+  await button('恢复最新备份').click();
+  await button('确认恢复').waitFor();
+  await capture('webdav-latest-confirm');
   assert.equal(calls.at(-1).action, 'preview');
   await button('确认恢复').click();
   await dialog.getByText(folder).waitFor();
@@ -189,6 +197,29 @@ test('WebDAV in the project UI uploads a real snapshot and restores a separate c
   assert.ok(last.uploaded > 0 && dav.files.has('index.json'));
   await dialog.getByText(/新上传数据块/).waitFor();
   await capture('uploaded');
+  if (process.platform === 'win32') {
+    // A fresh service process with the same retained user-data/state folder
+    // models reinstalling the app without purging Rho's local data.
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    await service.close();
+    service = await new RhoService({ root, stateDir, example: false, coreBinary: '/missing', rscript: '/missing' }).start();
+    await page.goto(service.url + '/#project=' + project.id + '&page=overview');
+    await page.locator('.application[data-rho-phase="live"]').waitFor();
+    await page.getByRole('heading', { name: '测试文档', exact: true }).waitFor();
+    await page.locator('.nav-tools-trigger:visible').first().click();
+    await page.getByRole('menuitem', { name: 'WebDAV 同步' }).click();
+    await button('恢复最新备份').waitFor();
+    assert.equal(await field('WebDAV 目录地址').count(), 0, 'saved profile loads without setup fields');
+    await submit('恢复最新备份', 'preview');
+    await button('确认恢复').waitFor();
+    await capture('live-reinstall-confirm');
+    const restoredAfterRestart = await submit('确认恢复', 'restore');
+    const restartProjects = JSON.parse(await readFile(join(restoredAfterRestart.last.folder, 'projects.json'), 'utf8'));
+    const restartEntry = restartProjects.find(p => p.id === project.id);
+    assert.ok(restartEntry);
+    assert.equal(await readFile(join(restoredAfterRestart.last.folder, restartEntry.folder, filename), 'utf8'), '第一版');
+  }
   await writeFile(original, '第二版');
   const { versions } = await submit('查看快照', 'preview');
   assert.equal(versions.length, 1);

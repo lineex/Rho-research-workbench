@@ -14,7 +14,9 @@ export type ProjectSummary = RhoOutput<'project.list'>[number];
 import type { EntryPresentation, PluginPresentation } from '@rho-workspace/plugin-contracts';
 import type { RhoInput, RhoMethod, RhoOperationError, RhoOutput } from './contracts/contract.generated.js';
 import type { TaskMapState } from './task-frame.js';
+import type { StickyIntentInputNote, StickyIntentItem, StickyIntentResult } from './conversation/sticky-intent.js';
 export type { TaskMapState } from './task-frame.js';
+export type { StickyIntentInputNote, StickyIntentItem, StickyIntentResult };
 export type { EntryPresentation, PluginPresentation } from '@rho-workspace/plugin-contracts';
 export interface NativeAvailability { state: 'present' | 'missing' | 'unknown'; tool: string; scope: string; checkedAt: string; methods: string[]; title?: string; body?: string }
 export interface PluginSkill { id: string; version: string; digest: string; presentation?: EntryPresentation }
@@ -65,78 +67,21 @@ export type ProjectRuns = RhoOutput<'project.runs'>;
 export type ProjectEntries = RhoOutput<'project.entries'>;
 export type DoctorReport = RhoOutput<'project.doctor'>;
 
-export type BrowserProcessRole = 'rho-service' | 'kernel-supervisor' | 'kernel-runner' | 'core-host';
-export type BrowserProcessHealth = 'healthy' | 'stale-build' | 'detached' | 'orphaned';
-export interface BrowserProcessEntry {
-  pid: number;
-  ppid?: number | null;
-  childPid?: number | null;
-  role: BrowserProcessRole;
-  health: BrowserProcessHealth;
-  reason: string;
-  source: Array<'registry' | 'running' | 'lease' | 'os'>;
-  registered: boolean;
-  osVerified: boolean;
-  startedAt?: string;
-  detachedAt?: string | null;
-  uptimeMs?: number;
-  profile?: string;
-  stateDir?: string;
-  url?: string;
-  projectRoot?: string;
-  sessionId?: string;
-  language?: 'r' | 'python';
-  notebook?: string;
-  buildId?: string;
-  currentBuildId?: string;
-  staleBuild?: boolean;
-  leaseFile?: string;
-  socketPath?: string;
-  ephemeral?: boolean;
-  command?: string;
-}
-export interface BrowserProcessStaleRecord {
-  kind: 'process' | 'running' | 'lease';
-  path: string;
-  pid: number | null;
-  reason: 'exited' | 'pid-reused' | 'invalid';
-}
-export interface BrowserProcessReport {
-  generatedAt: string;
-  osScanAvailable: boolean;
+import type {
+  LocalAppIcon, LocalAppSummary, SaveLocalAppInput as AppInput, RhoProcessReport, PruneReport,
+} from './browser-management-types.js';
+export type {
+  LocalAppIcon, LocalAppSummary,
+  RhoProcessRole as BrowserProcessRole, RhoProcessHealth as BrowserProcessHealth, RhoProcessEntry as BrowserProcessEntry,
+  StaleRecordEntry as BrowserProcessStaleRecord, PruneAction as BrowserProcessAction,
+} from './browser-management-types.js';
+
+export interface BrowserProcessReport extends RhoProcessReport {
   currentPid: number;
   currentStateDir: string;
   currentUrl: string;
-  processes: BrowserProcessEntry[];
-  staleRecords: BrowserProcessStaleRecord[];
-  orphanSockets: string[];
-  summary: {
-    total: number;
-    healthy: number;
-    staleBuild: number;
-    detached: number;
-    orphaned: number;
-    staleRecords: number;
-    orphanSockets: number;
-  };
 }
-export interface BrowserProcessAction {
-  kind: 'process' | 'stale-record' | 'orphan-socket';
-  target: string;
-  pid?: number;
-  childPid?: number | null;
-  role?: BrowserProcessRole;
-  health?: BrowserProcessHealth;
-  reason: string;
-  result?: 'stopped' | 'removed' | 'failed' | 'skipped';
-  method?: string;
-  detail?: string;
-}
-export interface BrowserProcessPruneReport {
-  dryRun: boolean;
-  generatedAt: string;
-  candidates: BrowserProcessAction[];
-  applied: BrowserProcessAction[];
+export interface BrowserProcessPruneReport extends PruneReport {
   stopped?: boolean;
   report: BrowserProcessReport;
 }
@@ -148,131 +93,15 @@ export interface BrowserProcessRestartReply {
   url: string;
   buildId?: string;
 }
-export type WebdavAction = 'status' | 'test' | 'save' | 'sync' | 'preview' | 'restore' | 'forget';
-export interface WebdavStatus {
-  configured: boolean; url: string; username: string; intervalMinutes: number; includeExternal: boolean;
-  hasPassword: boolean; persistent: boolean; root: string; projects: number; external: number;
-  scope?: Array<{ id: string; name: string; external: boolean }>;
-  busy: string; error?: string;
-  last?: { at: string; action: string; files: number; bytes: number; uploaded: number; skipped: number; folder?: string; version?: string };
-  versions?: Array<{ id: string; at: string; files: number; bytes: number }>;
-}
-export type LocalAppIcon =
-  | 'grid'
-  | 'server'
-  | 'chart'
-  | 'prompt'
-  | 'globe'
-  | 'layers'
-  | 'spark'
-  | 'monitor'
-  | 'workflow';
-export interface LocalAppSummary {
-  id: string;
-  kind: 'builtin-hoploom' | 'custom';
-  name: string;
-  description: string;
-  icon: LocalAppIcon;
-  available: boolean;
-  unavailableReason?: string;
-  url?: string;
-  command?: string;
-  cwd?: string;
-  status: 'stopped' | 'starting' | 'running' | 'error';
-  managed: boolean;
-  pid?: number;
-  startedAt?: string;
-  lastError?: string;
-  logsTail?: string;
-  embedUrl?: string;
-}
-export interface SaveLocalAppInput {
-  id?: string;
-  name: string;
-  url: string;
-  command?: string;
-  cwd?: string;
+export interface SaveLocalAppInput extends AppInput {
   icon?: LocalAppIcon;
-  description?: string;
 }
-export type LocalMcpSourceId =
-  | 'project-mcp'
-  | 'claude-project'
-  | 'claude-code'
-  | 'codex'
-  | 'antigravity'
-  | 'cursor'
-  | 'cursor-project'
-  | 'opencode'
-  | 'opencode-project'
-  | 'gemini-cli'
-  | 'workbuddy'
-  | 'codebuddy'
-  | 'claude-desktop'
-  | 'deepseek-harness';
-export type LocalMcpTransport = 'stdio' | 'http' | 'sse' | 'unknown';
-export interface LocalMcpSourceSummary {
-  id: LocalMcpSourceId;
-  label: string;
-  agent: string;
-  scope: 'project' | 'user';
-  path: string;
-  exists: boolean;
-  writable: boolean;
-  format: 'mcpServers-json' | 'claude-project-json' | 'opencode-json' | 'codex-toml' | 'dsh-yaml';
-  serverCount: number;
-  problem?: string;
-}
-export interface LocalMcpServerSummary {
-  id: string;
-  sourceId: LocalMcpSourceId;
-  sourceLabel: string;
-  agent: string;
-  scope: 'project' | 'user';
-  configPath: string;
-  writable: boolean;
-  name: string;
-  transport: LocalMcpTransport;
-  enabled: boolean;
-  command?: string;
-  args?: string[];
-  url?: string;
-  cwd?: string;
-  envKeys: string[];
-  headerKeys: string[];
-  isRhoServer: boolean;
-}
-export interface LocalMcpInventory {
-  sources: LocalMcpSourceSummary[];
-  servers: LocalMcpServerSummary[];
-  scannedAt: string;
-}
-export interface SaveLocalMcpInput {
-  projectId?: string;
-  sourceId: LocalMcpSourceId;
-  name: string;
-  previousName?: string;
-  transport: 'stdio' | 'http' | 'sse';
-  command?: string;
-  args?: string[];
-  url?: string;
-  cwd?: string;
-  enabled?: boolean;
-  env?: Record<string, string | null>;
-  headers?: Record<string, string | null>;
-}
-export interface TestLocalMcpResult {
-  ok: boolean;
-  transport: LocalMcpTransport;
-  latencyMs: number;
-  status?: number;
-  protocolVersion?: string;
-  serverInfo?: { name: string; version?: string };
-  toolCount?: number;
-  tools?: Array<{ name: string; description?: string }>;
-  note?: string;
-  error?: string;
-}
+import type { LocalMcpSourceId, LocalMcpInventory as ServerInventory, SaveLocalMcpInput as ServerInput,
+  TestLocalMcpResult } from './local-mcp/types.js';
+export type { LocalMcpSourceId, LocalMcpTransport, LocalMcpSource as LocalMcpSourceSummary,
+  LocalMcpServer as LocalMcpServerSummary, TestLocalMcpResult } from './local-mcp/types.js';
+export type LocalMcpInventory = Omit<ServerInventory, 'limits'>;
+export type SaveLocalMcpInput = ServerInput & { projectId?: string };
 // The error half of the envelope comes from the contract's published error object.
 
 // Owner paths carry the host separator, so a Windows root arrives as C:\work\atlas.
@@ -324,6 +153,9 @@ export class BrowserClient {
     const result = await response.json();
     if (!result.ok) throw new BrowserApiError(result.error);
     return result.value as RhoOutput<M>;
+  }
+  async projectDefaults(signal?: AbortSignal): Promise<{ root: string; label: string }> {
+    return this.browserPost('/api/browser/projects/defaults', {}, signal);
   }
   async processes(input: { scanOs?: boolean } = {}, signal?: AbortSignal): Promise<BrowserProcessReport> {
     return this.browserPost('/api/browser/processes/list', input, signal);
@@ -386,10 +218,6 @@ export class BrowserClient {
   async restartService(input: { ifStale?: boolean; stopSessions?: boolean } = {}, signal?: AbortSignal): Promise<BrowserProcessRestartReply> {
     return this.browserPost('/api/browser/processes/restart', input, signal);
   }
-  async webdav(action: WebdavAction, input: Record<string, unknown> = {}, signal?: AbortSignal): Promise<WebdavStatus> {
-    const transfer = action === 'sync' || action === 'restore';
-    return this.browserPost('/api/browser/webdav/' + action, input, signal ?? AbortSignal.timeout(transfer ? 6 * 3600_000 : 90_000));
-  }
   async localAppsList(signal?: AbortSignal): Promise<{ apps: LocalAppSummary[] }> {
     return this.browserPost('/api/browser/apps/list', {}, signal);
   }
@@ -411,17 +239,23 @@ export class BrowserClient {
   async localMcpSave(input: SaveLocalMcpInput, signal?: AbortSignal): Promise<LocalMcpInventory> {
     return this.browserPost('/api/browser/mcp/save', input as unknown as Record<string, unknown>, signal);
   }
-  async localMcpToggle(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string; enabled: boolean }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+  async localMcpToggle(input: { expectedVersion?: string; projectId?: string; sourceId: LocalMcpSourceId; name: string; enabled: boolean }, signal?: AbortSignal): Promise<LocalMcpInventory> {
     return this.browserPost('/api/browser/mcp/toggle', input, signal);
   }
-  async localMcpRemove(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+  async localMcpRemove(input: { expectedVersion?: string; projectId?: string; sourceId: LocalMcpSourceId; name: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
     return this.browserPost('/api/browser/mcp/remove', input, signal);
   }
-  async localMcpSync(input: { projectId?: string; fromSourceId: LocalMcpSourceId; toSourceId: LocalMcpSourceId; name: string; targetName?: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
+  async localMcpSync(input: { expectedVersion?: string; fromVersion?: string; projectId?: string; fromSourceId: LocalMcpSourceId; toSourceId: LocalMcpSourceId; name: string; targetName?: string }, signal?: AbortSignal): Promise<LocalMcpInventory> {
     return this.browserPost('/api/browser/mcp/sync', input, signal);
   }
   async localMcpTest(input: { projectId?: string; sourceId: LocalMcpSourceId; name: string }, signal?: AbortSignal): Promise<TestLocalMcpResult> {
     return this.browserPost('/api/browser/mcp/test', input, signal);
+  }
+  async synthesizeStickyIntents(
+    input: { projectId: string; notes: StickyIntentInputNote[]; locale?: string; backend?: string },
+    signal?: AbortSignal,
+  ): Promise<StickyIntentResult> {
+    return this.browserPost('/api/browser/notes/intent', input as unknown as Record<string, unknown>, signal ?? AbortSignal.timeout(55_000));
   }
   private async browserPost<T>(pathname: string, input: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
     const fetcher = this.fetcher;

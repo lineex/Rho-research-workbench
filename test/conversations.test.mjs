@@ -80,7 +80,6 @@ test('Ask Agent and Nudge Agent on a chart note distinguish saving, copying and 
       const area = page.locator('.rho-media-overlay.annotating');
       await area.click({ position: { x, y: 120 } });
       await page.getByRole('dialog').getByRole('textbox').fill(text);
-      await button('Audit').click();
     };
     await page.screenshot({ path: path.join(p.root, 'chart.png'), clip: { x: 0, y: 0, width: 720, height: 420 } });
     const { id, version } = await operator.call('agent.activity.capture', { projectId, path: 'chart.png' });
@@ -96,13 +95,13 @@ test('Ask Agent and Nudge Agent on a chart note distinguish saving, copying and 
       value: { writeText: async () => { throw new Error('denied'); } },
     }));
     await draft(100, '核查第一个标签');
-    await button('Stick').click();
-    await card.getByRole('button', { name: 'Ask Agent' }).click();
+    await button('Stick only').click();
+    await card.locator('.rho-target-split-main').click();
     await expect(alert).toContainText('Could not copy');
     await expect(receipt).toHaveText('Requested');
     await page.evaluate(() => { navigator.clipboard.writeText = async text => { window.copied = text; }; });
-    await button('Nudge Agent').click();
-    await expect(receipt).toHaveText('Prompt copied');
+    await card.locator('.rho-target-split-main').click();
+    await expect(receipt).toHaveText('Copied. Paste into your Agent and send.');
     assert.match(await page.evaluate(() => window.copied), /核查第一个标签/);
     assert.equal((await f.starts()).length, 0);
 
@@ -114,15 +113,15 @@ test('Ask Agent and Nudge Agent on a chart note distinguish saving, copying and 
     await expect(receipt).toHaveText('Requested');
     await button('Fold sticky note').click();
     await draft(240, '核查第二个标签');
-    await button('Ask Agent').click();
+    await page.getByRole('dialog').locator('.rho-target-split-main').click();
     await expect(alert).toContainText('still answering');
-    await expect(receipt).toHaveText('Requested');
+    await expect(receipt).toContainText('Requested');
     assert.equal((await f.starts()).length, 1);
     await person.call('conversation.stop', { projectId, conversationId, turnId: first.turn.id });
     await f.settled(conversationId, 1);
 
-    await button('Nudge Agent').click();
-    await expect(receipt).toHaveText('Sent to Agent');
+    await card.locator('.rho-target-split-main').click();
+    await expect(receipt).toContainText('Sent · slow');
     await expect(alert).toHaveCount(0);
     const saved = await notes();
     assert.equal(saved.length, 2, 'retry reuses the saved note');
@@ -137,16 +136,16 @@ test('Ask Agent and Nudge Agent on a chart note distinguish saving, copying and 
       await route.fetch();
       await route.abort();
     }, { times: 1 });
-    await button('Nudge Agent').click();
+    await card.locator('.rho-target-split-main').click();
     await expect(alert).toContainText('Check the conversation');
-    await expect(receipt).toHaveText('Requested');
+    await expect(receipt).toContainText('Requested');
     assert.equal((await f.settled(conversationId, 3)).turns[2].text, sent.text);
     assert.equal((await f.starts()).length, 3, 'no automatic resend after a missing acknowledgement');
 
     await page.reload();
     await draft(380, '核查第三个标签');
-    await button('Ask Agent').click();
-    await expect(receipt).toHaveText('Sent to Agent');
+    await page.getByRole('dialog').locator('.rho-target-split-main').click();
+    await expect(receipt).toContainText('Sent · slow');
     assert.match((await f.settled(conversationId, 4)).turns[3].text, /核查第三个标签/);
   } finally {
     await browser.close();

@@ -13,6 +13,7 @@ import { Icon } from '../icons.js';
 import { ProviderMark } from '../brand-marks.js';
 import { languageExtensions, languageOf } from '../languages.js';
 import { editorAutocompleteExtensions } from '../editor-autocomplete.js';
+import { StudioToolsContext } from '../studio-tools-context.js';
 import { WorkspaceViewsContext } from '../shell/workspace-views.js';
 import { useStudioCollab } from '../studio-collab.js';
 import {
@@ -23,6 +24,7 @@ import {
   useFloatingStickyNotes,
   type StickyAnchorSpot,
 } from '../sticky-notes.js';
+import { resolveNoteLiveActivity, subscribeStickyFocus } from '../sticky-meta.js';
 
 // A session without edit grants still reads the document.
 const editable = (props: UiViewProps) => ['document.edit', 'document.undoOwn', 'document.revert', 'document.change.read'].every(m => props.snapshot.catalog.operations.some(o => o.method === m && o.state === 'available' && o.authorized));
@@ -37,6 +39,7 @@ type CollabLineMark = {
     label: string;
     preview: string;
     isAgent: boolean;
+    liveState?: 'working' | 'waiting-input' | null;
     onTrigger: (annotationId: string, el: HTMLElement) => void;
   };
 };
@@ -47,6 +50,7 @@ class InlineStickyPinWidget extends WidgetType {
     readonly label: string,
     readonly preview: string,
     readonly isAgent: boolean,
+    readonly liveState: 'working' | 'waiting-input' | null,
     readonly onTrigger: (annotationId: string, el: HTMLElement) => void,
   ) {
     super();
@@ -54,16 +58,21 @@ class InlineStickyPinWidget extends WidgetType {
   eq(other: InlineStickyPinWidget) {
     return this.annotationId === other.annotationId
       && this.preview === other.preview
-      && this.isAgent === other.isAgent;
+      && this.isAgent === other.isAgent
+      && this.liveState === other.liveState;
   }
   toDOM() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.stickyPin = 'true';
-    btn.className = 'rho-cm-sticky-pin' + (this.isAgent ? ' agent' : ' human');
+    btn.dataset.annotationId = this.annotationId;
+    btn.className = 'rho-cm-sticky-pin'
+      + (this.isAgent ? ' agent' : ' human')
+      + (this.liveState === 'working' ? ' is-working' : this.liveState === 'waiting-input' ? ' is-waiting' : '');
     btn.title = this.preview || uiText("Open sticky note ({0})", this.label);
     btn.setAttribute('aria-label', uiText("Open sticky note on {0}", this.label));
-    btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 15h5M15 15v5"/></svg>';
+    btn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 15h5M15 15v5"/></svg>'
+      + (this.liveState ? '<span class="rho-sticky-pin-live ' + (this.liveState === 'waiting-input' ? 'waiting' : 'working') + '" aria-hidden="true"></span>' : '');
     btn.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });
     btn.addEventListener('click', e => {
       e.preventDefault();
@@ -117,6 +126,7 @@ const collabMarks = StateField.define<DecorationSet>({
                 mark.pin.label,
                 mark.pin.preview,
                 mark.pin.isAgent,
+                mark.pin.liveState ?? null,
                 mark.pin.onTrigger,
               ),
               side: 1,
@@ -190,21 +200,30 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
     restore();
     return () => { resized.disconnect(); scroll.removeEventListener('scroll', record); };
   }, [editor, props.active, props.client, positionKey]);
+  const page = useContext(WorkspaceViewsContext);
+  const tools = useContext(StudioToolsContext);
+  const remote = tools?.remote;
+  const serverFile = path?.startsWith('server://');
+  const location = serverFile ? path?.split('/')[2] : language ? page?.runPlace?.(language) : undefined;
+  const checking = remote?.enabled && !location;
+  const destination = remote?.places.find(p => p.placeId === location);
+  const label = location === 'local' ? uiText("This machine") : destination?.label ?? location;
+  const showLocation = serverFile || !!remote?.places.length || (location && location !== 'local');
+  const route = { ...(serverFile ? { documentId: doc?.id } : {}), ...(showLocation ? { place: location } : {}) };
   const runAt = useRef((_: EditorView) => {});
   runAt.current = view => {
-    if (!language || !runCode || !path) return;
+    if (!language || !runCode || !path || checking) return;
     const state = view.state, main = state.selection.main;
     if (!main.empty) {
       const last = state.doc.lineAt(main.to).from === main.to ? main.to - 1 : main.to;
-      void runCode({ viewId: props.viewId, language, code: selectionCode(state.sliceDoc(main.from, main.to), language), purpose: runPurpose(path, state.doc.lineAt(main.from).number, state.doc.lineAt(last).number) });
+      void runCode({ ...route, viewId: props.viewId, language, code: selectionCode(state.sliceDoc(main.from, main.to), language), purpose: runPurpose(path, state.doc.lineAt(main.from).number, state.doc.lineAt(last).number) });
       return;
     }
     const { statement, next } = statementAt(state.doc.toString(), state.doc.lineAt(main.head).number, language);
-    if (statement) void runCode({ viewId: props.viewId, language, code: statement.code, purpose: runPurpose(path, statement.from, statement.to) });
+    if (statement) void runCode({ ...route, viewId: props.viewId, language, code: statement.code, purpose: runPurpose(path, statement.from, statement.to) });
     if (next) view.dispatch({ selection: { anchor: state.doc.line(next).from }, scrollIntoView: true });
   };
 
-  const page = useContext(WorkspaceViewsContext);
   const collab = useStudioCollab();
   const canAnnotate = props.snapshot.catalog.operations.some(o => o.method === 'annotation.create' && o.state === 'available' && o.authorized);
   const [liveContent, setLiveContent] = useState('');
@@ -239,9 +258,17 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
     return out;
   }, [props.snapshot.annotations, doc?.id, doc?.version, path, liveContent]);
 
-  const pins = useMemo(() => docThreads.flatMap(d =>
-    d.projection && d.projection.state !== 'outdated' && d.thread.status !== 'resolved'
-      ? [{ id: d.thread.annotationId, line: d.projection.lines[0], label: d.label }] : []), [docThreads]);
+  const pins = useMemo(() => docThreads.flatMap(d => {
+    if (!d.projection || d.projection.state === 'outdated' || d.thread.status === 'resolved') return [];
+    const live = resolveNoteLiveActivity(d.thread, collab);
+    return [{
+      id: d.thread.annotationId,
+      line: d.projection.lines[0],
+      label: live ? `${live.agentName} · ${live.stepText || uiText("Working")}` : d.label,
+      isAgent: typeof d.thread.messages?.[0]?.author === 'string' && d.thread.messages[0].author.startsWith('agent:'),
+      liveState: live?.state ?? null,
+    }];
+  }), [docThreads, collab]);
   const jumpToLine = useCallback((lineNum: number) => {
     if (surface) blockAt(surface, lineNum)?.scrollIntoView({ block: 'center' });
     if (!editor) return;
@@ -249,6 +276,24 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
     const pos = editor.state.doc.line(clamped).from;
     editor.dispatch({ selection: { anchor: pos }, effects: CodeView.scrollIntoView(pos, { y: 'center' }) });
   }, [editor, surface]);
+
+  useEffect(() => {
+    if (!props.active) return;
+    return subscribeStickyFocus(req => {
+      const hit = docThreads.find(d => d.thread.annotationId === req.annotationId);
+      if (!hit) return false;
+      setComposingNote(null);
+      if (hit.projection) {
+        jumpToLine(hit.projection.lines[0]);
+        requestAnimationFrame(() => {
+          sticky.openNoteAt(hit.thread.annotationId, spotAtLine(editor, hit.projection!.lines[0]));
+        });
+      } else {
+        sticky.openNoteAt(hit.thread.annotationId, null);
+      }
+      return true;
+    });
+  }, [props.active, docThreads, jumpToLine, editor, sticky.openNoteAt]);
 
   useEffect(() => {
     if (!editor) return;
@@ -270,7 +315,10 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
       const isAgent = firstAuthor.startsWith('agent:');
       const who = collab.agentInfo(firstAuthor).name;
       const rawText = String(first?.draft?.text ?? '').replace(/\s+/g, ' ').trim();
-      const preview = rawText ? `${who}: ${rawText.length > 80 ? rawText.slice(0, 78) + '…' : rawText}` : who;
+      const live = resolveNoteLiveActivity(thread, collab);
+      const preview = live
+        ? `${live.agentName} · ${live.stepText || uiText("Working")}`
+        : (rawText ? `${who}: ${rawText.length > 80 ? rawText.slice(0, 78) + '…' : rawText}` : who);
       list.push({
         from: projection.lines[0],
         to: projection.lines[1],
@@ -280,6 +328,7 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
           label,
           preview,
           isAgent,
+          liveState: live?.state ?? null,
           onTrigger: (id, el) => {
             setComposingNote(null);
             toggleNoteRef.current(id, spotFromElement(el, 'right'));
@@ -291,7 +340,7 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
       if (l.locus.lines) list.push({ from: l.locus.lines[0], to: l.locus.lines[1], kind: 'locus' });
     }
     editor.dispatch({ effects: setCollabMarks.of(list) });
-  }, [editor, marksVersion, docThreads, docLoci, collab.agentInfo]);
+  }, [editor, marksVersion, docThreads, docLoci, collab]);
 
   const saved = props.view.props.flow === true;
   const [flowOpen, setFlowOpen] = useState(saved);
@@ -509,9 +558,21 @@ export function Editor(props: UiViewProps & { Reader?: React.ComponentType<UiVie
       }}
     />
     {language && props.active && props.headerTarget && createPortal(<label title={uiText("Show how this script's values are made, read from its code")}><input type="checkbox" checked={flowOpen} onChange={event => toggleFlow(event.target.checked)} />{uiText("Data flow")}</label>, props.headerTarget, 'flow-' + props.viewId)}
-    {runnable && props.active && props.headerTarget && createPortal(<button className="run-line" disabled={!editor}
-      title={uiText("Run the selected lines, or the statement at the cursor, in the {0} session you share with the Agent ({1}+Enter)", languageNames[language!], mac ? '⌘' : 'Ctrl')}
-      onMouseDown={event => event.preventDefault()} onClick={() => { if (editor) { runAt.current(editor); editor.focus(); } }}><Icon name="run" size={12} />{uiText("Run")}</button>, props.headerTarget, 'run-' + props.viewId)}
+    {runnable && props.active && props.headerTarget && createPortal(<>
+      {checking ? <button disabled={!remote?.problem} title={remote?.problem} onClick={remote?.refresh}>{remote?.problem ? uiText("Retry") : uiText("Checking…")}</button>
+      : <button className="run-line" disabled={!editor}
+        title={showLocation && label
+          ? uiText("Run the selection or current statement on {0} ({1}+Enter)", label, mac ? '⌘' : 'Ctrl')
+          : uiText("Run the selected lines, or the statement at the cursor, in the {0} session you share with the Agent ({1}+Enter)", languageNames[language!], mac ? '⌘' : 'Ctrl')}
+        onMouseDown={event => event.preventDefault()} onClick={() => { if (editor) { runAt.current(editor); editor.focus(); } }}><Icon name="run" size={12} />
+        <span>{showLocation && label ? uiText("Run on {0}", label) : uiText("Run")}</span>
+      </button>}
+      {location && location !== 'local' && <button disabled={!editor} title={uiText("Select all lines for review before running on the server")} onClick={() => {
+        if (!editor) return;
+        editor.dispatch({ selection: { anchor: 0, head: editor.state.doc.length } });
+        editor.focus();
+      }}>{uiText("Select script")}</button>}
+    </>, props.headerTarget, 'run-' + props.viewId)}
     {language ? <div className="script-flow"><div className={'script-flow-split' + (flowOpen ? ' open' : '')}>
       <div className="script-flow-editor">{body}</div>
       {flowOpen && graph && <aside className="script-flow-side" aria-label={uiText("Data flow of this script")}>

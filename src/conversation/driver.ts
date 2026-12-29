@@ -1,23 +1,125 @@
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
-import type { ConversationsPorts } from './conversations.js';
-import type { Project } from './state.js';
-import type { Conversation, Turn, Live, Backend, Step, Permission } from './conversation-types.js';
+import type { ConversationsPorts } from '../conversations.js';
+import type { Project } from '../state.js';
+import { acpDriver, blankSettings, type Conversation, type Turn, type Live, type Backend, type Step, type Permission } from '../conversation-types.js';
 import { now, requireThat, Fault } from '@rho-workspace/plugin-contracts';
-import { disk, compare, hasNativeSessionChanged } from './conversation-files.js';
+import { disk, compare, hasNativeSessionChanged } from '../conversation-files.js';
 import { fileURLToPath } from 'node:url';
 import type { SessionObservation, ConversationEvent, AgentConversation } from '@rho-workspace/plugin-agent/conversation';
-import { generic } from './agent-commands.js';
-import { staticNotesInstructions, notesInstructions, projectPathsInstructions } from './project-notes.js';
-import { resolveClaudePreferred } from './agent-preferences.js';
-import { projectPath, commandFiles } from './work-graph.js';
-import { isIgnoredProjectPath } from './project-ignore.js';
-import { type TurnEvidence, privateEvidencePath } from './evidence-capture.js';
-import { cut, lostSession, earlierQuestions } from './conversation-context.js';
-import { toolActivity, displayCommand } from './conversation-presentation.js';
-import { uiContextPrompt } from './ui-context.js';
+import { generic } from '../agent-commands.js';
+import { staticNotesInstructions, notesInstructions, projectPathsInstructions } from '../project-notes.js';
+import { resolveClaudePreferred } from '../agent-preferences.js';
+import { projectPath, commandFiles } from '../work-graph.js';
+import { isIgnoredProjectPath } from '../project-ignore.js';
+import { type TurnEvidence, privateEvidencePath } from '../evidence-capture.js';
+import { cut, lostSession, earlierQuestions } from '../conversation-context.js';
+import { toolActivity, displayCommand } from '../conversation-presentation.js';
+import { uiContextPrompt } from '../ui-context.js';
+import {
+  effortOptionId,
+  modelOptionId,
+  parseEffortValidationError,
+  readClaudeCapabilityHints,
+  resolveDriverEffortPlan,
+  resolveEffectiveModelKey,
+  resolveEffortPolicy,
+} from './effort-constraints.js';
 
-export function launch(this: ConversationsPorts, project: Project, c: Conversation, turn: Turn) {
+export interface SessionInstructionOptions {
+  backend: Conversation['backend'];
+  conversationId: string;
+  project: Pick<Project, 'root' | 'workspace' | 'sources'>;
+  notebook: boolean;
+  workGraphEnabled: boolean;
+  bareSession: boolean;
+  workDigestDisabled: boolean;
+  preseededContracts?: Record<string, string>;
+  digestBlock?: string;
+  pluginInstructions?: string[];
+}
+
+export function isClaudeInlineDigest(
+  backend: Conversation['backend'],
+  workGraphEnabled: boolean,
+  workDigestDisabled: boolean,
+): boolean {
+  return backend === 'claude-acp' && workGraphEnabled && !workDigestDisabled;
+}
+
+// Assemble session system-prompt instructions across both static (prefix-cached Claude ACP)
+// and dynamic (`claude-cli`, `codex-acp`, generic ACP, or digest/graph-disabled) paths.
+export function buildSessionInstructions(options: SessionInstructionOptions): {
+  claudeInlineDigest: boolean;
+  notesBlock: string;
+  pathsBlock: string;
+  digestBlock: string;
+  instructions: string;
+} {
+  const claudeInlineDigest = isClaudeInlineDigest(options.backend, options.workGraphEnabled, options.workDigestDisabled);
+  const notesBlock = options.bareSession
+    ? ''
+    : claudeInlineDigest
+      ? staticNotesInstructions({ notebook: options.notebook, workGraph: options.workGraphEnabled })
+      : notesInstructions(options.conversationId, {
+          notebook: options.notebook,
+          workGraph: options.workGraphEnabled,
+          preseededContracts: options.preseededContracts,
+        });
+  const pathsBlock = claudeInlineDigest
+    ? ''
+    : projectPathsInstructions(options.project, { workGraph: options.workGraphEnabled, bare: options.bareSession });
+  const digestBlock = options.workDigestDisabled || !options.workGraphEnabled || options.backend === 'claude-acp'
+    ? ''
+    : (options.digestBlock ?? '');
+  const instructions = [notesBlock, pathsBlock, digestBlock, ...(options.pluginInstructions ?? [])].filter(Boolean).join('\n\n');
+  return { claudeInlineDigest, notesBlock, pathsBlock, digestBlock, instructions };
+}
+
+export function formatTurn1DigestSuffix(options: {
+  conversationId: string;
+  project: Pick<Project, 'name' | 'root'>;
+  rawDigest?: string;
+  bareSession?: boolean;
+}): string {
+  const rawDigest = (options.rawDigest ?? '').trim();
+  const safeConv = options.conversationId.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 128);
+  if (rawDigest) {
+    return '\n\n' + rawDigest.replace(/^<rho_work_state_digest\b/, `<rho_work_state_digest session="${safeConv}"`);
+  }
+  if (!options.bareSession) {
+    const pName = options.project.name ?? path.basename(options.project.root);
+    return `\n\n<rho_session_context session="${safeConv}" project="${pName}" root="${options.project.root}">\nNo prior work lines or open notes yet; treat .rho/ as private host state and do not inspect it (only .rho/scratch/ is writable for temp files).\n</rho_session_context>`;
+  }
+  return '';
+}
+
+export interface TurnUtteranceOptions {
+  text: string;
+  uiContext?: Turn['uiContext'];
+  continuationOf?: string;
+  originalTaskText?: string;
+  contexts?: string[];
+  contextSeed?: string;
+  turn1DigestSuffix?: string;
+}
+
+// Keep a user's leading `/command` at byte offset 0 on Turn 1 while appending trailing
+// session/digest context (and placing any continuation seed after a leading `/command`).
+export function buildTurnUtterance(options: TurnUtteranceOptions): string {
+  const baseUtterance = options.text
+    + uiContextPrompt(options.uiContext)
+    + (options.continuationOf && options.originalTaskText !== undefined ? '\n\nOriginal task:\n' + options.originalTaskText : '')
+    + (options.contexts?.length ? '\n\nRead these exact frozen review contexts with context.read before responding: ' + options.contexts.join(', ') + '. Reply with annotation.reply and explicit result resource versions.' : '')
+    + (options.turn1DigestSuffix ?? '');
+  if (!options.contextSeed) return baseUtterance;
+  return options.text.startsWith('/') ? baseUtterance + '\n\n' + options.contextSeed : options.contextSeed + '\n\n' + baseUtterance;
+}
+
+export function launch(this: Pick<ConversationsPorts,
+    'cancelPermissions' | 'capture' | 'describe' | 'drivers' | 'flushes'
+    | 'limits' | 'live' | 'ports' | 'retire' | 'run'
+    | 'serial' | 'settling' | 'textOnly' | 'write'>, project: Project, c: Conversation, turn: Turn) {
   const key = project.id + '/' + c.id + '/' + turn.id, controller = new AbortController();
   const live: Live = { project, conversation: c, turn, controller, done: Promise.resolve(), stop: (reason, by) => {
     if (turn.stop) return;
@@ -65,12 +167,15 @@ export function launch(this: ConversationsPorts, project: Project, c: Conversati
       }).catch(() => {}), this.limits.idleMs); entry.timer.unref(); }
     });
 }
-export async function changedElsewhere(this: ConversationsPorts, project: Project, c: Conversation) {
+export async function changedElsewhere(this: Pick<ConversationsPorts, 'ports'>, project: Project, c: Conversation) {
   if (!c.acpSessionId || (c.client !== 'claude-code' && c.client !== 'codex')) return false;
   const previous = c.turns.at(-2), found = await this.ports.nativeSession?.(project, c.client, c.acpSessionId).catch(() => null);
   return hasNativeSessionChanged(c.nativeWatermark, found, previous?.endedAt);
 }
-export async function driver(this: ConversationsPorts, project: Project, c: Conversation) {
+export async function driver(this: Pick<ConversationsPorts,
+    'binary' | 'capture' | 'changedElsewhere' | 'config' | 'drivers'
+    | 'limits' | 'live' | 'offer' | 'ports' | 'readSettings'
+    | 'retire' | 'schedule' | 'serial'>, project: Project, c: Conversation) {
   return this.serial('driver-pool', async () => {
     const key = project.id + '/' + c.id, old = this.drivers.get(key);
     if (old?.timer) clearTimeout(old.timer);
@@ -86,10 +191,11 @@ export async function driver(this: ConversationsPorts, project: Project, c: Conv
     const grant = await this.ports.grant(project, c); c.principal = grant.principal;
     const bareSession = process.env.RHO_DISABLE_NOTES_INSTRUCTIONS === '1';
     const workGraphEnabled = process.env.RHO_DISABLE_WORK_GRAPH !== '1';
+    const workDigestDisabled = process.env.RHO_DISABLE_WORK_DIGEST === '1';
     const preseededContracts = (!bareSession && process.env.RHO_DISABLE_MCP_PRESEED !== '1')
       ? (await this.ports.preseedContracts?.(project, grant.principal).catch(() => ({})) ?? {})
       : {};
-    const claudeInlineDigest = c.backend === 'claude-acp' && workGraphEnabled && process.env.RHO_DISABLE_WORK_DIGEST !== '1';
+    const claudeInlineDigest = isClaudeInlineDigest(c.backend, workGraphEnabled, workDigestDisabled);
     const mcpEnv = [
       { name: 'RHO_AGENT_CONNECTION', value: grant.file },
       ...(!workGraphEnabled ? [{ name: 'RHO_DISABLE_WORK_GRAPH', value: '1' }] : []),
@@ -112,26 +218,49 @@ export async function driver(this: ConversationsPorts, project: Project, c: Conv
     // Claude-ACP keeps `systemPrompt` byte-identical across sessions (`staticNotesInstructions`)
     // and receives its dynamic `<rho_work_state_digest>` as a trailing Turn-1 `user` block in `run()`
     // (avoiding `role: "system"` hoisting above `# Environment` and `tools` on prefix-cached gateways).
-    const digestBlock = process.env.RHO_DISABLE_WORK_DIGEST === '1' || !workGraphEnabled || c.backend === 'claude-acp'
+    const digestBlock = workDigestDisabled || !workGraphEnabled || c.backend === 'claude-acp'
       ? ''
       : (await this.ports.workDigest?.(project, preseededContracts).catch(() => '') ?? '');
-    const notesBlock = bareSession
-      ? ''
-      : claudeInlineDigest
-        ? staticNotesInstructions({ notebook: !!this.ports.notebook?.(), workGraph: workGraphEnabled })
-        : notesInstructions(c.id, { notebook: !!this.ports.notebook?.(), workGraph: workGraphEnabled, preseededContracts });
-    const pathsBlock = claudeInlineDigest
-      ? ''
-      : projectPathsInstructions(project, { workGraph: workGraphEnabled, bare: bareSession });
-    const instructions = [notesBlock, pathsBlock, digestBlock].filter(Boolean).join('\n\n');
+    const pluginInstructions = bareSession
+      ? []
+      : await this.ports.pluginInstructions?.(project).catch(() => []) ?? [];
+    const { instructions } = buildSessionInstructions({
+      backend: c.backend,
+      conversationId: c.id,
+      project,
+      notebook: !!this.ports.notebook?.(),
+      workGraphEnabled,
+      bareSession,
+      workDigestDisabled,
+      preseededContracts,
+      digestBlock,
+      pluginInstructions,
+    });
     const hasUiContext = Boolean(c.turns.at(-1)?.uiContext);
-    const common = { cwd: project.root, mcpServers, limits: this.limits, sessionId: c.acpSessionId, ...(!c.acpSessionId && c.forkFrom ? { forkFrom: c.forkFrom } : {}), config: c.config, instructions, ...observed };
+    const savedSettings = c.backend && c.backend !== 'claude-cli' ? await this.readSettings().catch(() => blankSettings()) : blankSettings();
+    const backendEnv = c.backend === 'claude-acp' ? { ...process.env, ...this.config.claudeAcp?.env } : process.env;
+    const knownOptions = c.observation?.config?.options ?? (c.backend && c.backend !== 'claude-cli' ? savedSettings.offered[c.backend]?.options : undefined);
+    const effortPlan = c.backend && c.backend !== 'claude-cli'
+      ? resolveDriverEffortPlan(knownOptions, {
+          backend: c.backend,
+          config: c.config,
+          resumed: Boolean(c.acpSessionId),
+          cwd: project.root,
+          env: backendEnv,
+          learnedConstraints: savedSettings.effortConstraints,
+        })
+      : { preferred: null, config: c.config, steppedConfig: false };
+    if (effortPlan.steppedConfig && effortPlan.config) c.config = effortPlan.config;
+    const common = { cwd: project.root, mcpServers, limits: this.limits, sessionId: c.acpSessionId, ...(!c.acpSessionId && c.forkFrom ? { forkFrom: c.forkFrom } : {}), config: effortPlan.config, instructions, ...observed };
     // A conversation started before Rho kept its ACP command uses the one named at this start.
     const command = generic(c.backend) ? c.acpCommand ?? (c.backend === 'acp' ? this.config.acpCommand : undefined) : undefined;
     requireThat(!generic(c.backend) || command, 'unavailable', 'This conversation\'s ACP Agent was named when Rho started, and this start names none. Start Rho with the same --acp-command to continue it.');
-    const claudePreferred = resolveClaudePreferred({ env: { ...process.env, ...this.config.claudeAcp?.env }, cwd: project.root });
+    const claudePreferred = {
+      ...resolveClaudePreferred({ env: backendEnv, cwd: project.root }),
+      ...(effortPlan.preferred ?? {}),
+    };
     const driver = c.backend === 'codex-acp'
-      ? new CodexAcpConversation({ ...this.config.codexAcp, ...common, codex: this.config.codex })
+      ? new CodexAcpConversation({ ...(effortPlan.preferred ? { preferred: effortPlan.preferred } : {}), ...this.config.codexAcp, ...common, codex: this.config.codex })
       : c.backend === 'claude-acp'
         ? new ClaudeAcpConversation({
             preferred: claudePreferred,
@@ -142,7 +271,7 @@ export async function driver(this: ConversationsPorts, project: Project, c: Conv
             plugins: [...this.config.claudeAcp?.plugins ?? [], ...await this.ports.claudePlugins?.(project, { hasUiContext }) ?? []],
           })
         : command
-          ? new GenericAcpConversation({ ...common, command })
+          ? new GenericAcpConversation({ ...(effortPlan.preferred ? { preferred: effortPlan.preferred } : {}), ...common, command })
           : new ClaudeCliConversation({ cwd: project.root, binary: this.binary, sessionId: c.nativeSessionId!, confirmed: c.confirmed, projectName: project.name ?? path.basename(project.root), mcpServers, limits: this.limits, instructions });
     this.drivers.set(key, { driver, project, conversation: c }); return driver;
   });
@@ -153,7 +282,7 @@ export async function driver(this: ConversationsPorts, project: Project, c: Conv
 // A quarter of the record, snapshot and byte budget waits for the files the message changed,
 // captured when it ends, so a script rewritten many times cannot crowd out its results.
 // Looking is bounded too: at most four times the record budget of attempts per message.
-export function capture(this: ConversationsPorts, live: Live, reported: string, phase: string) {
+export function capture(this: Pick<ConversationsPorts, 'limits' | 'ports' | 'schedule' | 'serial' | 'write'>, live: Live, reported: string, phase: string) {
   const file = projectPath(reported, live.project), evidence = live.turn.evidence;
   if (!file || isIgnoredProjectPath(file) || !evidence || !this.ports.capture || !/\.(?:R|r|Rmd|qmd|py|md|txt|json|csv|tsv|png|jpe?g|svg|pdf|sql|sh|js|mjs|cjs|ts|tsx|jsx|css|html|yaml|yml|toml)$/.test(file)) return;
   const key = phase + ':' + file, tried = live.tried ??= new Set<string>();
@@ -195,7 +324,7 @@ export function capture(this: ConversationsPorts, live: Live, reported: string, 
     this.schedule(live.project, live.conversation);
   }).catch(() => { record.state = 'interrupted'; record.reason = 'The capture could not be confirmed.'; });
 }
-export function observe(this: ConversationsPorts, live: Live, event: ConversationEvent) {
+export function observe(this: Pick<ConversationsPorts, 'capture' | 'limits' | 'ports' | 'schedule'>, live: Live, event: ConversationEvent) {
   const { project, conversation: c, turn } = live;
   if (event.type === 'started') { turn.pid = event.pid; turn.startedAt ??= now(); }
   if (event.type === 'model') turn.model = event.model;
@@ -238,7 +367,55 @@ export function observe(this: ConversationsPorts, live: Live, event: Conversatio
   }
   this.schedule(project, c);
 }
-export async function run(this: ConversationsPorts, live: Live) {
+async function learnEffortFailure(
+  ports: Pick<ConversationsPorts, 'config' | 'effortConstraints' | 'recordEffortConstraint'>,
+  project: Project,
+  c: Conversation,
+  turn: Turn,
+  driver: AgentConversation,
+): Promise<void> {
+  if (turn.state !== 'failed' || !c.backend || c.backend === 'claude-cli') return;
+  const lastText = [...turn.steps].reverse().find(s => s.kind === 'text' && s.text)?.text ?? '';
+  const diagnostic = [turn.problem, turn.result?.message, lastText].filter(Boolean).join('\n');
+  const parsed = parseEffortValidationError(diagnostic);
+  if (!parsed) return;
+  const env = c.backend === 'claude-acp' ? { ...process.env, ...ports.config.claudeAcp?.env } : process.env;
+  const hints = c.backend === 'claude-acp' ? readClaudeCapabilityHints(project.root, env) : undefined;
+  const options = c.observation?.config?.options;
+  const modelId = modelOptionId(options);
+  const effortOpt = options?.find(o => o.category === 'thought_level' && o.type === 'select');
+  const effortId = effortOptionId(options);
+  const chosenModel = typeof c.config?.[modelId] === 'string' ? c.config[modelId] as string : turn.model;
+  const modelKey = resolveEffectiveModelKey(options, chosenModel, hints);
+  if (!modelKey) return;
+  const activeEffort = typeof c.config?.[effortId] === 'string'
+    ? c.config[effortId] as string
+    : (typeof effortOpt?.current === 'string' ? effortOpt.current : null);
+  const learnedConstraints = await ports.recordEffortConstraint(c.backend, modelKey, parsed, activeEffort)
+    .catch(() => ports.effortConstraints());
+  const policy = resolveEffortPolicy(options, {
+    backend: c.backend,
+    chosenModel,
+    cwd: project.root,
+    env,
+    claudeHints: hints,
+    learnedConstraints,
+  });
+  if (!policy.safeFallback) return;
+  c.config = { ...c.config, [effortId]: policy.safeFallback };
+  if (acpDriver(driver) && driver.connected && effortOpt && (effortOpt.values ?? []).some(v => v.value === policy.safeFallback)) {
+    await driver.configure(effortId, policy.safeFallback).catch(() => {});
+  }
+  const suffix = `Rho hid unsupported effort values for ${modelKey} and switched effort to ${policy.safeFallback}. Try sending again.`;
+  turn.problem = lastText && parseEffortValidationError(lastText)
+    ? suffix
+    : (turn.problem ? `${turn.problem}\n${suffix}` : suffix);
+}
+
+export async function run(this: Pick<ConversationsPorts,
+    'config' | 'describe' | 'describing' | 'driver' | 'effortConstraints'
+    | 'limits' | 'observe' | 'permissions' | 'ports' | 'recordEffortConstraint'
+    | 'retire' | 'schedule' | 'serial' | 'write'>, live: Live) {
   const { project, conversation: c, turn, controller } = live;
   if (turn.stop) { turn.state = 'stopped'; return; }
   live.before = await disk(project.root, this.limits.maxComparedFiles).catch(() => null);
@@ -274,19 +451,23 @@ export async function run(this: ConversationsPorts, live: Live) {
       && process.env.RHO_CLAUDE_SESSION_START_HOOK !== '1'
       && process.env.RHO_DISABLE_WORK_GRAPH !== '1'
       && process.env.RHO_DISABLE_WORK_DIGEST !== '1';
-    let turn1DigestSuffix = '';
-    if (isFreshClaudeSession) {
-      const rawDigest = (await this.ports.workDigest?.(project).catch(() => '') ?? '').trim();
-      const safeConv = c.id.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 128);
-      if (rawDigest) {
-        turn1DigestSuffix = '\n\n' + rawDigest.replace(/^<rho_work_state_digest\b/, `<rho_work_state_digest session="${safeConv}"`);
-      } else if (process.env.RHO_DISABLE_NOTES_INSTRUCTIONS !== '1') {
-        const pName = project.name ?? path.basename(project.root);
-        turn1DigestSuffix = `\n\n<rho_session_context session="${safeConv}" project="${pName}" root="${project.root}">\nNo prior work lines or open notes yet; treat .rho/ as private host state and do not inspect it (only .rho/scratch/ is writable for temp files).\n</rho_session_context>`;
-      }
-    }
-    const baseUtterance = turn.text + uiContextPrompt(turn.uiContext) + (turn.continuationOf ? '\n\nOriginal task:\n' + c.turns[0].text : '') + (turn.contexts?.length ? '\n\nRead these exact frozen review contexts with context.read before responding: ' + turn.contexts.join(', ') + '. Reply with annotation.reply and explicit result resource versions.' : '') + turn1DigestSuffix;
-    const utterance = turn.contextSeed ? turn.contextSeed + '\n\n' + baseUtterance : baseUtterance;
+    const turn1DigestSuffix = isFreshClaudeSession
+      ? formatTurn1DigestSuffix({
+          conversationId: c.id,
+          project,
+          rawDigest: await this.ports.workDigest?.(project).catch(() => '') ?? '',
+          bareSession: process.env.RHO_DISABLE_NOTES_INSTRUCTIONS === '1',
+        })
+      : '';
+    const utterance = buildTurnUtterance({
+      text: turn.text,
+      uiContext: turn.uiContext,
+      continuationOf: turn.continuationOf,
+      originalTaskText: c.turns[0]?.text,
+      contexts: turn.contexts,
+      contextSeed: turn.contextSeed,
+      turn1DigestSuffix,
+    });
     // The Agent's session ended with its process: after Rho restarts, and on a machine that
     // never ran the session a project was copied from. The messages Rho kept are the record, so
     // the message runs in a new session told what was said before. Nothing is resent as a new
@@ -314,6 +495,7 @@ export async function run(this: ConversationsPorts, live: Live) {
       completion = await again();
     }
     Object.assign(turn, completion); turn.retry = null; turn.endedAt = now();
+    await learnEffortFailure(this, project, c, turn, driver);
   } finally {
     clearTimeout(wall); clearInterval(ticking);
     // Readers can see the driver's final state while file snapshots are still pending.

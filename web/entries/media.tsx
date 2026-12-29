@@ -21,6 +21,10 @@ import {
   type StickyAnchorSpot,
   type StickyProvenance,
 } from '../sticky-notes.js';
+import { resolveNoteLiveActivity, subscribeStickyFocus } from '../sticky-meta.js';
+import { consumePdfPage, subscribePdfPage } from '../shell-routes.js';
+import { ImageZoom, type ImageScale } from './image-zoom.js';
+import { readingStateCache } from './selection.js';
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -58,14 +62,35 @@ function markRegion(surface: MarkSurface | null, marks: string[]) {
 }
 
 function Media(props: UiViewProps) {
-  const collab = useStudioCollab();
   const ref = props.view.bindings.data as { id?: string; version?: string } | undefined;
   const resource = props.snapshot.resources.find(r => r.id === ref?.id && r.version === ref?.version);
   const mediaPath = (resource?.provenance as { originalPath?: string } | undefined)?.originalPath ?? resource?.path ?? null;
   const mimeType = typeof resource?.format === 'object' && typeof resource.format.mimeType === 'string' ? resource.format.mimeType : undefined;
+  const [revealError, setRevealError] = useState('');
+  if (mimeType?.startsWith('application/vnd.openxmlformats-officedocument.')) {
+    const local = props.principalId === 'browser:local' && mediaPath && !mediaPath.startsWith('@')
+      && props.snapshot.catalog.operations.some(o => o.method === 'project.reveal' && o.authorized && o.state === 'available');
+    return <MediaView errorAction={local && <><button type="button" onClick={async () => {
+      setRevealError('');
+      try { await props.client.call('project.reveal', { projectId: props.projectId }); }
+      catch (error) { setRevealError(error instanceof Error ? error.message : String(error)); }
+    }}>{uiText("Reveal project folder")}</button> {revealError}</>} view={props.view} projectId={props.projectId} client={props.client} active={props.active}
+      maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes} mimeType={mimeType} />;
+  }
+  return <FigureMedia {...props} resource={resource} mediaPath={mediaPath} mimeType={mimeType} />;
+}
+
+function FigureMedia(props: UiViewProps & {
+  resource?: UiViewProps['snapshot']['resources'][number]; mediaPath: string | null; mimeType?: string;
+}) {
+  const collab = useStudioCollab();
+  const ref = props.view.bindings.data as { id?: string; version?: string } | undefined;
+  const { resource, mediaPath, mimeType } = props;
   const canAnnotate = props.snapshot.catalog.operations.some(o => o.method === 'annotation.create' && o.state === 'available' && o.authorized);
 
-  const [fit, setFit] = useState(true);
+  const [scale, setScale] = useState<ImageScale>('fit');
+  const [renderedScale, setRenderedScale] = useState(1);
+  const fit = scale === 'fit';
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [annotating, setAnnotating] = useState(false);
   const [draftBox, setDraftBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
@@ -76,12 +101,50 @@ function Media(props: UiViewProps) {
 
   const [markSurface, setMarkSurface] = useState<MarkSurface | null>(null);
   const [pdfCount, setPdfCount] = useState(1);
+  const [pdfLoaded, setPdfLoaded] = useState(false);
   const [page, setPage] = useState(1);
+  const [requestedPage, setRequestedPage] = useState<number | null>(null);
   const [original, setOriginal] = useState(false);
   const title = String(props.view.props.title ?? 'figure');
   const isPdf = mimeType === 'application/pdf' || /\.pdf$/i.test(mediaPath ?? title);
+  const resourceBytes = typeof resource?.bytes === 'number' && Number.isFinite(resource.bytes) ? resource.bytes : undefined;
+  const provenanceSource = (resource?.provenance as { source?: string } | undefined)?.source;
+  const retainedVersion = Boolean(resource && ref?.version && provenanceSource !== 'current-filesystem-observation');
+  const readingKey = useMemo(() => ref?.version ? {
+    projectId: props.projectId,
+    viewId: props.viewId,
+    docVersion: ref.version,
+    sourceVersion: ref.id ?? '',
+  } : null, [props.projectId, props.viewId, ref?.id, ref?.version]);
+  const changeScale = useCallback((zoom: ImageScale) => {
+    setScale(zoom);
+    if (readingKey) readingStateCache.set(readingKey, { zoom });
+  }, [readingKey]);
+  const pdfLoadedRef = useRef(false);
+  pdfLoadedRef.current = pdfLoaded;
+  const pdfCountRef = useRef(1);
+  pdfCountRef.current = pdfCount;
+  const applyRequestedPdfPage = useCallback((nextPage: number) => {
+    setRequestedPage(nextPage);
+    if (pdfLoadedRef.current && nextPage > pdfCountRef.current) return;
+    setPage(nextPage);
+    if (readingKey && (!pdfLoadedRef.current || nextPage <= pdfCountRef.current)) {
+      readingStateCache.set(readingKey, { page: nextPage });
+    }
+  }, [readingKey]);
+  const handlePdfPage = useCallback((nextPage: number, manual = true) => {
+    const max = pdfLoadedRef.current ? Math.max(1, pdfCountRef.current) : Math.max(1, nextPage);
+    const clamped = Math.max(1, Math.min(nextPage, max));
+    setPage(clamped);
+    if (manual) setRequestedPage(null);
+    if (readingKey) readingStateCache.set(readingKey, { page: clamped });
+  }, [readingKey]);
+  const handlePdfCount = useCallback((count: number) => {
+    setPdfCount(count);
+    setPdfLoaded(true);
+  }, []);
   const quick = useQuickNote<{ spot: StickyAnchorSpot; region?: Region }>(
-    props.active && canAnnotate && !composer && !annotating, [ref?.version, page, original, fit].join(':'));
+    props.active && canAnnotate && !composer && !annotating, [ref?.version, page, original, scale].join(':'));
   const stageRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
@@ -130,9 +193,11 @@ function Media(props: UiViewProps) {
       mo.disconnect();
       stage.removeEventListener('scroll', sync, { capture: true });
     };
-  }, [fit, size?.width, size?.height, props.active, paintedElement, page]);
+  }, [scale, size?.width, size?.height, props.active, paintedElement, page]);
 
   const sha256 = ref?.version;
+  const [binding, setBinding] = useState<{ sha256: string; pages: number; bound: boolean; revision?: string } | null>(null);
+  const isBoundFigure = Boolean(sha256 && binding?.sha256 === sha256 && binding.bound);
   const [resolvedMeta, setResolvedMeta] = useState<{ revision: string; page?: number; sha256?: string } | null>(null);
   const activeRevision = resolvedMeta && resolvedMeta.sha256 === sha256 && (resolvedMeta.page ?? 1) === page ? resolvedMeta.revision : undefined;
 
@@ -169,7 +234,7 @@ function Media(props: UiViewProps) {
           label: describeAnchor(t),
           state: proj.state,
           provenance: proj.state === 'projected'
-            ? { state: 'projected', summary: isPdf ? uiText("Earlier PDF version · page position unverified") : uiText("Anchored on an earlier image version · normalized coordinates preserved") }
+            ? { state: 'projected', summary: isPdf ? uiText("Earlier PDF version · page position unverified") : uiText("This note is from an earlier image. Its position on this version is unverified.") }
             : null,
           ...(isPdf
             ? proj.state === 'exact' ? pageRegion(proj.region, pdfCount) : {}
@@ -305,11 +370,18 @@ function Media(props: UiViewProps) {
 
   const activeIds = useMemo(() => new Set(sticky.visibleEntries.map(e => e.id)), [sticky.visibleEntries]);
 
+  // Only exact, current-version regions have image coordinates.
+  const inspected = !isBoundFigure && sticky.openId
+    ? viewThreads.find(t => t.thread.annotationId === sticky.openId && t.state === 'exact')?.region : undefined;
   const media = (
     isPdf && ref?.id && ref.version ?
       <Suspense fallback={<p role="status">{uiText("Opening PDF…")}</p>}>
-        <PdfPage active={props.active} client={props.client} projectId={props.projectId} filename={mediaPath?.split('/').pop() || title}
-          resource={{ id: ref.id, version: ref.version }} page={page} onPage={setPage} onCount={setPdfCount}
+        <PdfPage active={props.active} client={props.client} projectId={props.projectId} principalId={props.principalId}
+          filename={mediaPath?.split('/').pop() || title} filePath={mediaPath ?? undefined}
+          resource={{ id: ref.id, version: ref.version }} resourceBytes={resourceBytes} retainedVersion={retainedVersion}
+          page={page} requestedPage={requestedPage ?? undefined}
+          onPage={next => handlePdfPage(next, true)} onClampPage={clamped => handlePdfPage(clamped, false)}
+          onDismissOutOfRange={() => setRequestedPage(null)} onCount={handlePdfCount}
           maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes}/>
       </Suspense> :
       <MediaView
@@ -318,6 +390,10 @@ function Media(props: UiViewProps) {
         client={props.client}
         active={props.active}
         fit={fit}
+        zoom={fit || isBoundFigure ? 1 : scale}
+        zoomFocus={inspected && { x: inspected.x + inspected.width / 2, y: inspected.y + inspected.height / 2 }}
+        onZoom={isBoundFigure ? undefined : changeScale}
+        onScale={setRenderedScale}
         onSize={setSize}
         maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes}
         mimeType={mimeType}
@@ -342,29 +418,39 @@ function Media(props: UiViewProps) {
             </div>
           );
         })}
-        {viewThreads.filter(t => t.region && (!t.page || t.page === page) && t.thread.status !== 'resolved').map(({ thread, label, region }, idx) => {
+        {viewThreads.filter(t => t.region && (!t.page || t.page === page) && t.thread.status !== 'resolved').map(({ thread, label, region, state }, idx) => {
           const first = thread.messages?.[0];
           const isAgent = typeof first?.author === 'string' && first.author.startsWith('agent:');
           const who = first ? collab.agentInfo(first.author).name : uiText("Note");
           const body = String(first?.draft?.text ?? '').replace(/\s+/g, ' ').trim();
           const isOpen = activeIds.has(thread.annotationId);
+          const live = resolveNoteLiveActivity(thread, collab);
+          const tip = live
+            ? `${live.agentName} · ${live.stepText || uiText("Working")}`
+            : (body ? `${who}: ${body.slice(0, 88)}` : label);
           return (
             <div
               key={thread.annotationId}
-              className={'rho-media-pin-box' + (isAgent ? ' agent' : '') + (isOpen ? ' active' : '')}
+              className={
+                'rho-media-pin-box' +
+                (isAgent ? ' agent' : '') +
+                (isOpen ? ' active' : '') +
+                (live?.state === 'working' ? ' is-working' : live?.state === 'waiting-input' ? ' is-waiting' : '')
+              }
               style={{ left: `${region!.x * 100}%`, top: `${region!.y * 100}%`, width: `${region!.width * 100}%`, height: `${region!.height * 100}%` }}
             >
-              <button type="button" data-sticky-pin="true" className="rho-media-pin-tag"
+              <button type="button" data-sticky-pin="true" data-annotation-id={thread.annotationId} className="rho-media-pin-tag"
                 style={{ ...(region!.y < .04 ? { top: 0 } : {}), ...(region!.x > .9 ? { left: 'auto', right: 0 } : {}) }}
-                title={body ? `${who}: ${body.slice(0, 88)}` : label}
+                title={tip}
                 onClick={e => {
                   e.stopPropagation();
                   setComposer(null);
                   if (thread.anchor?.marks?.length) setFocusNote({ marks: thread.anchor.marks, seq: ++focusSeq.current });
                   sticky.toggleNote(thread.annotationId, spotForRegion(region) ?? spotFromElement(e.currentTarget));
                 }}>
-                <Icon name="sticky" size={10} />
+                {live ? <span className={'rho-live-beacon sm' + (live.state === 'waiting-input' ? ' waiting' : '')} aria-hidden="true" /> : <Icon name="sticky" size={10} />}
                 <span>{isAgent ? who : '#' + (idx + 1)}</span>
+                {state === 'projected' && <span>· {uiText("Earlier image")}</span>}
               </button>
             </div>
           );
@@ -388,11 +474,46 @@ function Media(props: UiViewProps) {
     && /\.png$/i.test(mediaPath)
     && (props.shell?.projectFiles?.() ?? []).some(f => f.path === mediaPath + '.rho.json'),
   );
-  const [binding, setBinding] = useState<{ sha256: string; pages: number; bound: boolean; revision?: string } | null>(null);
   useEffect(() => {
-    setPage(1); setPdfCount(1); setOriginal(false); setBinding(null); setResolvedMeta(null);
+    setPdfCount(1); setPdfLoaded(false); setOriginal(false); setBinding(null); setResolvedMeta(null);
     setAnnotating(false); setComposer(null);
-  }, [sha256, mediaPath]);
+    const pending = isPdf && mediaPath ? consumePdfPage(props.projectId, mediaPath) : null;
+    if (pending) {
+      setPage(pending.page);
+      setRequestedPage(pending.page);
+      return;
+    }
+    const saved = readingKey ? readingStateCache.get(readingKey) : null;
+    setScale(saved?.zoom ?? 'fit');
+    setSize(null);
+    setPage(saved?.page ?? 1);
+    setRequestedPage(null);
+  }, [sha256, mediaPath, isPdf, props.projectId, readingKey]);
+  useEffect(() => {
+    if (!isPdf || !mediaPath || !props.active) return;
+    const pending = consumePdfPage(props.projectId, mediaPath);
+    if (pending) applyRequestedPdfPage(pending.page);
+  }, [isPdf, mediaPath, props.active, props.projectId, applyRequestedPdfPage]);
+  useEffect(() => {
+    if (!isPdf || !mediaPath) return;
+    return subscribePdfPage(req => {
+      if (req.projectId !== props.projectId || req.path !== mediaPath) return;
+      consumePdfPage(req.projectId, req.path);
+      applyRequestedPdfPage(req.page);
+    });
+  }, [isPdf, props.projectId, mediaPath, applyRequestedPdfPage]);
+  useEffect(() => {
+    if (!props.active) return;
+    return subscribeStickyFocus(req => {
+      const match = viewThreads.find(t => t.thread.annotationId === req.annotationId);
+      if (!match) return false;
+      setComposer(null);
+      if (match.page) setPage(match.page);
+      if (match.marks?.length) setFocusNote({ marks: match.marks, seq: ++focusSeq.current });
+      sticky.openNoteAt(match.thread.annotationId, spotForRegion(match.region));
+      return true;
+    });
+  }, [props.active, viewThreads, spotForRegion, sticky.openNoteAt]);
   useEffect(() => {
     if (annotating) {
       const cancel = (event: KeyboardEvent) => {
@@ -428,7 +549,6 @@ function Media(props: UiViewProps) {
     return () => { live = false; };
   }, [props.client, props.projectId, refreshKey(props.snapshot, 'figure.changed', 'kernel.changed'), props.active, canReadFigure, hasFigureSidecar, sha256, mediaPath, isPdf]);
 
-  const isBoundFigure = Boolean(sha256 && binding?.sha256 === sha256 && binding.bound);
   const related = useRef<HTMLDialogElement>(null);
   const [choices, setChoices] = useState<{ path: string; basis: string }[]>([]);
   function showFiles() {
@@ -485,14 +605,17 @@ function Media(props: UiViewProps) {
             </span>
           )}
           {!isPdf && !isBoundFigure && mediaPath && props.shell?.openPath &&
-            <button type="button" className="rho-view-notes-btn" aria-haspopup="dialog" onClick={showFiles}>
-              <Icon name="table" size={12} />{uiText("Find tables & code")}
+            <button type="button" className="rho-view-notes-btn media-find-sources" aria-haspopup="dialog"
+              aria-label={uiText("Find tables & code")} title={uiText("Find tables & code")} onClick={showFiles}>
+              <Icon name="table" size={12} /><span>{uiText("Find tables & code")}</span>
             </button>}
           {size && <span className="media-size">{size.width} × {size.height}</span>}
-          {size && (
+          {size && mimeType === 'image/tiff' && <span>{uiText("First TIFF page")}</span>}
+          {size && !isPdf && !isBoundFigure && <ImageZoom scale={scale} rendered={renderedScale} onChange={changeScale} inspecting={!!inspected} />}
+          {size && (isPdf || isBoundFigure) && (
             <span className="segmented" role="group" aria-label={uiText("Figure size")}>
-              <button aria-pressed={fit} onClick={() => setFit(true)}>{uiText("Fit")}</button>
-              <button aria-pressed={!fit} aria-label={uiText("Actual size")} onClick={() => setFit(false)}>100%</button>
+              <button aria-pressed={fit} onClick={() => setScale('fit')}>{uiText("Fit")}</button>
+              <button aria-pressed={scale === 1} aria-label={uiText("Actual size")} onClick={() => setScale(1)}>100%</button>
             </span>
           )}
           {canAnnotate && (

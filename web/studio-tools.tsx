@@ -6,7 +6,7 @@ import type { BrowserClient, WorkspaceSnapshot } from '../src/browser.js';
 import { Icon, type IconName } from './icons.js';
 import { fileIcon, size, sourceLabels, type Entry } from './project.js';
 import { agentDisplayName } from './brand-marks.js';
-import { folderName, kindOf, sourceRowOrder, tablePath, type SourceItem, type SourceRow } from './sources.js';
+import { imageType, folderName, kindOf, sourceRowOrder, tablePath, type SourceItem, type SourceRow } from './sources.js';
 import { parseTerminalTarget, StudioToolsContext, type StudioTools, type TerminalTarget } from './studio-tools-context.js';
 import { readPreview } from './previews.js';
 import { AnchoredPopover } from './ui/popover.js';
@@ -402,6 +402,31 @@ function ThumbImage({ client, snapshot, item }: { client: BrowserClient; snapsho
   return url ? <img src={url} alt="" loading="lazy" /> : <Icon name="image" size={18} />;
 }
 
+function ExecutionLocation({ remote, client, projectId, placeId }: {
+  remote: StudioTools['remote']; client: BrowserClient; projectId: string; placeId: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const name = (id: string) => id === 'local' ? uiText("This machine") : remote.places.find(p => p.placeId === id)?.label ?? id;
+  const { r, python } = remote.use;
+  async function select() {
+    setBusy(true); setProblem('');
+    try {
+      await client.call('kernel.place.set', { projectId, use: { r: placeId, python: placeId } });
+      remote.refresh();
+    } catch (e) { setProblem(e instanceof Error ? e.message : uiText("Could not change the session location.")); }
+    finally { setBusy(false); }
+  }
+  return <div className="files-execution">
+    <span role="status">{r === python ? uiText("New R and Python sessions · {0}", name(r))
+      : uiText("New sessions · R on {0}, Python on {1}", name(r), name(python))}</span>
+    {remote.localBrowser && remote.canManage && (r !== placeId || python !== placeId) &&
+      <button className="text-button" disabled={busy} onClick={() => void select()}>{uiText("Use {0} for both", name(placeId))}</button>}
+    <small>{uiText("Running sessions stay where they are.")}</small>
+    {problem && <span role="alert">{problem}</span>}
+  </div>;
+}
+
 // The project's folders as a file explorer with built-in auto-group filters (Data, Code, Results,
 // Notes…), so browsing by folder or by type stays in one Files view instead of spawning separate tabs.
 export function FilesView({ client, snapshot }: { client: BrowserClient; snapshot: WorkspaceSnapshot }) {
@@ -425,6 +450,8 @@ export function FilesView({ client, snapshot }: { client: BrowserClient; snapsho
       </select>
       {tools.manageServers && <button className="text-button" title={uiText("Manage servers")} onClick={tools.manageServers}>{uiText("Servers")}</button>}
     </div>}
+    {remote.places.length > 0 && (local || place) && <ExecutionLocation key={projectId + ':' + (place?.placeId ?? 'local')}
+      remote={remote} client={client} projectId={projectId} placeId={place?.placeId ?? 'local'} />}
     {place && place.via !== 'ssh' && connection && <>
       <div className="files-connection">
         <label title={uiText("Connect through Hoploom when this project opens. Keeps one server ready for file browsing.")}>
@@ -535,7 +562,7 @@ function ProjectFilesView({ client, snapshot }: { client: BrowserClient; snapsho
     if (listing.truncated) out.push(<li key=":more" className="files-note" style={{ paddingLeft: 12 + depth * 16 }}>{uiText("Showing")} {listing.entries.length} {uiText("of")} {listing.total} {uiText("entries.")}</li>);
     return out;
   };
-  const resultsHaveImages = filter === 'results' && (tools.sources?.results ?? []).some(item => /\.(png|jpe?g|svg)$/i.test(item.path));
+  const resultsHaveImages = filter === 'results' && (tools.sources?.results ?? []).some(item => !!imageType(item.path));
   const filteredBody = (() => {
     if (filter === 'all') return null;
     const items = tools.sources?.[filter] ?? null;
@@ -552,7 +579,7 @@ function ProjectFilesView({ client, snapshot }: { client: BrowserClient; snapsho
     if (thumbGrid && resultsHaveImages) {
       return <div className="files-thumb-grid" role="list" aria-label={uiText("Result thumbnails")}>
         {ordered.map(item => {
-          const isImg = /\.(png|jpe?g|svg)$/i.test(item.path);
+          const isImg = !!imageType(item.path);
           const isActive = tools.activePath === item.path;
           return <button key={item.key} type="button" className={'files-thumb-card' + (isActive ? ' active' : '')} title={item.path} onClick={() => tools.open(item.resource ?? item.path)}>
             <span className="files-thumb-img">{isImg ? <ThumbImage client={client} snapshot={snapshot} item={item} /> : <Icon name={fileIcon(item)} size={20} />}</span>

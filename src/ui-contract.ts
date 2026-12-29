@@ -87,9 +87,28 @@ export interface UiViewProps {
 export interface ShellServices {
   // Open an editable message for this project. Only the person can send it.
   draftAgent?(projectId: string, message: string): void;
+  // Ephemeral zero-tool inline Notebook AI code generation and next-step suggestions.
+  codeAssist?(request: {
+    projectId: string;
+    mode: 'generate' | 'suggest';
+    language: 'r' | 'python';
+    intent?: string;
+    currentCode?: string;
+    notebook?: string;
+    locale?: string;
+  }): Promise<{
+    mode: 'generate' | 'suggest';
+    code?: string;
+    explanation?: string;
+    suggestions?: Array<{ label: string; intent: string; code: string }>;
+    backend: string;
+    backendName: string;
+    model: string | null;
+    durationMs: number;
+  }>;
   openReview?(annotationId?: string, anchor?: { kind: 'document'; documentId: string; version: number; from: number; to: number }): void;
   // Shows a project file the way the person's own choice of it would, here or in Studio.
-  openPath?(path: string): void;
+  openPath?(path: string, options?: { page?: number }): void;
   // A URL for the current bytes of a project image, or null when it cannot be shown.
   imageUrl?(path: string): Promise<string | null>;
   // The current bytes of a project file (as a file snapshot), or null when it cannot be read.
@@ -108,14 +127,14 @@ export interface ShellServices {
   // with Ctrl or Cmd, calls onRun; Escape calls onCancel when the view gives one, and otherwise
   // lets the next Tab leave the box. Tab indents, or offers names after one being typed.
   codeBox?(parent: HTMLElement, options: {
-    language: string; value: string; label: string; placeholder?: string; wrap?: boolean;
+    language: string; value: string; label: string; placeholder?: string; wrap?: boolean; lineNumbers?: boolean; highlightActiveLine?: boolean;
     onChange(value: string): void; onRun?(): void; onCancel?(): boolean | void;
     onEnter?(value: string, cursor: number): boolean;
     onHistory?(direction: 'up' | 'down', value: string, cursor: number): boolean;
     onClear?(): void;
     complete?(line: string): Promise<{ from: number; items: ReadonlyArray<{ label: string; type: string }> } | null>;
   }): Promise<{
-    setValue(value: string): void; update(now: { language?: string; label?: string; placeholder?: string }): void;
+    setValue(value: string): void; update(now: { language?: string; label?: string; placeholder?: string; wrap?: boolean }): void;
     // Takes the keyboard, at the end of the code or at a point of the page.
     focus(at?: { x: number; y: number }): void; destroy(): void;
   }>;
@@ -123,7 +142,7 @@ export interface ShellServices {
   markdown?(text: string): ReactNode;
   // Runs code from a view (a script's line) as the person's cell in the live session of its
   // language, on a page that shows the Notebook; absent where the person cannot run code there.
-  runCode?(run: { viewId: string; language: 'r' | 'python'; code: string; purpose: string }): Promise<void>;
+  runCode?(run: { viewId: string; documentId?: string; place?: string; language: 'r' | 'python'; code: string; purpose: string }): Promise<void>;
   // Opens a comparison for a recorded file change surfaced inside Project notes.
   compareStaleClaim?(claim: {
     id: string;

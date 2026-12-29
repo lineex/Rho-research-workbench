@@ -104,7 +104,14 @@ for each independent workspace.
 1. Enter an existing writable HTTPS folder, your WebDAV username and app
    password. Choose a separate encryption passphrase of at least 10 characters.
    Keep the passphrase somewhere independent of the computer and the server.
-   Windows protects the local settings for the current Windows account.
+   Windows protects the local settings for the current Windows account. When
+   Rho's user-data folder is retained during an app reinstall, the saved
+   connection profile loads again automatically; **Restore latest backup**
+   checks the remote versions and asks for confirmation before restoring a
+   separate local copy. If the user-data folder was removed (for example,
+   with `rho uninstall --purge`) or the Windows account changed, enter the
+   WebDAV address, login and encryption passphrase again. Remote snapshots do
+   not include these connection credentials.
 2. Expand **Projects included**. By default, only registered projects under
    the root and managed workspaces are selected. **Include registered projects
    outside the root** also covers future registrations outside it. Save edits
@@ -121,6 +128,8 @@ for each independent workspace.
    `Rho-WebDAV-restore-…/projects/`. The copy has a new project identity;
    original events may retain their source IDs. It does not merge changes
    between devices. **Forget settings** leaves the remote files intact.
+   **Restore latest backup** is a shortcut that selects the newest listed
+   snapshot, then shows the same confirmation before downloading it.
 
 The upload includes saved project files, project history, a portable catalogue,
 available layout templates and filtered Agent settings. Plugin inventory and

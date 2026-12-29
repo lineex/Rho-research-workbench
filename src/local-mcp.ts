@@ -1,147 +1,17 @@
-import crypto from 'node:crypto';
+import { commitConfig, checkVersion, readConfig, type Config } from './local-mcp/file.js';
+import { jsonRoot, patchJson } from './local-mcp/json.js';
+import { parseCodexTomlMcp, patchCodexTomlMcp } from './local-mcp/toml.js';
+import { parseDshYamlMcp } from './local-mcp/yaml.js';
+export { parseCodexTomlMcp, patchCodexTomlMcp, parseDshYamlMcp };
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Fault, requireThat } from '@rho-workspace/plugin-contracts';
-import { endProgram, spawnProgram } from './programs.js';
-
-export const localMcpLimits = {
-  maxConfigFileBytes: 2 * 1024 * 1024,
-  maxServersPerSource: 200,
-  maxNameLength: 96,
-  maxArgsCount: 64,
-  maxEnvEntries: 64,
-  testTimeoutMs: 12_000,
-  maxOutputBytes: 16_384,
-} as const;
-
-export type LocalMcpSourceId =
-  | 'project-mcp'
-  | 'claude-project'
-  | 'claude-code'
-  | 'codex'
-  | 'antigravity'
-  | 'cursor'
-  | 'cursor-project'
-  | 'opencode'
-  | 'opencode-project'
-  | 'gemini-cli'
-  | 'workbuddy'
-  | 'codebuddy'
-  | 'claude-desktop'
-  | 'deepseek-harness';
-
-export type LocalMcpTransport = 'stdio' | 'http' | 'sse' | 'unknown';
-export type LocalMcpConfigFormat =
-  | 'mcpServers-json'
-  | 'claude-project-json'
-  | 'opencode-json'
-  | 'codex-toml'
-  | 'dsh-yaml';
-
-export interface LocalMcpSource {
-  id: LocalMcpSourceId;
-  label: string;
-  agent: string;
-  scope: 'project' | 'user';
-  path: string;
-  exists: boolean;
-  writable: boolean;
-  format: LocalMcpConfigFormat;
-  serverCount: number;
-  problem?: string;
-}
-
-export interface LocalMcpServer {
-  id: string;
-  sourceId: LocalMcpSourceId;
-  sourceLabel: string;
-  agent: string;
-  scope: 'project' | 'user';
-  configPath: string;
-  writable: boolean;
-  name: string;
-  transport: LocalMcpTransport;
-  enabled: boolean;
-  command?: string;
-  args?: string[];
-  url?: string;
-  cwd?: string;
-  envKeys: string[];
-  headerKeys: string[];
-  isRhoServer: boolean;
-}
-
-export interface LocalMcpInventory {
-  sources: LocalMcpSource[];
-  servers: LocalMcpServer[];
-  scannedAt: string;
-  limits: typeof localMcpLimits;
-}
-
-export interface SaveLocalMcpInput {
-  sourceId: LocalMcpSourceId;
-  name: string;
-  previousName?: string;
-  transport: 'stdio' | 'http' | 'sse';
-  command?: string;
-  args?: string[];
-  url?: string;
-  cwd?: string;
-  enabled?: boolean;
-  /** Key -> string sets/updates; key -> null deletes; omitted existing keys are preserved on disk. */
-  env?: Record<string, string | null>;
-  headers?: Record<string, string | null>;
-}
-
-export interface TestLocalMcpTool {
-  name: string;
-  description?: string;
-}
-
-export interface TestLocalMcpResult {
-  ok: boolean;
-  transport: LocalMcpTransport;
-  latencyMs: number;
-  status?: number;
-  protocolVersion?: string;
-  serverInfo?: { name: string; version?: string };
-  toolCount?: number;
-  tools?: TestLocalMcpTool[];
-  note?: string;
-  error?: string;
-}
-
-export interface LocalMcpOptions {
-  home?: string;
-  env?: NodeJS.ProcessEnv;
-  platform?: NodeJS.Platform;
-  projectRoot?: string;
-  limits?: Partial<typeof localMcpLimits>;
-}
-
-interface SourceSpec {
-  id: LocalMcpSourceId;
-  label: string;
-  agent: string;
-  scope: 'project' | 'user';
-  filePath: string;
-  writable: boolean;
-  format: LocalMcpConfigFormat;
-  projectRoot?: string;
-}
-
-interface RawServerRecord {
-  name: string;
-  transport: LocalMcpTransport;
-  enabled: boolean;
-  command?: string;
-  args?: string[];
-  url?: string;
-  cwd?: string;
-  env: Record<string, string>;
-  headers: Record<string, string>;
-}
+import { probeServer } from './local-mcp/probe.js';
+import { localMcpLimits, type LocalMcpInventory, type LocalMcpOptions, type LocalMcpServer, type LocalMcpSource,
+  type LocalMcpSourceId, type LocalMcpTransport, type RawServerRecord, type SaveLocalMcpInput, type SourceSpec,
+  type TestLocalMcpResult } from './local-mcp/types.js';
+export * from './local-mcp/types.js';
 
 const SERVER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,95}$/;
 const SECRET_PARAM_RE = /(key|token|secret|auth|pass|sig|credential|bearer)/i;
@@ -335,35 +205,13 @@ function resolveSpecs(options: LocalMcpOptions = {}): { home: string; specs: Sou
   return { home, specs };
 }
 
-async function readBoundedFile(filePath: string, maxBytes: number): Promise<{ exists: boolean; text: string }> {
-  let stat;
-  try {
-    stat = await fs.stat(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { exists: false, text: '' };
-    throw error;
-  }
-  if (!stat.isFile()) return { exists: false, text: '' };
-  if (stat.size > maxBytes) {
-    throw new Fault('limit', `Configuration file exceeds ${Math.round(maxBytes / 1024)} KiB limit.`);
-  }
-  return { exists: true, text: await fs.readFile(filePath, 'utf8') };
-}
-
-async function atomicWriteFile(filePath: string, content: string): Promise<void> {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.rho-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  await fs.writeFile(tmp, content, 'utf8');
-  await fs.rename(tmp, filePath);
-}
-
 function asStringRecord(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null);
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
     if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') out[k] = String(v);
   }
-  return out;
+  return { ...out };
 }
 
 function parseMcpServersMap(rawMap: unknown, maxCount: number): RawServerRecord[] {
@@ -448,430 +296,27 @@ function parseOpenCodeMcpMap(rawMap: unknown, maxCount: number): RawServerRecord
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// Surgical TOML helpers for Codex `~/.codex/config.toml`
-// ---------------------------------------------------------------------------
-
-function unquoteTomlScalar(raw: string): string {
-  const trimmed = raw.trim();
-  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
-    try { return JSON.parse(trimmed); } catch { return trimmed.slice(1, -1); }
-  }
-  if (trimmed.startsWith("'") && trimmed.endsWith("'")) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
+function readRecords(spec: SourceSpec, text: string, maxCount: number): RawServerRecord[] {
+  if (!text.trim()) return [];
+  if (spec.format === 'codex-toml') return parseCodexTomlMcp(text, maxCount);
+  if (spec.format === 'dsh-yaml') return parseDshYamlMcp(text, maxCount);
+  const parsed = jsonRoot(text);
+  if (spec.format === 'opencode-json') return parseOpenCodeMcpMap(parsed.mcp, maxCount);
+  const projects = parsed.projects as Record<string, { mcpServers?: unknown }> | undefined;
+  const map = spec.format === 'claude-project-json' ? projects?.[spec.projectRoot!]?.mcpServers : parsed.mcpServers;
+  return parseMcpServersMap(map, maxCount);
 }
 
-function stripTomlInlineComment(raw: string): string {
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]!;
-    if (escaped) { escaped = false; continue; }
-    if (inDouble) {
-      if (ch === '\\') escaped = true;
-      else if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      if (ch === "'") inSingle = false;
-      continue;
-    }
-    if (ch === '"') inDouble = true;
-    else if (ch === "'") inSingle = true;
-    else if (ch === '#') return raw.slice(0, i).trim();
-  }
-  return raw.trim();
-}
-
-function parseTomlStringArray(raw: string): string[] {
-  const inner = raw.trim();
-  if (!inner.startsWith('[') || !inner.endsWith(']')) return [];
-  const body = inner.slice(1, -1);
-  const items: string[] = [];
-  let token = '';
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i]!;
-    if (escaped) { token += ch; escaped = false; continue; }
-    if (inDouble) {
-      token += ch;
-      if (ch === '\\') escaped = true;
-      else if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      token += ch;
-      if (ch === "'") inSingle = false;
-      continue;
-    }
-    if (ch === '"') { inDouble = true; token += ch; }
-    else if (ch === "'") { inSingle = true; token += ch; }
-    else if (ch === ',') {
-      if (token.trim()) items.push(unquoteTomlScalar(token));
-      token = '';
-    } else {
-      token += ch;
-    }
-  }
-  if (token.trim()) items.push(unquoteTomlScalar(token));
-  return items;
-}
-
-function parseTomlHeaderPath(header: string): string[] {
-  const parts: string[] = [];
-  let token = '';
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-  for (let i = 0; i < header.length; i++) {
-    const ch = header[i]!;
-    if (escaped) { token += ch; escaped = false; continue; }
-    if (inDouble) {
-      token += ch;
-      if (ch === '\\') escaped = true;
-      else if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      token += ch;
-      if (ch === "'") inSingle = false;
-      continue;
-    }
-    if (ch === '"') { inDouble = true; token += ch; }
-    else if (ch === "'") { inSingle = true; token += ch; }
-    else if (ch === '.') {
-      if (token.trim()) parts.push(unquoteTomlScalar(token));
-      token = '';
-    } else {
-      token += ch;
-    }
-  }
-  if (token.trim()) parts.push(unquoteTomlScalar(token));
-  return parts;
-}
-
-function parseTomlInlineTable(raw: string): Record<string, string> {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return {};
-  const body = trimmed.slice(1, -1);
-  const out: Record<string, string> = {};
-  let entry = '';
-  let inDouble = false;
-  let inSingle = false;
-  let escaped = false;
-  const flush = () => {
-    const eq = entry.indexOf('=');
-    if (eq > 0) {
-      const k = unquoteTomlScalar(entry.slice(0, eq));
-      const v = unquoteTomlScalar(entry.slice(eq + 1));
-      if (k) out[k] = v;
-    }
-    entry = '';
-  };
-  for (let i = 0; i < body.length; i++) {
-    const ch = body[i]!;
-    if (escaped) { entry += ch; escaped = false; continue; }
-    if (inDouble) {
-      entry += ch;
-      if (ch === '\\') escaped = true;
-      else if (ch === '"') inDouble = false;
-      continue;
-    }
-    if (inSingle) {
-      entry += ch;
-      if (ch === "'") inSingle = false;
-      continue;
-    }
-    if (ch === '"') { inDouble = true; entry += ch; }
-    else if (ch === "'") { inSingle = true; entry += ch; }
-    else if (ch === ',') flush();
-    else entry += ch;
-  }
-  if (entry.trim()) flush();
-  return out;
-}
-
-export function parseCodexTomlMcp(text: string, maxCount = localMcpLimits.maxServersPerSource): RawServerRecord[] {
-  const lines = text.split(/\r?\n/);
-  const map = new Map<string, RawServerRecord>();
-  let currentServer: string | null = null;
-  let currentSub: 'root' | 'env' | 'headers' | 'other' = 'other';
-
-  const ensure = (name: string): RawServerRecord => {
-    let rec = map.get(name);
-    if (!rec) {
-      rec = { name, transport: 'unknown', enabled: true, env: {}, headers: {} };
-      map.set(name, rec);
-    }
-    return rec;
-  };
-
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i]!.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const headerMatch = trimmed.match(/^\[([^\]]+)\]$/);
-    if (headerMatch) {
-      const segments = parseTomlHeaderPath(headerMatch[1]!);
-      if (segments[0] === 'mcp_servers' && segments[1]) {
-        currentServer = segments[1];
-        if (segments.length === 2) currentSub = 'root';
-        else if (segments[2] === 'env') currentSub = 'env';
-        else if (segments[2] === 'http_headers' || segments[2] === 'headers' || segments[2] === 'env_http_headers') currentSub = 'headers';
-        else currentSub = 'other';
-        if (map.size < maxCount || map.has(currentServer)) ensure(currentServer);
-      } else {
-        currentServer = null;
-        currentSub = 'other';
-      }
-      continue;
-    }
-    if (!currentServer || currentSub === 'other') continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = unquoteTomlScalar(trimmed.slice(0, eq));
-    let rawVal = stripTomlInlineComment(trimmed.slice(eq + 1));
-    // Handle multi-line arrays like args = [\n  "...",\n]
-    while (rawVal.startsWith('[') && !rawVal.endsWith(']') && i + 1 < lines.length) {
-      i++;
-      rawVal += ' ' + stripTomlInlineComment(lines[i]!);
-    }
-    const rec = map.get(currentServer);
-    if (!rec) continue;
-    if (currentSub === 'env') {
-      rec.env[key] = unquoteTomlScalar(rawVal);
-    } else if (currentSub === 'headers') {
-      rec.headers[key] = unquoteTomlScalar(rawVal);
-    } else {
-      if (key === 'command') {
-        rec.command = unquoteTomlScalar(rawVal);
-        rec.transport = 'stdio';
-      } else if (key === 'args') {
-        rec.args = parseTomlStringArray(rawVal);
-      } else if (key === 'url') {
-        rec.url = unquoteTomlScalar(rawVal);
-        if (rec.transport === 'unknown') rec.transport = 'http';
-      } else if (key === 'cwd') {
-        rec.cwd = unquoteTomlScalar(rawVal);
-      } else if (key === 'enabled') {
-        rec.enabled = rawVal !== 'false';
-      } else if (key === 'disabled') {
-        rec.enabled = rawVal !== 'true';
-      } else if (key === 'env' && rawVal.startsWith('{')) {
-        Object.assign(rec.env, parseTomlInlineTable(rawVal));
-      } else if ((key === 'http_headers' || key === 'headers') && rawVal.startsWith('{')) {
-        Object.assign(rec.headers, parseTomlInlineTable(rawVal));
-      }
-    }
-  }
-  return [...map.values()].map(rec => ({
-    ...rec,
-    transport: rec.transport !== 'unknown' ? rec.transport : rec.command ? 'stdio' : rec.url ? 'http' : 'unknown',
-  }));
-}
-
-function formatTomlKey(key: string): string {
-  return /^[A-Za-z0-9_-]+$/.test(key) ? key : JSON.stringify(key);
-}
-
-function renderCodexServerBlock(rec: RawServerRecord): string {
-  const seg = formatTomlKey(rec.name);
-  const lines: string[] = [`[mcp_servers.${seg}]`];
-  if (rec.transport === 'stdio' && rec.command) {
-    lines.push(`command = ${JSON.stringify(rec.command)}`);
-    if (rec.args && rec.args.length > 0) {
-      lines.push(`args = [${rec.args.map(a => JSON.stringify(a)).join(', ')}]`);
-    }
-    if (rec.cwd) lines.push(`cwd = ${JSON.stringify(rec.cwd)}`);
-  } else if (rec.url) {
-    lines.push(`url = ${JSON.stringify(rec.url)}`);
-  }
-  if (!rec.enabled) lines.push('enabled = false');
-  const envEntries = Object.entries(rec.env);
-  if (envEntries.length > 0) {
-    lines.push('');
-    lines.push(`[mcp_servers.${seg}.env]`);
-    for (const [k, v] of envEntries) lines.push(`${formatTomlKey(k)} = ${JSON.stringify(v)}`);
-  }
-  const headerEntries = Object.entries(rec.headers);
-  if (headerEntries.length > 0) {
-    lines.push('');
-    lines.push(`[mcp_servers.${seg}.http_headers]`);
-    for (const [k, v] of headerEntries) lines.push(`${formatTomlKey(k)} = ${JSON.stringify(v)}`);
-  }
-  return lines.join('\n');
-}
-
-export function patchCodexTomlMcp(text: string, targetName: string, replacement: RawServerRecord | null, removeOldName?: string): string {
-  const lines = text.split(/\r?\n/);
-  const removeNames = new Set<string>([targetName]);
-  if (removeOldName) removeNames.add(removeOldName);
-
-  const kept: string[] = [];
-  let skipping = false;
-  for (let i = 0; i < lines.length; i++) {
-    const trimmed = lines[i]!.trim();
-    const headerMatch = trimmed.match(/^\[([^\]]+)\]$/);
-    if (headerMatch) {
-      const segments = parseTomlHeaderPath(headerMatch[1]!);
-      if (segments[0] === 'mcp_servers' && segments[1] && removeNames.has(segments[1])) {
-        skipping = true;
-        // Drop a single preceding blank line so repeated edits don't accumulate blank gaps.
-        if (kept.length > 0 && kept[kept.length - 1]!.trim() === '') kept.pop();
-        continue;
-      }
-      skipping = false;
-    }
-    if (!skipping) kept.push(lines[i]!);
-  }
-
-  while (kept.length > 0 && kept[kept.length - 1]!.trim() === '') kept.pop();
-  if (replacement) {
-    if (kept.length > 0) kept.push('');
-    kept.push(renderCodexServerBlock(replacement));
-  }
-  return kept.length > 0 ? kept.join('\n') + '\n' : '';
-}
-
-// ---------------------------------------------------------------------------
-// Read-only parser for DeepSeek Harness `cordis.patch.yml`
-// ---------------------------------------------------------------------------
-
-function unquoteYaml(raw: string): string {
-  const trimmed = raw.trim();
-  if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
-    try { return JSON.parse(trimmed.replace(/^'|'$/g, '"')); } catch { return trimmed.slice(1, -1); }
-  }
-  return trimmed;
-}
-
-export function parseDshYamlMcp(text: string, maxCount = localMcpLimits.maxServersPerSource): RawServerRecord[] {
-  const lines = text.split(/\r?\n/);
-  const out: RawServerRecord[] = [];
-  for (let i = 0; i < lines.length && out.length < maxCount; i++) {
-    const m = lines[i]!.match(/^(\s*)serverName:\s*(.+)$/);
-    if (!m) continue;
-    const baseIndent = m[1]!.length;
-    const name = unquoteYaml(m[2]!);
-    if (!name) continue;
-    let transport: LocalMcpTransport = 'stdio';
-    let command: string | undefined;
-    let args: string[] | undefined;
-    let url: string | undefined;
-    let enabled = true;
-    const env: Record<string, string> = {};
-    const headers: Record<string, string> = {};
-
-    // Look slightly backward for disabled/enabled within the same plugin item
-    for (let k = Math.max(0, i - 6); k < i; k++) {
-      const prev = lines[k]!.trim();
-      if (/^disabled:\s*true\b/i.test(prev) || /^enabled:\s*false\b/i.test(prev)) enabled = false;
-    }
-
-    let subSection: 'none' | 'args' | 'env' | 'headers' = 'none';
-    let subIndent = baseIndent;
-    for (let j = i + 1; j < lines.length; j++) {
-      const line = lines[j]!;
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const indent = line.length - line.trimStart().length;
-      if (indent < baseIndent) break;
-      if (indent === baseIndent && trimmed.startsWith('- ')) break;
-      if (indent === baseIndent) {
-        subSection = 'none';
-        const kv = trimmed.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-        if (!kv) continue;
-        const k = kv[1]!;
-        const v = kv[2]!.trim();
-        if (k === 'transport') {
-          const t = unquoteYaml(v).toLowerCase();
-          transport = t === 'sse' ? 'sse' : t === 'http' || t === 'streamable-http' || t === 'remote' ? 'http' : 'stdio';
-        } else if (k === 'command') {
-          command = unquoteYaml(v);
-        } else if (k === 'url' || k === 'endpoint') {
-          url = unquoteYaml(v);
-        } else if (k === 'enabled' && v === 'false') {
-          enabled = false;
-        } else if (k === 'disabled' && v === 'true') {
-          enabled = false;
-        } else if (k === 'args') {
-          if (v.startsWith('[') && v.endsWith(']')) args = parseTomlStringArray(v);
-          else { args = []; subSection = 'args'; subIndent = indent; }
-        } else if (k === 'env') {
-          subSection = 'env'; subIndent = indent;
-        } else if (k === 'headers') {
-          subSection = 'headers'; subIndent = indent;
-        }
-      } else if (indent > subIndent) {
-        if (subSection === 'args' && trimmed.startsWith('- ')) {
-          args = args ?? [];
-          args.push(unquoteYaml(trimmed.slice(2)));
-        } else if (subSection === 'env' || subSection === 'headers') {
-          const kv = trimmed.match(/^([^:]+):\s*(.*)$/);
-          if (kv) {
-            const key = unquoteYaml(kv[1]!);
-            const val = unquoteYaml(kv[2]!);
-            if (subSection === 'env') env[key] = val;
-            else headers[key] = val;
-          }
-        }
-      }
-    }
-    if (transport === 'stdio' && !command && url) transport = 'http';
-    out.push({
-      name,
-      transport,
-      enabled,
-      ...(command ? { command } : {}),
-      ...(args ? { args } : {}),
-      ...(url ? { url } : {}),
-      env,
-      headers,
-    });
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------------
-// Source read / write orchestration
-// ---------------------------------------------------------------------------
-
-async function readSourceRecords(
-  spec: SourceSpec,
-  limits: typeof localMcpLimits,
-): Promise<{ exists: boolean; records: RawServerRecord[]; problem?: string }> {
+async function readSourceRecords(spec: SourceSpec, limits: typeof localMcpLimits) {
   try {
-    const { exists, text } = await readBoundedFile(spec.filePath, limits.maxConfigFileBytes);
-    if (!exists || !text.trim()) return { exists, records: [] };
-    if (spec.format === 'codex-toml') {
-      return { exists: true, records: parseCodexTomlMcp(text, limits.maxServersPerSource) };
-    }
-    if (spec.format === 'dsh-yaml') {
-      return { exists: true, records: parseDshYamlMcp(text, limits.maxServersPerSource) };
-    }
-    const parsed = JSON.parse(text) as Record<string, unknown>;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { exists: true, records: [], problem: 'Configuration root is not a JSON object.' };
-    }
-    if (spec.format === 'claude-project-json') {
-      const projects = parsed.projects as Record<string, { mcpServers?: unknown }> | undefined;
-      const entry = spec.projectRoot ? projects?.[spec.projectRoot] : undefined;
-      return { exists: Boolean(entry), records: parseMcpServersMap(entry?.mcpServers, limits.maxServersPerSource) };
-    }
-    if (spec.format === 'opencode-json') {
-      return { exists: true, records: parseOpenCodeMcpMap(parsed.mcp, limits.maxServersPerSource) };
-    }
-    return { exists: true, records: parseMcpServersMap(parsed.mcpServers, limits.maxServersPerSource) };
+    const current = await readConfig(spec, limits.maxConfigFileBytes);
+    const records = readRecords(spec, current.text, limits.maxServersPerSource + 1);
+    const problem = records.length > limits.maxServersPerSource ? 'Only the first configured servers are shown. The server limit was reached.' : undefined;
+    const exists = spec.format === 'claude-project-json' && current.text.trim()
+      ? Boolean((jsonRoot(current.text).projects as Record<string, unknown>)?.[spec.projectRoot!]) : current.exists;
+    return { exists, version: current.version, records: records.slice(0, limits.maxServersPerSource), problem };
   } catch (error) {
-    return {
-      exists: true,
-      records: [],
-      problem: error instanceof Error ? error.message : 'Could not read configuration file.',
-    };
+    return { exists: true, version: undefined, records: [], problem: error instanceof Fault ? error.message : 'Could not read configuration file.' };
   }
 }
 
@@ -927,6 +372,7 @@ export async function listLocalMcpServers(options: LocalMcpOptions = {}): Promis
       writable: spec.writable,
       format: spec.format,
       serverCount: read.records.length,
+      version: read.version,
       ...(read.problem ? { problem: read.problem } : {}),
     });
     for (const rec of read.records) {
@@ -954,7 +400,7 @@ function mergeKeyMap(
   patch: Record<string, string | null> | undefined,
   maxEntries: number,
 ): Record<string, string> {
-  const next = { ...existing };
+  const next: Record<string, string> = Object.assign(Object.create(null), existing);
   if (patch) {
     for (const [rawKey, val] of Object.entries(patch)) {
       const key = rawKey.trim();
@@ -964,104 +410,28 @@ function mergeKeyMap(
     }
   }
   requireThat(Object.keys(next).length <= maxEntries, 'limit', `At most ${maxEntries} entries are allowed.`);
-  return next;
+  return { ...next };
 }
 
-function serializeMcpServersEntry(rec: RawServerRecord): Record<string, unknown> {
-  const entry: Record<string, unknown> = {};
-  if (rec.transport === 'stdio') {
-    entry.command = rec.command ?? '';
-    if (rec.args && rec.args.length > 0) entry.args = rec.args;
-    if (rec.cwd) entry.cwd = rec.cwd;
-    if (Object.keys(rec.env).length > 0) entry.env = rec.env;
-  } else {
-    entry.type = rec.transport === 'sse' ? 'sse' : 'http';
-    entry.url = rec.url ?? '';
-    if (Object.keys(rec.headers).length > 0) entry.headers = rec.headers;
-  }
-  if (!rec.enabled) entry.disabled = true;
-  return entry;
+async function forEdit(spec: SourceSpec, limits: typeof localMcpLimits, expected?: string) {
+  requireThat(spec.writable, 'invalid', spec.label + ' is read-only in Rho.');
+  const current = await readConfig(spec, limits.maxConfigFileBytes);
+  checkVersion(current, expected);
+  const records = readRecords(spec, current.text, limits.maxServersPerSource + 1);
+  requireThat(records.length <= limits.maxServersPerSource, 'limit', 'Cannot edit a partial server list.');
+  return { current, records };
 }
 
-function serializeOpenCodeEntry(rec: RawServerRecord): Record<string, unknown> {
-  if (rec.transport === 'stdio') {
-    return {
-      type: 'local',
-      command: [rec.command ?? '', ...(rec.args ?? [])],
-      ...(Object.keys(rec.env).length > 0 ? { environment: rec.env } : {}),
-      enabled: rec.enabled,
-    };
-  }
-  return {
-    type: 'remote',
-    url: rec.url ?? '',
-    ...(Object.keys(rec.headers).length > 0 ? { headers: rec.headers } : {}),
-    enabled: rec.enabled,
-  };
-}
-
-async function writeServerToSpec(
-  spec: SourceSpec,
-  rec: RawServerRecord | null,
-  targetName: string,
-  previousName: string | undefined,
-  limits: typeof localMcpLimits,
-): Promise<void> {
-  requireThat(spec.writable, 'invalid', `${spec.label} configuration is read-only in Rho to preserve its custom YAML layout.`);
-  const current = await readBoundedFile(spec.filePath, limits.maxConfigFileBytes);
-
-  if (spec.format === 'codex-toml') {
-    const nextText = patchCodexTomlMcp(current.text, targetName, rec, previousName);
-    await atomicWriteFile(spec.filePath, nextText);
-    return;
-  }
-
-  let rootObj: Record<string, unknown> = {};
-  if (current.exists && current.text.trim()) {
-    const parsed = JSON.parse(current.text);
-    requireThat(parsed && typeof parsed === 'object' && !Array.isArray(parsed), 'invalid', `${spec.label} JSON root must be an object.`);
-    rootObj = parsed as Record<string, unknown>;
-  }
-
-  const mutateMap = (mapObj: Record<string, unknown>, serializer: (r: RawServerRecord) => Record<string, unknown>) => {
-    if (previousName && previousName !== targetName) delete mapObj[previousName];
-    if (rec) {
-      mapObj[targetName] = serializer(rec);
-    } else {
-      delete mapObj[targetName];
-    }
-  };
-
-  if (spec.format === 'claude-project-json') {
-    requireThat(spec.projectRoot, 'invalid', 'Project root is required for Claude Code project MCP configuration.');
-    const projects = (rootObj.projects && typeof rootObj.projects === 'object' && !Array.isArray(rootObj.projects)
-      ? rootObj.projects
-      : {}) as Record<string, Record<string, unknown>>;
-    rootObj.projects = projects;
-    const projEntry = (projects[spec.projectRoot] && typeof projects[spec.projectRoot] === 'object'
-      ? projects[spec.projectRoot]!
-      : {}) as Record<string, unknown>;
-    projects[spec.projectRoot] = projEntry;
-    const mcpServers = (projEntry.mcpServers && typeof projEntry.mcpServers === 'object' && !Array.isArray(projEntry.mcpServers)
-      ? projEntry.mcpServers
-      : {}) as Record<string, unknown>;
-    projEntry.mcpServers = mcpServers;
-    mutateMap(mcpServers, serializeMcpServersEntry);
-  } else if (spec.format === 'opencode-json') {
-    const mcp = (rootObj.mcp && typeof rootObj.mcp === 'object' && !Array.isArray(rootObj.mcp)
-      ? rootObj.mcp
-      : {}) as Record<string, unknown>;
-    rootObj.mcp = mcp;
-    mutateMap(mcp, serializeOpenCodeEntry);
-  } else {
-    const mcpServers = (rootObj.mcpServers && typeof rootObj.mcpServers === 'object' && !Array.isArray(rootObj.mcpServers)
-      ? rootObj.mcpServers
-      : {}) as Record<string, unknown>;
-    rootObj.mcpServers = mcpServers;
-    mutateMap(mcpServers, serializeMcpServersEntry);
-  }
-
-  await atomicWriteFile(spec.filePath, JSON.stringify(rootObj, null, 2) + '\n');
+async function writeServerToSpec(spec: SourceSpec, current: Config, limits: typeof localMcpLimits,
+  name: string, rec: RawServerRecord | null, previousName?: string, toggleOnly = false) {
+  const result = spec.format === 'codex-toml'
+    ? patchCodexTomlMcp(current.text, name, rec, previousName, toggleOnly)
+    : patchJson(current.text, spec, name, rec, previousName, toggleOnly);
+  const records = readRecords(spec, result, limits.maxServersPerSource + 1);
+  requireThat(records.length <= limits.maxServersPerSource, 'limit', 'The update would exceed the server limit.');
+  const written = records.find(r => r.name === name);
+  requireThat(rec ? written?.enabled === rec.enabled : !written, 'invalid', 'Cannot verify the requested server change.');
+  await commitConfig(spec, current, result, limits.maxConfigFileBytes);
 }
 
 export async function saveLocalMcpServer(input: SaveLocalMcpInput, options: LocalMcpOptions = {}): Promise<LocalMcpInventory> {
@@ -1074,7 +444,9 @@ export async function saveLocalMcpServer(input: SaveLocalMcpInput, options: Loca
   requireThat(input.transport === 'stdio' || input.transport === 'http' || input.transport === 'sse', 'invalid', 'Transport must be stdio, http, or sse.');
 
   const prevKey = input.previousName?.trim() || name;
-  const existing = (await readSourceRecords(spec, limits)).records.find(r => r.name === prevKey) ?? null;
+  const { current, records } = await forEdit(spec, limits, input.expectedVersion);
+  const existing = records.find(r => r.name === prevKey);
+  requireThat(!input.previousName || existing, 'conflict', 'The original MCP server is missing. Refresh the list.');
 
   let command: string | undefined;
   let args: string[] | undefined;
@@ -1083,7 +455,7 @@ export async function saveLocalMcpServer(input: SaveLocalMcpInput, options: Loca
   if (input.transport === 'stdio') {
     command = (input.command ?? '').trim();
     requireThat(command.length > 0, 'invalid', 'Command is required for a stdio MCP server.');
-    args = (input.args ?? []).map(a => String(a)).filter(a => a.length > 0);
+    args = (input.args ?? []).map(String);
     requireThat(args.length <= limits.maxArgsCount, 'limit', `At most ${limits.maxArgsCount} command arguments are allowed.`);
     cwd = input.cwd?.trim() || undefined;
   } else {
@@ -1107,315 +479,58 @@ export async function saveLocalMcpServer(input: SaveLocalMcpInput, options: Loca
     headers: mergeKeyMap(existing?.headers ?? {}, input.headers, limits.maxEnvEntries),
   };
 
-  await writeServerToSpec(spec, nextRec, name, input.previousName?.trim(), limits);
+  await writeServerToSpec(spec, current, limits, name, nextRec, prevKey);
   return listLocalMcpServers(options);
 }
 
 export async function toggleLocalMcpServer(
-  input: { sourceId: LocalMcpSourceId; name: string; enabled: boolean },
+  input: { sourceId: LocalMcpSourceId; name: string; enabled: boolean; expectedVersion?: string },
   options: LocalMcpOptions = {},
 ): Promise<LocalMcpInventory> {
   const limits = { ...localMcpLimits, ...options.limits };
   const { spec } = needSpec(input.sourceId, options);
   requireThat(spec.writable, 'invalid', `${spec.label} is read-only in Rho.`);
-  const existing = (await readSourceRecords(spec, limits)).records.find(r => r.name === input.name);
+  const { current, records } = await forEdit(spec, limits, input.expectedVersion);
+  const existing = records.find(r => r.name === input.name);
   requireThat(existing, 'not_found', `MCP server "${input.name}" was not found in ${spec.label}.`);
-  await writeServerToSpec(spec, { ...existing, enabled: Boolean(input.enabled) }, existing.name, undefined, limits);
+  await writeServerToSpec(spec, current, limits, existing.name, { ...existing, enabled: input.enabled }, existing.name, true);
   return listLocalMcpServers(options);
 }
 
 export async function removeLocalMcpServer(
-  input: { sourceId: LocalMcpSourceId; name: string },
+  input: { sourceId: LocalMcpSourceId; name: string; expectedVersion?: string },
   options: LocalMcpOptions = {},
 ): Promise<LocalMcpInventory> {
   const limits = { ...localMcpLimits, ...options.limits };
   const { spec } = needSpec(input.sourceId, options);
   requireThat(spec.writable, 'invalid', `${spec.label} is read-only in Rho.`);
-  await writeServerToSpec(spec, null, input.name, undefined, limits);
+  const { current } = await forEdit(spec, limits, input.expectedVersion);
+  await writeServerToSpec(spec, current, limits, input.name, null);
   return listLocalMcpServers(options);
 }
 
 export async function syncLocalMcpServer(
-  input: { fromSourceId: LocalMcpSourceId; name: string; toSourceId: LocalMcpSourceId; targetName?: string },
+  input: { fromSourceId: LocalMcpSourceId; name: string; toSourceId: LocalMcpSourceId; targetName?: string; expectedVersion?: string; fromVersion?: string },
   options: LocalMcpOptions = {},
 ): Promise<LocalMcpInventory> {
   const limits = { ...localMcpLimits, ...options.limits };
   const from = needSpec(input.fromSourceId, options).spec;
   const to = needSpec(input.toSourceId, options).spec;
   requireThat(to.writable, 'invalid', `${to.label} is read-only in Rho.`);
-  const rec = (await readSourceRecords(from, limits)).records.find(r => r.name === input.name);
+  const source = await readConfig(from, limits.maxConfigFileBytes);
+  checkVersion(source, input.fromVersion);
+  const rec = readRecords(from, source.text, limits.maxServersPerSource).find(r => r.name === input.name);
   requireThat(rec, 'not_found', `MCP server "${input.name}" was not found in ${from.label}.`);
   const targetName = (input.targetName ?? rec.name).trim();
   requireThat(SERVER_NAME_RE.test(targetName), 'invalid', 'Invalid target server name.');
-  await writeServerToSpec(to, { ...rec, name: targetName }, targetName, undefined, limits);
+  const { current } = await forEdit(to, limits, input.expectedVersion);
+  await writeServerToSpec(to, current, limits, targetName, { ...rec, name: targetName });
   return listLocalMcpServers(options);
 }
 
 // ---------------------------------------------------------------------------
 // Explicit user-triggered MCP handshake & tools/list test (never auto-run)
 // ---------------------------------------------------------------------------
-
-function extractTools(result: unknown): TestLocalMcpTool[] {
-  const list = (result as { tools?: unknown[] } | null)?.tools;
-  if (!Array.isArray(list)) return [];
-  return list.slice(0, 80).flatMap(item => {
-    if (!item || typeof item !== 'object') return [];
-    const obj = item as Record<string, unknown>;
-    if (typeof obj.name !== 'string') return [];
-    return [{
-      name: obj.name,
-      ...(typeof obj.description === 'string' && obj.description.trim()
-        ? { description: obj.description.trim().slice(0, 180) }
-        : {}),
-    }];
-  });
-}
-
-function testStdioMcp(rec: RawServerRecord, limits: typeof localMcpLimits): Promise<TestLocalMcpResult> {
-  const started = Date.now();
-  return new Promise(resolve => {
-    if (!rec.command) {
-      resolve({ ok: false, transport: 'stdio', latencyMs: 0, error: 'No command configured.' });
-      return;
-    }
-    let settled = false;
-    const child = spawnProgram(rec.command, rec.args ?? [], {
-      cwd: rec.cwd || os.homedir(),
-      env: { ...process.env, ...rec.env },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    let stdoutBuf = '';
-    let stderrBuf = '';
-    let protocolVersion: string | undefined;
-    let serverInfo: { name: string; version?: string } | undefined;
-    let initDone = false;
-
-    const finish = (result: TestLocalMcpResult) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      endProgram(child);
-      resolve(result);
-    };
-
-    const timer = setTimeout(() => {
-      finish({
-        ok: initDone,
-        transport: 'stdio',
-        latencyMs: Date.now() - started,
-        ...(protocolVersion ? { protocolVersion } : {}),
-        ...(serverInfo ? { serverInfo } : {}),
-        ...(initDone
-          ? { note: 'Handshake succeeded, but tools/list timed out.' }
-          : { error: `Timed out after ${Math.round(limits.testTimeoutMs / 1000)}s waiting for MCP initialize response.${stderrBuf.trim() ? ' ' + stderrBuf.trim().slice(0, 220) : ''}` }),
-      });
-    }, limits.testTimeoutMs);
-
-    const handleMessage = (msg: Record<string, unknown>) => {
-      if (msg.id === 1) {
-        if (msg.error) {
-          const errMsg = typeof (msg.error as { message?: string }).message === 'string'
-            ? (msg.error as { message: string }).message
-            : 'Initialize returned an error.';
-          finish({ ok: false, transport: 'stdio', latencyMs: Date.now() - started, error: errMsg });
-          return;
-        }
-        const res = (msg.result ?? {}) as { protocolVersion?: string; serverInfo?: { name?: string; version?: string } };
-        protocolVersion = typeof res.protocolVersion === 'string' ? res.protocolVersion : undefined;
-        if (res.serverInfo?.name) {
-          serverInfo = {
-            name: res.serverInfo.name,
-            ...(res.serverInfo.version ? { version: res.serverInfo.version } : {}),
-          };
-        }
-        initDone = true;
-        try {
-          child.stdin?.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
-          child.stdin?.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
-        } catch {
-          finish({ ok: true, transport: 'stdio', latencyMs: Date.now() - started, protocolVersion, serverInfo });
-        }
-      } else if (msg.id === 2) {
-        const tools = msg.error ? [] : extractTools(msg.result);
-        finish({
-          ok: true,
-          transport: 'stdio',
-          latencyMs: Date.now() - started,
-          ...(protocolVersion ? { protocolVersion } : {}),
-          ...(serverInfo ? { serverInfo } : {}),
-          toolCount: tools.length,
-          tools,
-        });
-      }
-    };
-
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stdoutBuf += chunk.toString('utf8');
-      if (stdoutBuf.length > limits.maxOutputBytes * 4) stdoutBuf = stdoutBuf.slice(-limits.maxOutputBytes * 2);
-      const lines = stdoutBuf.split(/\r?\n/);
-      stdoutBuf = lines.pop() ?? '';
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed.startsWith('{')) continue;
-        try {
-          const msg = JSON.parse(trimmed) as Record<string, unknown>;
-          if (msg && typeof msg === 'object') handleMessage(msg);
-        } catch {
-          /* ignore non-JSON log lines printed before JSON-RPC frames */
-        }
-      }
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderrBuf.length < limits.maxOutputBytes) stderrBuf = (stderrBuf + chunk.toString('utf8')).slice(0, limits.maxOutputBytes);
-    });
-    child.on('error', error => {
-      finish({
-        ok: false,
-        transport: 'stdio',
-        latencyMs: Date.now() - started,
-        error: error.message,
-      });
-    });
-    child.on('close', code => {
-      if (!settled) {
-        finish({
-          ok: initDone,
-          transport: 'stdio',
-          latencyMs: Date.now() - started,
-          ...(protocolVersion ? { protocolVersion } : {}),
-          ...(serverInfo ? { serverInfo } : {}),
-          ...(initDone
-            ? {}
-            : { error: `Process exited (code ${code ?? 'null'}) before completing MCP handshake.${stderrBuf.trim() ? ' ' + stderrBuf.trim().slice(0, 240) : ''}` }),
-        });
-      }
-    });
-
-    try {
-      child.stdin?.write(JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'rho-mcp-probe', version: '1.0.0' },
-        },
-      }) + '\n');
-    } catch (error) {
-      finish({
-        ok: false,
-        transport: 'stdio',
-        latencyMs: Date.now() - started,
-        error: error instanceof Error ? error.message : 'Failed to write initialize request.',
-      });
-    }
-  });
-}
-
-function parseJsonOrSse(text: string): Record<string, unknown> | null {
-  const trimmed = text.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('{')) {
-    try { return JSON.parse(trimmed) as Record<string, unknown>; } catch { return null; }
-  }
-  for (const line of trimmed.split(/\r?\n/)) {
-    if (!line.startsWith('data:')) continue;
-    const payload = line.slice(5).trim();
-    if (!payload.startsWith('{')) continue;
-    try { return JSON.parse(payload) as Record<string, unknown>; } catch { /* continue */ }
-  }
-  return null;
-}
-
-async function testHttpMcp(rec: RawServerRecord, limits: typeof localMcpLimits): Promise<TestLocalMcpResult> {
-  const started = Date.now();
-  if (!rec.url) return { ok: false, transport: rec.transport, latencyMs: 0, error: 'No URL configured.' };
-  const baseHeaders: Record<string, string> = {
-    'content-type': 'application/json',
-    accept: 'application/json, text/event-stream',
-    ...rec.headers,
-  };
-  try {
-    const res = await fetch(rec.url, {
-      method: 'POST',
-      headers: baseHeaders,
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'initialize',
-        params: {
-          protocolVersion: '2024-11-05',
-          capabilities: {},
-          clientInfo: { name: 'rho-mcp-probe', version: '1.0.0' },
-        },
-      }),
-      signal: AbortSignal.timeout(limits.testTimeoutMs),
-    });
-    const text = (await res.text()).slice(0, limits.maxOutputBytes * 2);
-    const parsed = parseJsonOrSse(text);
-    if (res.ok && parsed && 'result' in parsed) {
-      const initResult = parsed.result as { protocolVersion?: string; serverInfo?: { name?: string; version?: string } };
-      const sessionId = res.headers.get('mcp-session-id');
-      let tools: TestLocalMcpTool[] | undefined;
-      try {
-        const listRes = await fetch(rec.url, {
-          method: 'POST',
-          headers: { ...baseHeaders, ...(sessionId ? { 'mcp-session-id': sessionId } : {}) },
-          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
-          signal: AbortSignal.timeout(Math.min(6000, limits.testTimeoutMs)),
-        });
-        if (listRes.ok) {
-          const listParsed = parseJsonOrSse((await listRes.text()).slice(0, limits.maxOutputBytes * 4));
-          if (listParsed && 'result' in listParsed) tools = extractTools(listParsed.result);
-        }
-      } catch {
-        /* handshake already succeeded */
-      }
-      return {
-        ok: true,
-        transport: rec.transport,
-        latencyMs: Date.now() - started,
-        status: res.status,
-        ...(typeof initResult?.protocolVersion === 'string' ? { protocolVersion: initResult.protocolVersion } : {}),
-        ...(initResult?.serverInfo?.name ? { serverInfo: { name: initResult.serverInfo.name, ...(initResult.serverInfo.version ? { version: initResult.serverInfo.version } : {}) } } : {}),
-        ...(tools ? { toolCount: tools.length, tools } : {}),
-      };
-    }
-    // Legacy SSE-only servers often reject POST with 405 or 404 on the SSE stream URL; probe reachability cleanly.
-    if (res.status === 405 || rec.transport === 'sse') {
-      const sseRes = await fetch(rec.url, {
-        method: 'GET',
-        headers: { accept: 'text/event-stream', ...rec.headers },
-        signal: AbortSignal.timeout(Math.min(5000, limits.testTimeoutMs)),
-      });
-      await sseRes.body?.cancel().catch(() => {});
-      if (sseRes.ok) {
-        return {
-          ok: true,
-          transport: 'sse',
-          latencyMs: Date.now() - started,
-          status: sseRes.status,
-          note: 'SSE endpoint reachable (legacy SSE transport).',
-        };
-      }
-    }
-    return {
-      ok: false,
-      transport: rec.transport,
-      latencyMs: Date.now() - started,
-      status: res.status,
-      error: `HTTP ${res.status}${res.statusText ? ' ' + res.statusText : ''}`,
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      transport: rec.transport,
-      latencyMs: Date.now() - started,
-      error: error instanceof Error ? error.message : 'Request failed.',
-    };
-  }
-}
 
 export async function testLocalMcpServer(
   input: { sourceId: LocalMcpSourceId; name: string },
@@ -1425,7 +540,5 @@ export async function testLocalMcpServer(
   const { spec } = needSpec(input.sourceId, options);
   const rec = (await readSourceRecords(spec, limits)).records.find(r => r.name === input.name);
   requireThat(rec, 'not_found', `MCP server "${input.name}" was not found in ${spec.label}.`);
-  if (rec.transport === 'stdio') return testStdioMcp(rec, limits);
-  if (rec.transport === 'http' || rec.transport === 'sse') return testHttpMcp(rec, limits);
-  return { ok: false, transport: rec.transport, latencyMs: 0, error: 'Unsupported MCP server transport.' };
+  return probeServer(rec, limits);
 }

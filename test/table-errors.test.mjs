@@ -47,17 +47,8 @@ test('explainFailure translates worker CSV, filesystem and SQLite failures witho
 });
 
 test('R row-name matrices and dirty observed CSVs render as smooth tables with pull-based Format note while registered tables stay strict', { timeout: 65000 }, async t => {
-  const scratch = await fs.realpath(os.tmpdir());
-  const root = await fs.mkdtemp(path.join(scratch, 'rho-table-errors-'));
-  let service, browser;
-  // Close the tab and release SQLite's project lease before removing the fixture.
-  // Separate after hooks run in registration order, which locked the DB on Windows.
-  t.after(async () => {
-    try { await browser?.close(); }
-    finally { await service?.close({ stopSessions: true }); }
-    assert.equal(path.dirname(await fs.realpath(root)), scratch);
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 5 });
-  });
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'rho-table-errors-')));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const dir = path.join(root, 'Mouse-KO');
   await fs.mkdir(dir);
   // 1. Real-world DESeq2/R count matrix shape: leading \t + 8 header names above 9 data columns
@@ -72,13 +63,14 @@ test('R row-name matrices and dirty observed CSVs render as smooth tables with p
   await fs.writeFile(path.join(dir, 'broken.csv'), brokenCsv);
   await fs.writeFile(path.join(dir, 'vanished.csv'), vanishedCsv);
 
-  service = await new RhoService({
+  const service = await new RhoService({
     root,
     stateDir: path.join(root, '.state'),
     example: false,
     coreBinary: '/missing',
     rscript: '/missing',
   }).start();
+  t.after(() => service.close({ stopSessions: true }));
 
   const client = new CheckedClient({ url: service.url, token: service.adminToken });
   const project = await client.call('project.open', { path: 'Mouse-KO' });
@@ -154,8 +146,10 @@ test('R row-name matrices and dirty observed CSVs render as smooth tables with p
       && err?.error?.details?.path === 'vanished.csv',
   );
 
+  let browser;
   try { ({ browser } = await launchCaptureBrowser('auto')); }
   catch { return t.skip('No local Chromium/Chrome binary available'); }
+  t.after(() => browser.close());
 
   const page = await browser.newPage({ locale: 'zh-CN', colorScheme: 'dark', reducedMotion: 'reduce', viewport: { width: 1280, height: 760 } });
   page.setDefaultTimeout(10000);

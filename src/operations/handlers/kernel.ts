@@ -43,6 +43,7 @@ export async function kernelInspect(this: ServicePorts, { method, principal, b, 
     offset: b.offset,
     limit: b.limit,
     sort: b.sort,
+    filter: b.filter,
     picture: b.picture,
     snapshot: b.snapshot,
   });
@@ -137,6 +138,7 @@ export async function kernelRun(this: ServicePorts, { method, principal, b, p, c
     by: principal.id,
     waitMs: b.waitMs,
     place: b.place,
+    expectedPlaceAt: b.expectedPlaceAt,
     interpreter: b.interpreter,
     restore: b.restore,
   });

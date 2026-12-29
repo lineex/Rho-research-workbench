@@ -7,15 +7,22 @@ import {
   TableCardBody,
   TableComparison,
   TableView,
+  extractTableViewFocusProps,
+  focusViewCacheKey,
+  normalizeFocusColumns,
+  normalizeTableSort,
   tableEntry,
   tableForms,
+  tableViewPropsSchema,
   type TableColumnOverlay,
   type TableLoadErrorInfo,
   type TableParseNoteInfo,
   type TablePlannedColumn,
   type TableRowDisposition,
   type TableRowNoteMark,
+  type TableSortSpec,
 } from '@rho-workspace/plugin-tables/ui';
+import { getTableFocusView, setTableFocusView } from '../previews.js';
 import { describeAnchor, projectTableNote, rowSignature } from '@rho-workspace/plugin-annotations/ui';
 import type { FrameBodyProps, UiContribution, UiViewProps } from '../../src/ui-contract.js';
 import { Icon } from '../icons.js';
@@ -35,6 +42,7 @@ import {
   type StickyAnchorSpot,
   type StickyProvenance,
 } from '../sticky-notes.js';
+import { subscribeStickyFocus } from '../sticky-meta.js';
 
 function resolveColumnName(name: string | undefined, columns: readonly string[]): string | undefined {
   if (!name) return undefined;
@@ -58,12 +66,88 @@ function notePreviewText(thread: any, agentInfo: (p: string) => { name: string }
   return body ? `${author}: ${body.length > 84 ? body.slice(0, 82) + '…' : body}` : author;
 }
 
+// Synchronizes non-destructive TableView focusColumns & sort with the shared per-table
+// preview store so Overview previews and Studio TableView display the same focused slice.
+function useSharedTableFocus(
+  projectId: string,
+  snapshot: UiViewProps['snapshot'],
+  view: UiViewProps['view'],
+  resourceId: string | undefined,
+  resourceVersion: string | undefined,
+  tablePath: string | null,
+) {
+  const fromProps = useMemo(() => extractTableViewFocusProps(view.props), [view.props]);
+  const propsKey = useMemo(() => focusViewCacheKey(fromProps.focusColumns, fromProps.sort), [fromProps.focusColumns, fromProps.sort]);
+  const targetKey = `${projectId}:${resourceId ?? ''}:${tablePath ?? ''}`;
+  const resolveInitial = useCallback(() => {
+    const shared = getTableFocusView(
+      {
+        project: snapshot.project,
+        resources: snapshot.resources,
+        compositions: [...(snapshot.compositions ?? []), { compositionId: '__current__', version: 0, views: [view] }],
+      },
+      {
+        path: tablePath ?? '',
+        ...(resourceId && resourceVersion ? { resource: { id: resourceId, version: resourceVersion, kind: 'table' } } : {}),
+      },
+    );
+    return {
+      focusColumns: shared.focusColumns ?? null,
+      sort: shared.sort ?? null,
+    };
+  }, [snapshot.project, snapshot.resources, snapshot.compositions, view, tablePath, resourceId, resourceVersion]);
+
+  const [focusState, setFocusState] = useState<{ focusColumns: string[] | null; sort: TableSortSpec | null }>(resolveInitial);
+  const stateRef = useRef(focusState);
+  stateRef.current = focusState;
+  const lastTargetRef = useRef(targetKey);
+  const lastPropsKeyRef = useRef(propsKey);
+
+  useEffect(() => {
+    const targetChanged = lastTargetRef.current !== targetKey;
+    const propsChanged = lastPropsKeyRef.current !== propsKey;
+    if (!targetChanged && !propsChanged) return;
+    lastTargetRef.current = targetKey;
+    lastPropsKeyRef.current = propsKey;
+    const next = propsChanged
+      ? { focusColumns: fromProps.focusColumns ?? null, sort: fromProps.sort ?? null }
+      : resolveInitial();
+    stateRef.current = next;
+    setFocusState(next);
+    if (propsChanged && (resourceId || tablePath)) {
+      setTableFocusView(projectId, { resourceId, path: tablePath }, next);
+    }
+  }, [targetKey, propsKey, fromProps.focusColumns, fromProps.sort, resolveInitial, projectId, resourceId, tablePath]);
+
+  const onFocusColumnsChange = useCallback((cols: string[] | undefined) => {
+    const next = { focusColumns: normalizeFocusColumns(cols) ?? null, sort: stateRef.current.sort };
+    stateRef.current = next;
+    setFocusState(next);
+    if (resourceId || tablePath) setTableFocusView(projectId, { resourceId, path: tablePath }, next);
+  }, [projectId, resourceId, tablePath]);
+
+  const onSortChange = useCallback((sort: TableSortSpec | undefined) => {
+    const next = { focusColumns: stateRef.current.focusColumns, sort: normalizeTableSort(sort) ?? null };
+    stateRef.current = next;
+    setFocusState(next);
+    if (resourceId || tablePath) setTableFocusView(projectId, { resourceId, path: tablePath }, next);
+  }, [projectId, resourceId, tablePath]);
+
+  return {
+    focusColumns: focusState.focusColumns,
+    sort: focusState.sort,
+    onFocusColumnsChange,
+    onSortChange,
+  };
+}
+
 function Table(props: UiViewProps) {
   const tools = useContext(StudioToolsContext);
   const collab = useStudioCollab();
   const ref = props.view.bindings.data as { id?: string; version?: string } | undefined;
   const resource = props.snapshot.resources.find(r => r.id === ref?.id && r.version === ref?.version);
   const tablePath = (resource?.provenance as { originalPath?: string } | undefined)?.originalPath ?? resource?.path ?? null;
+  const sharedFocus = useSharedTableFocus(props.projectId, props.snapshot, props.view, ref?.id, ref?.version, tablePath);
   const canAnnotate = props.snapshot.catalog.operations.some(o => o.method === 'annotation.create' && o.state === 'available' && o.authorized);
 
   const [tableData, setTableData] = useState<{ columns: string[]; entityKey: string | null; total: number; rows: Record<string, unknown>[]; parseNote?: TableParseNoteInfo | null }>({
@@ -400,6 +484,21 @@ function Table(props: UiViewProps) {
     }
   }, [tableThreads, tableData.entityKey, tableData.columns]);
 
+  useEffect(() => {
+    if (!props.active) return;
+    return subscribeStickyFocus(req => {
+      const match = tableThreads.find(t => t.thread.annotationId === req.annotationId);
+      if (!match) return false;
+      setComposer(null);
+      focusNoteAnchor(req.annotationId);
+      requestAnimationFrame(() => {
+        const pin = document.querySelector<HTMLElement>('.rho-th-sticky-pin, .rho-row-sticky-pin');
+        sticky.openNoteAt(req.annotationId, pin ? spotFromRect(pin.getBoundingClientRect(), 'below') : null);
+      });
+      return true;
+    });
+  }, [props.active, tableThreads, focusNoteAnchor, sticky.openNoteAt]);
+
   const { toggleNote } = sticky;
   const onOpenColumnNote = useCallback((column: string, rect?: DOMRect) => {
     const match = tableThreads.find(t =>
@@ -467,6 +566,7 @@ function Table(props: UiViewProps) {
     }
   }, [ref?.id, ref?.version, tablePath]);
 
+  const review = compareTarget?.intent;
   const activeNoteIds = useMemo(() => new Set(sticky.visibleEntries.map(e => e.id)), [sticky.visibleEntries]);
 
   return (
@@ -474,22 +574,22 @@ function Table(props: UiViewProps) {
       <div className="rho-sticky-main">
         {compareError && <p className="inline-error" role="alert" style={{ margin: '8px 12px' }}>{compareError}</p>}
         {compareTarget && ref?.id && ref?.version ? (
-          <>
-            <TableComparison
-              client={props.client}
-              projectId={props.projectId}
-              left={compareTarget.left}
-              right={{ id: ref.id, version: ref.version }}
-              leftLabel={compareTarget.label}
-              rightLabel={(tablePath?.split('/').at(-1) ?? String(props.view.props.title ?? uiText("Current"))) + ' · ' + ref.version.slice(0, 8)}
-              autoRun
-              onClose={() => setCompareTarget(null)}
-            />
-            {compareTarget.intent?.claimId && compareTarget.intent.rightRef.id === ref.id && compareTarget.intent.rightRef.version === ref.version
+          <TableComparison
+            key={JSON.stringify([compareTarget.left, ref.id, ref.version, review?.seq])}
+            client={props.client}
+            projectId={props.projectId}
+            left={compareTarget.left}
+            right={{ id: ref.id, version: ref.version }}
+            leftLabel={compareTarget.label}
+            rightLabel={(tablePath?.split('/').at(-1) ?? String(props.view.props.title ?? uiText("Current"))) + ' · ' + ref.version.slice(0, 8)}
+            autoRun
+            onClose={() => setCompareTarget(null)}
+            renderFooter={review?.claimId && review.rightRef.id === ref.id && review.rightRef.version === ref.version
               && ['document.open', 'document.edit', 'document.save', 'project.graph.read'].every(method =>
                 props.snapshot.catalog.operations.some(o => o.method === method && o.state === 'available' && o.authorized))
-              && <NoteUpdate key={compareTarget.intent.seq} client={props.client} intent={compareTarget.intent} />}
-          </>
+              ? ({ rowKey, canChoose }) => <NoteUpdate key={rowKey} client={props.client} intent={review} rowKey={rowKey} canChoose={canChoose} />
+              : undefined}
+          />
         ) : inlineFallback && ref?.id && ref.version && tablePath ? (
           <InlineTableText
             client={props.client}
@@ -531,6 +631,10 @@ function Table(props: UiViewProps) {
             ? () => tools.openText({ path: tablePath, resource: { id: ref.id!, version: ref.version! } })
             : undefined}
           onLoadError={onLoadError}
+          focusColumns={sharedFocus.focusColumns}
+          sort={sharedFocus.sort}
+          onFocusColumnsChange={sharedFocus.onFocusColumnsChange}
+          onSortChange={sharedFocus.onSortChange}
         />
         )}
       </div>
@@ -800,4 +904,4 @@ function Body({ form, params, view, present, reportHidden }: FrameBodyProps) {
   if (!view) return null;
   return <TableCardBody form={form} params={params} projectId={view.projectId} client={view.client} resource={view.view.bindings.data as { id: string; version: string } | undefined} onParams={present} reportHidden={reportHidden} />;
 }
-export const entry: UiContribution = { ...tableEntry, entryVersion: '0.1-draft', packageVersion: '0.5.1', propsSchema: { type: 'object', properties: { title: { type: 'string' } } }, commands: [], View: Table, forms: tableForms, Body };
+export const entry: UiContribution = { ...tableEntry, entryVersion: '0.1-draft', packageVersion: '0.5.1', propsSchema: tableViewPropsSchema, commands: [], View: Table, forms: tableForms, Body };

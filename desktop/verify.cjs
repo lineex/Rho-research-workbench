@@ -1,20 +1,29 @@
 // Only the first Windows copy needs a wider I/O pool. Run the packaged
-// verifier in Electron's own utility process. Never execute a staged file.
+// copy and verification code in Electron's own utility process. Only
+// the separately pinned Node version check can run before publication.
 if (process.parentPort) {
-  const { windowsFingerprints } = require('./runtime.cjs');
+  const { prepareWithNode } = require('./windows-node.cjs');
   const port = process.parentPort;
   port.once('message', async ({ data: roots }) => {
-    // Exit normally once the parent has received the final message.
-    port.once('message', () => process.exit(0));
+    // Even on cancellation, drain the version check and release its
+    // private executable before the parent removes the staging directory.
+    let cancelled = false;
+    port.on('message', ({ data }) => {
+      if (data === 'cancel') cancelled = true;
+      if (data === 'received') process.exit(0);
+    });
     try {
-      const digests = await windowsFingerprints(roots, processed => port.postMessage({ processed }));
+      const digests = await prepareWithNode(roots, (processed = 0, total = 0) => {
+        if (cancelled) throw new Error('Startup window closed.');
+        port.postMessage({ processed, total });
+      });
       port.postMessage({ digests });
     } catch (error) {
       port.postMessage({ error: error.message, code: error.code });
     }
   });
 } else {
-  module.exports = async function verifyNewRuntime(roots, report) {
+  module.exports = async function prepareNewRuntime(roots, report) {
     const { utilityProcess } = require('electron');
     return new Promise((resolve, reject) => {
       const child = utilityProcess.fork(__filename, [], {
@@ -25,10 +34,15 @@ if (process.parentPort) {
       child.once('spawn', () => child.postMessage(roots));
       child.once('error', () => { failure = new Error('Service verification failed.'); });
       child.on('message', message => {
-        if (result || failure) return;
-        if (message.processed) {
-          try { report?.(message.processed); return; }
-          catch (error) { failure = error; child.kill(); return; }
+        if (result) return;
+        if (Number.isSafeInteger(message.processed)) {
+          if (failure) return;
+          try { report?.(message.processed, message.total); return; }
+          catch (error) { failure = error; child.postMessage('cancel'); return; }
+        } else if (failure) {
+          // A final response may already have been in flight at cancel.
+          child.postMessage('received');
+          return;
         } else if (message.error) {
           failure = Object.assign(new Error(message.error), { code: message.code });
         } else if (Array.isArray(message.digests) && message.digests.length === 2 &&

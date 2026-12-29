@@ -69,6 +69,10 @@ test('classifyOsCommand and verifyProcessIdentity distinguish Rho roles and dete
     classifyOsCommand('/Users/me/bin/rho-core serve --project /Users/me/proj --state-dir /Users/me/proj/.rho'),
     { role: 'core-host', projectRoot: '/Users/me/proj', stateDir: '/Users/me/proj/.rho' },
   );
+  assert.deepEqual(
+    classifyOsCommand('/Users/me/bin/rho-core serve --project /Users/me/My Research/深层目录 --state-dir /Users/me/My Research/深层目录/.rho --executor r=/usr/local/bin/Rscript'),
+    { role: 'core-host', projectRoot: '/Users/me/My Research/深层目录', stateDir: '/Users/me/My Research/深层目录/.rho' },
+  );
 
   // PID reuse check against an unrelated OS command or drifted start timestamp.
   const nowMs = Date.now();
@@ -318,6 +322,17 @@ test('/api/browser/processes endpoints serve local browser, allow stopping orpha
     const admin = new RhoClient({ url: ready.url, token: conn.token });
     const localBrowser = new BrowserClient({ url: ready.url, principalId: 'browser:local' });
 
+    const request = async (group, body, token = conn.token) => (await fetch(ready.url + '/api/browser/' + group + '/unknown', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body,
+    })).json();
+    const limits = { apps: 16384, mcp: 65536, processes: 4096 };
+    for (const [group, limit] of Object.entries(limits)) {
+      const exact = '{}'.padEnd(limit);
+      assert.equal((await request(group, exact)).error.kind, 'not_found', group);
+      assert.equal((await request(group, exact + ' ')).error.kind, 'limit', group);
+      assert.equal((await request(group, '[]')).error.kind, 'invalid', group);
+    }
+
     // Local browser can inspect processes cold.
     const listed = await localBrowser.processes({ scanOs: false });
     assert.equal(listed.currentPid, conn.pid);
@@ -365,6 +380,9 @@ test('/api/browser/processes endpoints serve local browser, allow stopping orpha
       headers: { 'content-type': 'application/json', origin: ready.url },
       body: JSON.stringify({ code }),
     })).json()).value;
+    for (const group of Object.keys(limits)) {
+      assert.equal((await request(group, '{}', pairedGrant.token)).error.kind, 'scope', group);
+    }
     const pairedBrowser = new BrowserClient({ url: ready.url, ...pairedGrant });
     await assert.rejects(pairedBrowser.processes({ scanOs: false }), err => err.error?.kind === 'scope');
     await assert.rejects(pairedBrowser.pruneProcesses({ apply: false, scanOs: false }), err => err.error?.kind === 'scope');

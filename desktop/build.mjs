@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build, Platform, Arch } from 'electron-builder';
 import { digest, record, scope } from './composition.mjs';
 import { host, target } from './platform.cjs';
+import { copyWindowsService } from './windows-service.mjs';
 import { read, root } from '../scripts/release/versions.mjs';
 
 const desktop = join(root, 'desktop');
@@ -43,7 +44,8 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
       appId: 'org.yulab.rho.desktop',
       electronDist: runtime.electronDist,
       directories: { output },
-      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs', 'updates.cjs', 'compatibility.cjs'],
+      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs',
+        'windows-node.cjs', 'updates.cjs', 'compatibility.cjs'],
       publish: feed ? { provider: 'generic', url: feed, channel: 'latest' } : null,
       artifactName: windows ? 'Rho-${version}-win32-x64.${ext}' : 'Rho-${version}-${arch}.${ext}',
       npmRebuild: false,
@@ -58,7 +60,7 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
         notarize: false,
         signIgnore: ['/Contents/Resources/service/'],
       },
-      afterPack({ appOutDir, packager }) {
+      async afterPack({ appOutDir, packager }) {
         const resources = join(appOutDir, windows ? 'resources' : 'Rho.app/Contents/Resources');
         const service = join(resources, 'service');
         for (const name of ['LICENSE', 'LICENSES.chromium.html'])
@@ -67,7 +69,9 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
         cpSync(runtime.node, join(service, 'bin', spec.node));
         cpSync(runtime.license, join(service, 'NODE-LICENSE'));
         for (const name of ['rho', 'core-' + platform]) {
-          cpSync(join(install, scope, name), join(service, scope, name), { recursive: true, verbatimSymlinks: true });
+          const source = join(install, scope, name), destination = join(service, scope, name);
+          if (windows && name === 'rho') await copyWindowsService(source, destination);
+          else cpSync(source, destination, { recursive: true, verbatimSymlinks: true });
         }
         if (!windows) symlinkSync('../' + scope + '/rho/dist/cli.js', join(service, 'bin/rho'));
         record(resources, packager.appInfo.version, install, selection, platform, runtime);

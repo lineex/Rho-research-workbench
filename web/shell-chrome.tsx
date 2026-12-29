@@ -1,3 +1,4 @@
+import type { AppNavigation } from './project-apps.js';
 import { getLanguage, useLanguage } from './i18n/index.js';
 import { uiText } from './i18n/messages.js';
 import { LanguageSwitcher } from './i18n/language-switcher.js';
@@ -9,7 +10,7 @@ import type { useAgentSessionsNow } from './agent-now.js';
 import type { AgentTab } from './agent-tab.js';
 import { ProviderMark } from './brand-marks.js';
 import { processComposition, renameComposition, renameConversationTitle, type ServerFileTarget } from './canvas.js';
-import { ConnectTrigger, ExternalAgentsSection, type useConnectSummary } from './connection-status.js';
+import { ConnectTrigger, type useConnectSummary } from './connection-status.js';
 import type { Language } from './explore.js';
 import { projectName } from './home.js';
 import { Icon, type IconName } from './icons.js';
@@ -25,6 +26,7 @@ import { StudioToolbarButtons } from './studio-toolbar.js';
 import type { useLiveValues } from '@rho-workspace/plugin-kernel/ui-light';
 import type { useServerSources } from './studio-tools-context.js';
 
+const ExternalAgentsSection = lazy(() => import('./external-agents-section.js').then(m => ({ default: m.ExternalAgentsSection })));
 const PluginNavigation = lazy(() => import('./plugins.js').then(module => ({ default: module.PluginNavigation })));
 const ProjectNavigation = lazy(() => import('./project.js').then(module => ({ default: module.ProjectNavigation })));
 const ThemeSwitcher = lazy(() => import('./theme-switcher.js').then(module => ({ default: module.ThemeSwitcher })));
@@ -122,16 +124,18 @@ export function ConnectionContextSections({
             {phase === 'offline' && error && <p className="access-problem">{error}</p>}
           </section>
           {activeSnapshot && client && (
-            <ExternalAgentsSection
-              client={client}
-              snapshot={activeSnapshot}
-              summary={connectSummary}
-              linked={!!link}
-              onOpenSession={onOpenSession}
-              onOpenFile={onOpenFile}
-              onOpenAgents={onOpenAgents}
-              onOpenGraph={onOpenGraph}
-            />
+            <Suspense fallback={<p className="loading-inline loading-state" role="status">{t.externalAgents}</p>}>
+              <ExternalAgentsSection
+                client={client}
+                snapshot={activeSnapshot}
+                summary={connectSummary}
+                linked={!!link}
+                onOpenSession={onOpenSession}
+                onOpenFile={onOpenFile}
+                onOpenAgents={onOpenAgents}
+                onOpenGraph={onOpenGraph}
+              />
+            </Suspense>
           )}
           <section className="context-section connect-section" aria-labelledby="tab-access-heading">
             <h3 className="caption visually-hidden" id="tab-access-heading">{t.thisTab}</h3>
@@ -394,6 +398,7 @@ export function SettingsToolsPopover({
 
 export function ShellNavigation({
   railBeside = false,
+  toolsPopover,
   inProject,
   project,
   projects,
@@ -402,11 +407,7 @@ export function ShellNavigation({
   pinnedProjectIds,
   projectsCollapsed,
   pickingProjectFolder,
-  projectVisible,
   screen,
-  overview,
-  section,
-  agentTab,
   snapshot,
   here,
   sources,
@@ -438,22 +439,12 @@ export function ShellNavigation({
   toolsActive,
   processAttn,
   processSummary,
-  canExportCapture,
-  captureExport,
-  studioOpen,
-  shownProcess,
-  contextTrigger,
   phase,
   readAt,
   offlineAt,
   connectionNote,
-  connectSummary,
-  context,
-  feedbackContext,
-  onReread,
   sessionTitle,
   pick,
-  closeTools,
   onGoHome,
   onOpenCommands,
   onCreateProject,
@@ -485,30 +476,13 @@ export function ShellNavigation({
   onShowVariables,
   onOpenObject,
   onAddSource,
-  onShowSection,
-  onChooseProject,
-  onPlugins,
-  onOpenSkills,
-  onOpenMcp,
-  onOpenThemeStudio,
-  onOpenLayoutGallery,
-  onOpenProcesses,
-  onOpenWebdav,
-  onRunCaptureExport,
-  onToggleConnect,
-  localApps,
-  onOpenApp,
-  onRestartApp,
-  onStopApp,
-  onAddApp,
-  onEditApp,
-  onRemoveApp,
-  onOpenExtensionApp,
+  apps,
   openReviewCount = 0,
   latestReviewLabel,
   onOpenReviews,
 }: {
   railBeside?: boolean;
+  toolsPopover: ReactNode;
   client?: BrowserClient;
   inProject: boolean;
   project: ProjectSummary | null;
@@ -518,11 +492,7 @@ export function ShellNavigation({
   pinnedProjectIds: readonly string[];
   projectsCollapsed: boolean;
   pickingProjectFolder: boolean;
-  projectVisible: boolean;
   screen: 'home' | 'project' | 'plugins' | 'processes';
-  overview: boolean;
-  section: Section;
-  agentTab: AgentTab;
   snapshot: WorkspaceSnapshot | null;
   here: string;
   sources: Record<SourceRow, SourceItem[]> | null;
@@ -553,22 +523,12 @@ export function ShellNavigation({
   toolsActive: boolean;
   processAttn: number;
   processSummary: BrowserProcessReport['summary'] | null;
-  canExportCapture: boolean;
-  captureExport: CaptureExportState | null;
-  studioOpen: boolean;
-  shownProcess: string | null;
-  contextTrigger: RefObject<HTMLButtonElement | null>;
   phase: Phase;
   readAt: Date | null;
   offlineAt: Date | null;
   connectionNote: string;
-  connectSummary: ReturnType<typeof useConnectSummary>;
-  context: boolean;
-  feedbackContext: boolean;
-  onReread: () => void;
   sessionTitle: (c: { conversationId: string; agentTitle?: string | null; title: string }) => string;
   pick: (run: () => void) => () => void;
-  closeTools: (run: () => void) => () => void;
   onGoHome: () => void;
   onOpenCommands: () => void;
   onCreateProject: () => void;
@@ -600,25 +560,7 @@ export function ShellNavigation({
   onShowVariables: () => void;
   onOpenObject: (language: Language, valueName: string, notebook?: string) => void;
   onAddSource: () => void;
-  onShowSection: (section: Section) => void;
-  onChooseProject: (next: ProjectSummary) => void;
-  onPlugins: () => void;
-  onOpenSkills?: () => void;
-  onOpenMcp?: () => void;
-  onOpenThemeStudio?: () => void;
-  onOpenLayoutGallery?: () => void;
-  onOpenProcesses: () => void;
-  onOpenWebdav: () => void;
-  onRunCaptureExport: (kind: CaptureExportKind) => void;
-  onToggleConnect: () => void;
-  localApps?: readonly LocalAppSummary[];
-  onOpenApp?: (id: string) => void;
-  onRestartApp?: (id: string) => void;
-  onStopApp?: (id: string) => void;
-  onAddApp?: () => void;
-  onEditApp?: (app: LocalAppSummary) => void;
-  onRemoveApp?: (id: string) => void;
-  onOpenExtensionApp?: (pluginId: string) => void;
+  apps?: AppNavigation;
   openReviewCount?: number;
   latestReviewLabel?: string;
   onOpenReviews?: () => void;
@@ -800,15 +742,7 @@ export function ShellNavigation({
               values={readsValues ? values : null}
               onValue={(language, valueName, notebook) => pick(() => onOpenObject(language, valueName, notebook))()}
               onAddSource={onAddSource}
-              localApps={!link ? localApps : undefined}
-              extensionApps={!link ? installedExtensions : undefined}
-              onOpenApp={!link && onOpenApp ? id => pick(() => onOpenApp(id))() : undefined}
-              onRestartApp={!link ? onRestartApp : undefined}
-              onStopApp={!link ? onStopApp : undefined}
-              onAddApp={!link ? onAddApp : undefined}
-              onEditApp={!link ? onEditApp : undefined}
-              onRemoveApp={!link ? onRemoveApp : undefined}
-              onOpenExtensionApp={!link && onOpenExtensionApp ? id => pick(() => onOpenExtensionApp(id))() : undefined}
+              apps={!link ? apps : undefined}
             />
           </Suspense>
         ))}
@@ -819,8 +753,8 @@ export function ShellNavigation({
             <button type="button" className="nav-review-card" onClick={pick(onOpenReviews)}>
               <span className="nav-review-card-top">
                 <span className="nav-review-dot" aria-hidden="true" />
-                <strong>{uiText("In review")}</strong>
-                <span>{openReviewCount} {openReviewCount === 1 ? 'note' : 'notes'}</span>
+                <strong>{uiText("Sticky notes")}</strong>
+                <span>{openReviewCount === 1 ? uiText("{0} note", openReviewCount) : uiText("{0} notes", openReviewCount)}</span>
               </span>
               {latestReviewLabel && <span className="nav-review-card-sub">{latestReviewLabel}</span>}
             </button>
@@ -850,48 +784,7 @@ export function ShellNavigation({
               <span className={'rail-status-dot ' + phase} aria-hidden="true" />
               <span className="nav-tools-caret" aria-hidden="true"><Icon name="chevron" size={12} /></span>
             </button>
-            <SettingsToolsPopover
-              open={toolsMenuOpen}
-              anchorRef={toolsBtnRef}
-              placement="top-start"
-              matchWidth
-              inProject={inProject}
-              project={project}
-              projects={projects}
-              screen={screen}
-              overview={overview}
-              section={section}
-              agentTab={agentTab}
-              link={link}
-              processAttn={processAttn}
-              processSummary={processSummary}
-              phase={phase}
-              readAt={readAt}
-              offlineAt={offlineAt}
-              connectionNote={connectionNote}
-              connectSummary={connectSummary}
-              onReread={onReread}
-              onToggleConnect={pick(onToggleConnect)}
-              projectVisible={projectVisible}
-              snapshot={snapshot}
-              canExportCapture={canExportCapture}
-              captureExport={captureExport}
-              studioOpen={studioOpen}
-              shownProcess={shownProcess}
-              setToolsMenuOpen={setToolsMenuOpen}
-              closeTools={closeTools}
-              onShowSection={onShowSection}
-              onShowAgentPage={onShowAgentPage}
-              onChooseProject={onChooseProject}
-              onPlugins={onPlugins}
-              onOpenSkills={onOpenSkills}
-              onOpenMcp={onOpenMcp}
-              onOpenThemeStudio={onOpenThemeStudio}
-              onOpenLayoutGallery={onOpenLayoutGallery}
-              onOpenProcesses={onOpenProcesses}
-              onOpenWebdav={onOpenWebdav}
-              onRunCaptureExport={onRunCaptureExport}
-            />
+            {toolsPopover}
           </div>
         </div>
       )}
@@ -1106,7 +999,7 @@ export function ShellTopbar({
             studioAddMenu={studioAddMenu}
             layoutTemplatesSection={layoutTemplatesSection}
             onNewWorkspace={onNewWorkspace}
-            showNotes={!link}
+            showNotes={false}
             notesTrigger={notesTrigger}
             notesOpen={notesOpen}
             onToggleNotes={onToggleNotes}

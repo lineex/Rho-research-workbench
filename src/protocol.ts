@@ -214,6 +214,17 @@ export const operations: Record<string, any> = { ...base.operations, ...extensio
   // An ACP Agent the person adds or removes for new conversations: the program (on PATH or a path) and its arguments.
   'conversation.agents.add': obj({ ...project, command: { type: 'array', minItems: 1, maxItems: 32, items: { type: 'string', minLength: 1, maxLength: 4096 } } }),
   'conversation.agents.remove': obj({ ...project, backend: { type: 'string', pattern: '^acp:[a-z0-9][a-z0-9-]{0,39}$' } }),
+  // Ephemeral zero-tool inline Notebook AI code generation and next-step suggestions using the person's configured Agent.
+  'conversation.code': obj({
+    ...project,
+    mode: { enum: ['generate', 'suggest'] },
+    language: { enum: ['r', 'python'] },
+    intent: { type: 'string', maxLength: 2000 },
+    currentCode: { type: 'string', maxLength: 16000 },
+    notebook: { type: 'string', minLength: 1, maxLength: 128 },
+    backend: agentBackend,
+    locale: { type: 'string', maxLength: 32 },
+  }, ['projectId', 'mode', 'language']),
   // Claude Code or Codex running outside Rho, given this project and told how to start Rho's MCP server.
   'session.connect': obj({ ...project, agent: outsideAgent }),
   'session.instructions': obj(project)
@@ -666,6 +677,16 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
   'conversation.settings.check': agentSettings,
   'conversation.agents.add': agentSettings,
   'conversation.agents.remove': agentSettings,
+  'conversation.code': response({
+    mode: { enum: ['generate', 'suggest'] },
+    code: { type: 'string' },
+    explanation: { type: 'string' },
+    suggestions: array(response({ label: text, intent: text, code: text }, ['label', 'intent', 'code'])),
+    backend: text,
+    backendName: text,
+    model: { anyOf: [text, { type: 'null' }] },
+    durationMs: integer,
+  }, ['mode', 'backend', 'backendName', 'model', 'durationMs']),
   'session.connect': response({ principal: text, label: text, methods: integer, granted: { type: 'boolean' }, added: addedTo }),
   'session.instructions': response({ request: text, prompt: text, command: array(text) }),
   'graph.read': response({
@@ -716,6 +737,9 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
     response({
     observationIssues: array(text),
     revision: text,
+    filesTruncated: { type: 'boolean' },
+    truncatedDirs: array(text),
+    truncationDetails: array(response({ path: text, reason: { type: 'string', enum: ['directory', 'project', 'depth', 'unreadable'] }, limit: positive }, ['path', 'reason'])),
     turns: array(record),
     turnOrder: array(text),
     files: array(record),
@@ -763,7 +787,7 @@ export const responses: Record<string, any> = { ...base.responses, ...ownerRespo
   'object.read': response({ resource: resourceSchema, observation: { const: 'exported-snapshot' }, value: {} }),
   // Media metadata is spread from the registration, so pages/width/height are only
   // present when they were declared.
-  'media.describe': response({ resource: resourceSchema, original: ref, mimeType: { enum: ['image/png', 'image/jpeg', 'image/svg+xml', 'application/pdf'] }, pages: positive, width: { type: 'number' }, height: { type: 'number' }, rendering: { const: 'unobserved' } }, ['resource', 'original', 'mimeType', 'rendering']),
+  'media.describe': response({ resource: resourceSchema, original: ref, mimeType: ownerSchema('entry-media', 'mimeTypeSchema'), pages: positive, width: { type: 'number' }, height: { type: 'number' }, rendering: { const: 'unobserved' } }, ['resource', 'original', 'mimeType', 'rendering']),
   'workspace.save': contract.workspaceSaveSchema,
   'workspace.restore': contract.workspaceRestoreSchema,
   'observation.snapshot': { anyOf: [observationSnapshot, workspaceRefresh, activityRefresh, partsRefresh] },
@@ -916,7 +940,7 @@ export const descriptions = {
   'console.terminal.write': 'Send typed text to the terminal\'s shell, as if typed there (a command ends with \\r). The person sees it; an Agent\'s input is recorded as its activity. Returns the offset printed so far.',
   'console.terminal.resize': 'Person at this machine only: tell the terminal how many columns and rows are shown.',
   'console.terminal.close': 'Hang up the terminal\'s shell, as closing a terminal window does. An Agent closes only the terminals it opened.',
-  'kernel.run': 'Run a cell of R or Python in a live session of that language: the project\'s own, where an Agent\'s cells run, unless notebook names a notebook, whose sessions are its own (each Notebook on a person\'s workspace has one). What one cell defines stays for the next in that session. Starts the session when none is live, on this machine or at a place on one of the person\'s servers (place, or where kernel.places says that language runs next); when a saved local checkpoint is waiting for that language and notebook, its values and attached packages or module aliases are restored before the cell runs unless the person passes restore: false. interpreter names the program a session on this machine starts with, in a folder of the project such as .venv/bin/python; the project keeps it for that language\'s later sessions, and each cell records the program and version that ran it. replaces names an ended cell of the same notebook and language: within the same session a notebook shows the new cell in its place, with the earlier runs under it. If the session has ended, the new run stands in its new session at its actual time and the old session keeps its cells. The same changeId from the same caller returns the same cell and never runs it twice. waitMs waits for the cell to end.',
+  'kernel.run': 'Run a cell of R or Python in a live session of that language: the project\'s own, where an Agent\'s cells run, unless notebook names a notebook, whose sessions are its own (each Notebook on a person\'s workspace has one). What one cell defines stays for the next in that session. Starts the session when none is live, on this machine or at a place on one of the person\'s servers (place, or where kernel.places says that language runs next); pass expectedPlaceAt from the selected server entry’s at field in kernel.places to refuse a changed target. To share live variables, check kernel.read and match the existing notebook, language and place. When a saved local checkpoint is waiting for that language and notebook, its values and attached packages or module aliases are restored before the cell runs unless the person passes restore: false. interpreter names the program a session on this machine starts with, in a folder of the project such as .venv/bin/python; the project keeps it for that language\'s later sessions, and each cell records the program and version that ran it. replaces names an ended cell of the same notebook and language: within the same session a notebook shows the new cell in its place, with the earlier runs under it. If the session has ended, the new run stands in its new session at its actual time and the old session keeps its cells. The same changeId from the same caller returns the same cell and never runs it twice. waitMs waits for the cell to end.',
   'skills.list': 'The project\'s skills: how work is done here (the methods the person chose, the conventions they keep, the traps its work ran into), each a SKILL.md in .claude/skills that every Agent here reads, with what it is for and its newest change. Read before analysing.',
   'skills.read': 'One project skill\'s text and its changes, newest first: who made each, why, from what (cells, conversations, files) and the lines it added and removed, and what changed outside Rho since.',
   'skills.change': 'Record in a project skill when the person corrects a method or says how they work, or a failure\'s cause and fix are found: a new skill, a new text with a one-sentence reason and evidence, or its removal. Record how to work, never results. Made on the version read; the same changeId never writes twice.',
@@ -948,6 +972,7 @@ export const descriptions = {
   'conversation.settings.check': 'Person at this machine only: start the chosen Agent in this project to read the settings it offers, then remove that session and end the process. No message is sent; one check per Agent runs at a time.',
   'conversation.agents.add': 'Person at this machine only: add an ACP Agent for new conversations in every project, given its program (on PATH or a path) and arguments, such as ["hermes", "acp"]. Rho starts it once in this project to read what it offers, then removes that session and ends the process; no message is sent. It is kept only when it answered. Adding the same command again checks it again.',
   'conversation.agents.remove': 'Person at this machine only: remove an added ACP Agent from the Agents new conversations can use. Its conversations stay and continue with the command they started with.',
+  'conversation.code': 'Person at this machine only: generate runnable R or Python code from a natural-language intent, or propose concrete next-step analysis suggestions grounded in the notebook\'s live session variables and recent cells. Uses the person\'s configured Agent in a bounded, read-only, zero-tool one-shot turn; never runs code or modifies files.',
   'session.connect': 'Person at this machine only: give Claude Code or Codex running outside Rho access to this project, then add Rho\'s MCP server with that Agent\'s own `mcp add` (Claude Code: for this project folder; Codex: in its user configuration). A grant whose connection still reaches this service is kept, so a connected session keeps working; a new grant the Agent refuses is removed. No message is sent and no Agent session starts.',
   'session.instructions': 'Person at this machine or operator only: read a prompt for the person\'s own MCP client to connect itself to this existing project. Returns local launcher paths, never credential contents. Reading or copying grants no access, edits no client configuration and starts no runtime.',
   'conversation.read': 'Read a conversation started in Rho: the person\'s messages, the Agent\'s visible text and tool steps, and how each message ended. Supply turnId for one turn or afterVersion to accept a changed suffix. A missing suffix history returns a normal page. Reading starts and resumes nothing.',

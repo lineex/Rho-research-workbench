@@ -6,7 +6,8 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { atomicBytes, atomicJson, confined, digest, Fault, readJson, requireThat, stateDirectory } from '@rho-workspace/plugin-contracts';
 import type { AddedTo } from './agent-connect.js';
-import { manuscriptFile, type ManuscriptSetting } from './manuscript.js';
+import { localBrowserId } from './browser-access.js';
+import { defaultProjectFolder } from './foundation.js';
 export interface SourceFolder { id: string; root: string; name: string }
 export interface FolderSelection extends SourceFolder { principalId: string; expiresAt: number }
 export interface Project { manuscript?: ManuscriptSetting; id: string; root: string; openedAt: string; nativeSelected?: true; name?: string; sources?: SourceFolder[]; workspace?: true; visibilityRoot?: string; creation?: { id: string; digest: string; author: string }; example?: { version: string } }
@@ -258,10 +259,23 @@ export class State {
         target = await fs.realpath(candidate);
       }
     } else {
-      const base = principal.projectRoot ?? this.root;
+      let base = principal.projectRoot ?? this.root;
+      if (principal.id === localBrowserId) {
+        const defaults = await defaultProjectFolder(this.root);
+        if (defaults.isDefaultHome) {
+          await fs.mkdir(defaults.root, { recursive: true });
+          base = await fs.realpath(defaults.root);
+          nativeSelected = true;
+        }
+      }
       requireThat(!folderName.split(/[\\/]/).some(part => ['.rho', '.git'].includes(part)), 'scope', 'Internal owner state is not a project.');
       const candidate = await confined(base, folderName, true);
       requireThat(!this.isInternalStatePath(candidate) && candidate !== this.directory && !candidate.startsWith(this.directory + path.sep) && !this.directory.startsWith(candidate + path.sep), 'scope', 'Select a project directory that does not contain service credentials or internal state.');
+      if (nativeSelected) {
+        const existingSelected = principal.selectedProjects ?? [];
+        const tentativeId = digest(candidate).slice(0, 32);
+        requireThat(existingSelected.includes(tentativeId) || existingSelected.length < maxProjects, 'limit', 'This tab has reached its selected-project limit. Existing projects remain available.', { limit: 'nativeFolders.maxProjects', maximum: maxProjects });
+      }
       await fs.mkdir(candidate).catch(e => {
         throw e.code === 'EEXIST'
           ? new Fault('conflict', 'A folder with that name already exists; open it instead.', { name: folderName })
@@ -386,7 +400,17 @@ export class State {
     const registered: Project = { ...project, id, root };
     const earlier = this.projects.find(p => p.id === id);
     if (earlier) return earlier;
-    await this.acquire(registered);
+    if (process.platform === 'win32' && !this.acquired.has(id)) {
+      // Only the newly copied example can overlap its first database import
+      // with desktop startup. Validate the volume and take the project lease
+      // before listing it. Project access still awaits the full acquisition.
+      const claim = await this.claimProject(registered);
+      const opening = this.initializeProject(registered, claim);
+      this.acquired.set(id, opening);
+      // Keep the original failure for project access, even if nobody has
+      // selected the example yet. Do not silently restart a failed import.
+      void opening.catch(() => {});
+    } else await this.acquire(registered);
     this.projects.push(registered);
     await atomicJson(path.join(this.directory, 'projects.json'), this.projects);
     return registered;
@@ -478,19 +502,22 @@ export class State {
   acquire(project: Project) {
     const existing = this.acquired.get(project.id);
     if (existing) return existing;
-    const pending = this.acquireProject(project).catch(error => {
+    const pending = this.claimProject(project).then(claim => this.initializeProject(project, claim)).catch(error => {
       this.acquired.delete(project.id);
       throw error;
     });
     this.acquired.set(project.id, pending);
     return pending;
   }
-  private async acquireProject(project: Project) {
+  private async claimProject(project: Project) {
     await this.checkFormat(project.root);
     const directory = await stateDirectory(project.root, '.rho');
     const held = this.leaseIdentity(project.id);
     if (held) { await this.onAcquired?.(project, held); return; }
     const release = await lease(directory);
+    return { directory, release };
+  }
+  private async initializeProject(project: Project, { directory, release }: Awaited<ReturnType<State['claimProject']>>) {
     this.projectLeases.set(project.id, release.owns);
     this.leaseIdentities.set(project.id, release.nonce);
     try {
@@ -535,8 +562,11 @@ export class State {
     else await confined(this.root, path.relative(this.root, project.root) || '.');
     await this.acquire(project); return project;
   }
-  async close() {
+  async settleAcquisitions() {
     await Promise.allSettled(this.acquired.values());
+  }
+  async close() {
+    await this.settleAcquisitions();
     for (const release of this.releases.splice(0).reverse()) await release();
     this.projectLeases.clear();
     this.leaseIdentities.clear();

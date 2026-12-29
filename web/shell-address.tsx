@@ -3,7 +3,7 @@ import type { BrowserConnection } from '../src/browser.js';
 import type { Section, SourceRow } from './project.js';
 
 export const sessionKey = 'rho.browser.session.v1', projectKey = 'rho.browser.project.v1';
-export const validHashPages = new Set(['overview', 'studio', 'graph', 'research', 'skills', 'review', 'agent', 'settings', 'console', 'notebook', 'rho-skills', 'files', 'plugins', 'processes']);
+export const validHashPages = new Set(['overview', 'studio', 'graph', 'skills', 'review', 'agent', 'settings', 'console', 'notebook', 'rho-skills', 'files', 'plugins', 'processes']);
 const extraHashPages = new Set(['mcp']);
 export interface HashAddress {
   project: string | null;

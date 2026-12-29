@@ -3,8 +3,7 @@ import { BrowserApiError, type BrowserClient, type WorkspaceSnapshot } from '../
 import { addInto } from '../src/shell-layout.js';
 import type { InstalledExtension } from '../src/extensions.js';
 import { runtimeExtensionView } from '../src/extension-view.js';
-import { isOfficeDocument } from './docx.js';
-import { capturable } from './sources.js';
+import { capturable, mediaPath } from './sources.js';
 
 // Opening a project file into a workspace: text becomes the one shared document buffer in
 // its editor, a CSV or image becomes an immutable Files snapshot in its table or media
@@ -94,8 +93,8 @@ const isBrowser = (node: Node) => node.kind === 'view' && (node.component === 'r
 const sideOf = (node: Node): Side | null => node.kind !== 'view' ? null : node.component === 'rho.editor' || node.component === markdownReader || node.component === htmlReader ? 'code' : node.component === 'rho.table' || node.component === 'rho.media' ? 'data' : null;
 
 // Files no Studio view reads; anything else that is text opens in the editor.
-const unviewable = /\.(png|jpe?g|jpe|jfif|svg|gif|pdf|tiff?|webp|bmp|dib|avif|apng|ico|eps|xlsx?|rds|rda|rdata|parquet|feather|h5|h5ad|bam|zip|gz)$/i;
-export const studioViewable = (path: string) => !isOfficeDocument(path) && (capturable(path) || !unviewable.test(path));
+const binary = /\.(doc|ppt|xls|rds|rda|rdata|parquet|feather|h5|h5ad|bam|zip|gz)$/i;
+export const studioViewable = (path: string) => !binary.test(path);
 const allowed = (snapshot: WorkspaceSnapshot, method: string) => snapshot.catalog.operations.some(o => o.method === method && o.authorized && o.state === 'available');
 const component = (snapshot: WorkspaceSnapshot, id: string) => snapshot.catalog.components.find(c => c.id === id);
 export const canCapture = (snapshot: WorkspaceSnapshot) => allowed(snapshot, 'agent.activity.capture') && !!component(snapshot, 'rho.table') && !!component(snapshot, 'rho.media');
@@ -110,6 +109,7 @@ export async function viewFor(client: BrowserClient, snapshot: WorkspaceSnapshot
   // A server path always opens as text in the shared editor. Even CSV and Markdown
   // must bypass the local capture and preview paths to keep their write target.
   if (typeof target !== 'string' && 'server' in target) {
+    if (binary.test(target.path) || (mediaPath(target.path) && !/\.svg$/i.test(target.path))) return null;
     const editor = component(snapshot, 'rho.editor');
     if (!editor) throw new Error(uiText("Enable the Documents editor to open a server file."));
     const doc = await client.call('document.open', { projectId: snapshot.project.id, ...target });
@@ -132,7 +132,7 @@ export async function viewFor(client: BrowserClient, snapshot: WorkspaceSnapshot
     const binding = Object.keys(owner.bindings)[0] ?? 'data';
     return { side: 'data', node: { id: fileKey(path) + resource.version.slice(0, 12), kind: 'view', component: owner.id, version: owner.version, props: { title }, bindings: { [binding]: { id: resource.id, version: resource.version } } } };
   }
-  if (unviewable.test(path)) return null;
+  if (binary.test(path) || mediaPath(path)) return null;
   // Markdown reads as formatted text and HTML as its page, from the same buffer the editor shows
   // under Source.
   const editor = (/\.(md|markdown)$/i.test(path) ? component(snapshot, markdownReader) : /\.html?$/i.test(path) ? component(snapshot, htmlReader) : undefined) ?? component(snapshot, 'rho.editor');
@@ -181,21 +181,32 @@ function placed(current: { rootId?: string; nodes?: unknown[] } | null, view: No
     target = { id: agentGroup + side, kind: 'group', children: [] };
     nodes.push(target);
     // What an explorer or a list of files opens goes beside it: the first script or note takes
-    // the pane to its right, wherever the explorer's pane is on the page.
-    const browser = nodes.find(isBrowser), holder = browser && parentOf(browser.id), above = holder && parentOf(holder.id);
+    // the pane to its right, wherever the explorer's pane is on the page. When the explorer sits
+    // inside a vertical sidebar column (e.g. Files stacked above Variables), climb out of that
+    // vertical stack so the document opens as a full-height column beside the sidebar instead of
+    // cramming a nested horizontal split into the narrow sidebar column.
+    const browser = nodes.find(isBrowser), holder = browser && parentOf(browser.id);
     const browses = (n: Node | undefined) => !!n && isTabs(n) && !!n.children?.length && n.children.every(child => { const v = byId(child); return !!v && isBrowser(v); });
+    const containsBrowser = (n: Node | undefined): boolean => !!n && (browses(n) || (n.kind === 'group' && !!n.children?.some(c => { const ch = byId(c); return !!ch && (ch.id === holder?.id || containsBrowser(ch)); })));
     const split = () => { let id = 'split', n = 1; while (byId(id)) id = 'split-' + ++n; return id; };
     if (side === 'code' && holder && isTabs(holder)) {
-      if (above?.presentation?.mode === 'split' && above.presentation.axis === 'horizontal') {
-        const weights = above.presentation.weights?.length === above.children!.length ? [...above.presentation.weights] : above.children!.map(() => 1);
-        const index = above.children!.indexOf(holder.id) + 1, others = weights.filter((_, i) => i !== index - 1 && !browses(byId(above.children![i]!)));
-        above.children!.splice(index, 0, target.id);
-        weights.splice(index, 0, others.length ? others.reduce((x, y) => x + y, 0) / others.length : weights[index - 1]! * 3);
-        above.presentation = { ...above.presentation, weights };
+      let branch: Node = holder;
+      let ancestor = parentOf(holder.id);
+      while (ancestor?.presentation?.mode === 'split' && ancestor.presentation.axis !== 'horizontal') {
+        branch = ancestor;
+        ancestor = parentOf(ancestor.id);
+      }
+      if (ancestor?.presentation?.mode === 'split' && ancestor.presentation.axis === 'horizontal') {
+        const weights = ancestor.presentation.weights?.length === ancestor.children!.length ? [...ancestor.presentation.weights] : ancestor.children!.map(() => 1);
+        const index = ancestor.children!.indexOf(branch.id) + 1;
+        const others = weights.filter((_, i) => i !== index - 1 && !containsBrowser(byId(ancestor.children![i]!)));
+        ancestor.children!.splice(index, 0, target.id);
+        weights.splice(index, 0, others.length ? others.reduce((x, y) => x + y, 0) / others.length : weights[index - 1]! * 2);
+        ancestor.presentation = { ...ancestor.presentation, weights };
       } else {
         const id = split();
-        nodes.push({ id, kind: 'group', children: [holder.id, target.id], presentation: { mode: 'split', axis: 'horizontal', weights: [0.24, 0.76] } });
-        if (above) above.children = above.children!.map(child => child === holder.id ? id : child); else rootId = id;
+        nodes.push({ id, kind: 'group', children: [branch.id, target.id], presentation: { mode: 'split', axis: 'horizontal', weights: [0.24, 0.76] } });
+        if (ancestor) ancestor.children = ancestor.children!.map(child => child === branch.id ? id : child); else rootId = id;
       }
     } else if (root.presentation?.mode === 'split' && root.presentation.axis === 'horizontal') {
       const weights = root.presentation.weights?.length === root.children!.length ? [...root.presentation.weights] : root.children!.map(() => 1);
