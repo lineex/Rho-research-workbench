@@ -14,7 +14,6 @@ const selected = JSON.parse(fs.readFileSync(path.join(repo, 'components.json'), 
 const plugin = path.resolve(repo, '..', 'Rho-plugins-integrated');
 if (!fs.existsSync(path.join(plugin, '.git'))) throw new Error('Expected the sibling Rho-plugins checkout at ' + plugin);
 if (selected !== manifest.upstream.commit) throw new Error('The patch base differs from components.json; review and regenerate the selected component patch.');
-const git = args => execFileSync('git', ['-C', plugin, ...args], { encoding: 'utf8' }).trim();
 const sha = bytes => createHash('sha256').update(bytes.toString('utf8').replaceAll('\r\n', '\n')).digest('hex');
 const patchPath = path.resolve(repo, 'patches', manifest.patch);
 if (!patchPath.startsWith(path.join(repo, 'patches') + path.sep)) throw new Error('Patch path leaves the reviewed patch directory.');
@@ -31,30 +30,17 @@ if (manifest.files.every((entry, i) => entry.afterSha256 === current[i])) {
   console.log('Rho Research Workbench plugin patch is already applied and verified.');
   process.exit(0);
 }
-const head = git(['rev-parse', 'HEAD']);
-if (head !== manifest.upstream.commit) {
-  // The integrated workbench keeps a clean descendant checkout so upstream
-  // plugin updates can be merged without throwing away local extensions. The
-  // exact-file hash patch is intentionally not replayed over that newer tree;
-  // its workbench markers are checked instead and the descendant is retained.
-  let descendant = false;
-  try {
-    execFileSync('git', ['-C', plugin, 'merge-base', '--is-ancestor', manifest.upstream.commit, head], { stdio: 'ignore' });
-    descendant = true;
-  } catch { /* The selected commit is not an ancestor. */ }
-  const markers = [
-    'plugins/zotero/package.json', 'plugins/zotero/rho-ui.json',
-    'plugins/zotero/src/ui.tsx', 'plugins/agent/src/activity-formats.ts'
-  ].every(file => fs.existsSync(path.join(plugin, file)));
-  const dirty = git(['status', '--porcelain', '--untracked-files=no']);
-  if (descendant && markers && !dirty) {
-    console.log('Rho-plugins is a clean descendant of the selected base and already contains the workbench plugin markers; keeping the integrated checkout.');
-    process.exit(0);
-  }
-  throw new Error('Rho-plugins HEAD must match components.json at ' + manifest.upstream.commit + ', or be a clean descendant containing the reviewed workbench markers.');
+// An integrated descendant is accepted only by the full after-hash check above.
+const head = execFileSync('git', ['-C', plugin, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+if (head !== selected) {
+  const changed = manifest.files.filter((entry, i) => entry.afterSha256 !== current[i]);
+  throw new Error('Plugin source differs from the reviewed result: ' + changed.map(entry => entry.path).join(', ')
+    + '. Preserve local edits and review the changes, or start from ' + selected + ' in a fresh checkout.');
 }
 if (!manifest.files.every((entry, i) => entry.beforeSha256 === current[i])) {
-  throw new Error('A targeted Rho-plugins file differs from the reviewed base; preserve and review it before applying this patch.');
+  const changed = manifest.files.filter((entry, i) => entry.beforeSha256 !== current[i]);
+  throw new Error('Plugin files differ from the reviewed base: ' + changed.map(entry => entry.path).join(', ')
+    + '. Preserve and review local edits before applying this patch.');
 }
 execFileSync('git', ['-C', plugin, 'apply', '--check', '--index', '--unidiff-zero', patchPath], { stdio: 'inherit' });
 execFileSync('git', ['-C', plugin, 'apply', '--index', '--unidiff-zero', patchPath], { stdio: 'inherit' });

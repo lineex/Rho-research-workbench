@@ -10,47 +10,7 @@
         "const": "0.2.0"
       },
       "input": {
-        "additionalProperties": false,
-        "properties": {
-          "args": {
-            "$ref": "shared.json#/definitions/args_fcce1a64"
-          },
-          "artifacts": {
-            "items": {
-              "$ref": "shared.json#/definitions/artifactItem_26022074"
-            },
-            "maxItems": 128,
-            "type": "array"
-          },
-          "completion": {
-            "anyOf": [
-              {
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "observeDependencies": {
-            "$ref": "shared.json#/definitions/observeDependencies_d01a2f21"
-          },
-          "requirements": {
-            "$ref": "shared.json#/definitions/requirements"
-          },
-          "script": {
-            "$ref": "shared.json#/definitions/script_745d1d3c"
-          }
-        },
-        "required": [
-          "script",
-          "args",
-          "requirements",
-          "artifacts",
-          "completion"
-        ],
-        "type": "object"
+        "$ref": "shared.json#/definitions/executionInput"
       },
       "operationId": {
         "pattern": "^[A-Za-z0-9._:@-]{1,128}$",

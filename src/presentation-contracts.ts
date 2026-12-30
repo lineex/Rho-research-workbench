@@ -182,7 +182,11 @@ export const presentationSchemas: Record<string, any> = {
                       "image/avif",
                       "image/bmp",
                       "image/x-icon",
+                      "image/vnd.microsoft.icon",
+                      "image/apng",
                       "image/tiff",
+                      "application/postscript",
+                      "application/eps",
                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                       "application/vnd.openxmlformats-officedocument.presentationml.presentation"

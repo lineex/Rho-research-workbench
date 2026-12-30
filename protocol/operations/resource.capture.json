@@ -26,7 +26,7 @@
     ],
     "properties": {
       "declaration": {
-        "$ref": "shared.json#/definitions/artifactItem_26022074"
+        "$ref": "shared.json#/definitions/artifactItem_a93ccc70"
       },
       "document": {
         "$ref": "shared.json#/definitions/draft_b15b8474"
@@ -34,6 +34,9 @@
       "expectedDigest": {
         "pattern": "^[a-f0-9]{64}$",
         "type": "string"
+      },
+      "infer": {
+        "type": "boolean"
       },
       "path": {
         "minLength": 1,

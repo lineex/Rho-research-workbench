@@ -1517,21 +1517,67 @@
       "maxItems": 64,
       "type": "array"
     },
-    "artifactItem_26022074": {
+    "artifactItem_a93ccc70": {
       "oneOf": [
         {
           "$ref": "shared.json#/definitions/declaration"
         },
         {
-          "$ref": "shared.json#/definitions/schema_e7f2f8eb"
+          "additionalProperties": false,
+          "properties": {
+            "format": {
+              "additionalProperties": false,
+              "properties": {
+                "columns": {
+                  "$ref": "shared.json#/definitions/columns_10280581"
+                },
+                "encoding": {
+                  "enum": [
+                    "csv",
+                    "tsv",
+                    "json-rows"
+                  ]
+                },
+                "key": {
+                  "$ref": "shared.json#/definitions/key_a5221aa7"
+                }
+              },
+              "required": [
+                "encoding",
+                "columns",
+                "key"
+              ],
+              "type": "object"
+            },
+            "kind": {
+              "const": "table"
+            },
+            "path": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "kind",
+            "format"
+          ],
+          "type": "object"
         },
         {
-          "$ref": "shared.json#/definitions/schema_d1bd0585"
+          "$ref": "shared.json#/definitions/schema_dd86c6ec"
         },
         {
           "$ref": "shared.json#/definitions/schema_7b322681"
         }
       ]
+    },
+    "artifacts_8c4abd4e": {
+      "items": {
+        "$ref": "shared.json#/definitions/artifactItem_a93ccc70"
+      },
+      "maxItems": 128,
+      "type": "array"
     },
     "attachment_1aee9053": {
       "additionalProperties": false,
@@ -3267,6 +3313,54 @@
       },
       "type": "object"
     },
+    "claim_a27792a5": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "claimedAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "expiresAt": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 128,
+              "minLength": 1,
+              "type": "string"
+            },
+            "principal": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "sessionId": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+              "type": "string"
+            },
+            "ttlMs": {
+              "maximum": 900000,
+              "minimum": 1000,
+              "type": "integer"
+            },
+            "workspaceId": {
+              "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "principal",
+            "claimedAt",
+            "expiresAt"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "cli_4c4cd571": {
       "additionalProperties": false,
       "properties": {
@@ -3735,7 +3829,7 @@
       ],
       "type": "object"
     },
-    "createOutput_08e43213": {
+    "createOutput_72d5e3c2": {
       "additionalProperties": false,
       "properties": {
         "anchor": {
@@ -3746,44 +3840,7 @@
           "type": "string"
         },
         "claim": {
-          "anyOf": [
-            {
-              "additionalProperties": false,
-              "properties": {
-                "claimedAt": {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                "expiresAt": {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                "label": {
-                  "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "principal": {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                "ttlMs": {
-                  "maximum": 900000,
-                  "minimum": 1000,
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "principal",
-                "claimedAt",
-                "expiresAt"
-              ],
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "shared.json#/definitions/claim_a27792a5"
         },
         "decisions": {
           "items": {
@@ -3843,6 +3900,9 @@
           },
           "maxItems": 256,
           "type": "array"
+        },
+        "expiredClaim": {
+          "$ref": "shared.json#/definitions/claim_a27792a5"
         },
         "handoff": {
           "anyOf": [
@@ -3983,6 +4043,14 @@
               },
               "resources": {
                 "$ref": "shared.json#/definitions/resources_e60e39d9"
+              },
+              "sessionId": {
+                "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+                "type": "string"
+              },
+              "workspaceId": {
+                "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+                "type": "string"
               }
             },
             "required": [
@@ -5279,7 +5347,7 @@
       ],
       "type": "object"
     },
-    "event_48eee3dc": {
+    "event_6b1e927f": {
       "oneOf": [
         {
           "additionalProperties": false,
@@ -5415,7 +5483,7 @@
                       "type": "object"
                     },
                     {
-                      "$ref": "shared.json#/definitions/schema_d1bd0585"
+                      "$ref": "shared.json#/definitions/schema_dd86c6ec"
                     },
                     {
                       "$ref": "shared.json#/definitions/schema_7b322681"
@@ -5797,63 +5865,7 @@
           "$ref": "shared.json#/definitions/args_fcce1a64"
         },
         "artifacts": {
-          "items": {
-            "oneOf": [
-              {
-                "$ref": "shared.json#/definitions/declaration"
-              },
-              {
-                "$ref": "shared.json#/definitions/schema_e7f2f8eb"
-              },
-              {
-                "additionalProperties": false,
-                "properties": {
-                  "format": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "height": {
-                        "exclusiveMinimum": 0,
-                        "type": "number"
-                      },
-                      "mimeType": {
-                        "$ref": "shared.json#/definitions/mimeType_df3a2431"
-                      },
-                      "pages": {
-                        "minimum": 1,
-                        "type": "integer"
-                      },
-                      "width": {
-                        "exclusiveMinimum": 0,
-                        "type": "number"
-                      }
-                    },
-                    "required": [
-                      "mimeType"
-                    ],
-                    "type": "object"
-                  },
-                  "kind": {
-                    "const": "media"
-                  },
-                  "path": {
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "path",
-                  "kind",
-                  "format"
-                ],
-                "type": "object"
-              },
-              {
-                "$ref": "shared.json#/definitions/schema_7b322681"
-              }
-            ]
-          },
-          "maxItems": 128,
-          "type": "array"
+          "$ref": "shared.json#/definitions/artifacts_8c4abd4e"
         },
         "completion": {
           "anyOf": [
@@ -11805,7 +11817,7 @@
       ],
       "type": "object"
     },
-    "schema_d1bd0585": {
+    "schema_dd86c6ec": {
       "additionalProperties": false,
       "properties": {
         "format": {
@@ -11816,21 +11828,7 @@
               "type": "number"
             },
             "mimeType": {
-              "enum": [
-                "image/png",
-                "image/jpeg",
-                "image/svg+xml",
-                "application/pdf",
-                "image/gif",
-                "image/webp",
-                "image/avif",
-                "image/bmp",
-                "image/x-icon",
-                "image/tiff",
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-              ]
+              "$ref": "shared.json#/definitions/mimeType_df3a2431"
             },
             "pages": {
               "minimum": 1,
@@ -11848,48 +11846,6 @@
         },
         "kind": {
           "const": "media"
-        },
-        "path": {
-          "minLength": 1,
-          "type": "string"
-        }
-      },
-      "required": [
-        "path",
-        "kind",
-        "format"
-      ],
-      "type": "object"
-    },
-    "schema_e7f2f8eb": {
-      "additionalProperties": false,
-      "properties": {
-        "format": {
-          "additionalProperties": false,
-          "properties": {
-            "columns": {
-              "$ref": "shared.json#/definitions/columns_10280581"
-            },
-            "encoding": {
-              "enum": [
-                "csv",
-                "tsv",
-                "json-rows"
-              ]
-            },
-            "key": {
-              "$ref": "shared.json#/definitions/key_a5221aa7"
-            }
-          },
-          "required": [
-            "encoding",
-            "columns",
-            "key"
-          ],
-          "type": "object"
-        },
-        "kind": {
-          "const": "table"
         },
         "path": {
           "minLength": 1,

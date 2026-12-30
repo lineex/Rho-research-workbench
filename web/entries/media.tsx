@@ -86,7 +86,11 @@ function FigureMedia(props: UiViewProps & {
   const collab = useStudioCollab();
   const ref = props.view.bindings.data as { id?: string; version?: string } | undefined;
   const { resource, mediaPath, mimeType } = props;
-  const canAnnotate = props.snapshot.catalog.operations.some(o => o.method === 'annotation.create' && o.state === 'available' && o.authorized);
+  // Image notes currently refer to the first TIFF page. Keep later pages view-only.
+  const [tiffPage, setTiffPage] = useState(0);
+  const [tiffCount, setTiffCount] = useState(1);
+  useEffect(() => { setTiffPage(0); setTiffCount(1); }, [ref?.id, ref?.version]);
+  const canAnnotate = tiffPage === 0 && props.snapshot.catalog.operations.some(o => o.method === 'annotation.create' && o.state === 'available' && o.authorized);
 
   const [scale, setScale] = useState<ImageScale>('fit');
   const [renderedScale, setRenderedScale] = useState(1);
@@ -397,9 +401,10 @@ function FigureMedia(props: UiViewProps & {
         onSize={setSize}
         maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes}
         mimeType={mimeType}
+        tiffPage={tiffPage} onTiffCount={setTiffCount}
       />
   );
-  const overlay = imgBox && (
+  const overlay = tiffPage === 0 && imgBox && (
       <div
         ref={overlayRef}
         className={'rho-media-overlay' + (annotating ? ' annotating' : '')}
@@ -508,6 +513,7 @@ function FigureMedia(props: UiViewProps & {
       const match = viewThreads.find(t => t.thread.annotationId === req.annotationId);
       if (!match) return false;
       setComposer(null);
+      setTiffPage(0);
       if (match.page) setPage(match.page);
       if (match.marks?.length) setFocusNote({ marks: match.marks, seq: ++focusSeq.current });
       sticky.openNoteAt(match.thread.annotationId, spotForRegion(match.region));
@@ -610,7 +616,11 @@ function FigureMedia(props: UiViewProps & {
               <Icon name="table" size={12} /><span>{uiText("Find tables & code")}</span>
             </button>}
           {size && <span className="media-size">{size.width} × {size.height}</span>}
-          {size && mimeType === 'image/tiff' && <span>{uiText("First TIFF page")}</span>}
+          {mimeType === 'image/tiff' && tiffCount > 1 && <span className="segmented" role="group" aria-label={uiText("TIFF pages")}>
+            <button disabled={!tiffPage || !!composer} onClick={() => setTiffPage(n => n - 1)} aria-label={uiText("Previous TIFF page")}>‹</button>
+            <span>{tiffPage + 1} / {tiffCount}</span>
+            <button disabled={tiffPage + 1 >= tiffCount || !!composer} onClick={() => { sticky.foldAll(); setAnnotating(false); setTiffPage(n => n + 1); }} aria-label={uiText("Next TIFF page")}>›</button>
+          </span>}
           {size && !isPdf && !isBoundFigure && <ImageZoom scale={scale} rendered={renderedScale} onChange={changeScale} inspecting={!!inspected} />}
           {size && (isPdf || isBoundFigure) && (
             <span className="segmented" role="group" aria-label={uiText("Figure size")}>

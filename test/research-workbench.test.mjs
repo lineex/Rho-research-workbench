@@ -169,11 +169,11 @@ test('Research notes, task map, partial results, Studio and Review work in a pai
     await page.getByRole('tab', { name: 'Results' }).waitFor();
     await page.getByRole('tab', { name: 'Results' }).click();
     await page.getByRole('button', { name: /Open reviews/ }).click();
-    const drawer = page.getByRole('complementary', { name: 'Review notes', exact: true });
+    const drawer = page.getByRole('complementary', { name: 'Sticky notes panel', exact: true });
     await drawer.waitFor();
     await drawer.getByText('Confirm the sensitivity analysis and its declared outputs.', { exact: true }).waitFor();
     assert.match(await page.locator('body').innerText(), /Confirm the sensitivity analysis and its declared outputs\./);
-    await drawer.getByRole('button', { name: 'Close review drawer' }).click();
+    await drawer.getByRole('button', { name: 'Close sticky notes board' }).click();
     await drawer.waitFor({ state: 'hidden' });
 
     await page.getByRole('button', { name: 'Research', exact: true }).click();

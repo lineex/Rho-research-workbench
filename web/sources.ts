@@ -4,7 +4,6 @@ export { walkLimits };
 import { useEffect, useRef, useState } from 'react';
 import type { BrowserClient } from '../src/browser.js';
 import type { Entry } from './project.js';
-import { isActivityCapturePath } from '@rho-workspace/plugin-agent/activity-formats';
 import { mediaMimeTypeForPath } from '@rho-workspace/plugin-media/formats';
 
 // What a project holds, by the kind of file a person looks for. Kinds come from the file
@@ -35,7 +34,7 @@ export function kindOf(path: string): SourceKind | null {
 }
 // Files the canvas can show in their own owner view; anything else that is text opens as a document.
 export const tablePath = (path: string) => /\.(csv|tsv|tab)$/i.test(path);
-export const mediaPath = (path: string) => !!imageType(path) || /\.(tiff?|pdf|docx|xlsx|pptx)$/i.test(path);
+export const mediaPath = (path: string) => !!imageType(path) || /\.(jpe|dib|eps|tiff?|pdf|docx|xlsx|pptx)$/i.test(path);
 export const capturable = (path: string) => tablePath(path) || mediaPath(path);
 
 export interface ProjectFile extends Entry { category: SourceKind | null }

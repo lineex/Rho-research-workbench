@@ -1156,6 +1156,12 @@ export class RhoService {
       if (!url.pathname.startsWith('/api/')) {
         requireThat((req.method === 'GET' || req.method === 'HEAD') && !url.search, 'not_found', 'Use the same-origin browser entry without query credentials.');
         if (url.pathname === pageFramePath || url.pathname === extensionFramePath) { servePageFrame(res, req.method === 'HEAD', url.pathname === extensionFramePath); return; }
+        // The bundled EPS renderer compiles local WebAssembly in a Blob worker.
+        // Keep the document and extension frames on their separate sandbox policy.
+        if (url.pathname === '/' || url.pathname === '/index.html') {
+          const policy = String(res.getHeader('content-security-policy'));
+          res.setHeader('content-security-policy', policy.replace("script-src 'self';", "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:;"));
+        }
         await serveWeb(url.pathname, res, this.config.webRoot, req.method === 'HEAD'); return;
       }
       const method = url.pathname.startsWith('/api/v2/') ? url.pathname.slice(8) : '';

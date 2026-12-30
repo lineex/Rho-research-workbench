@@ -2,26 +2,27 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/YuLab-SMU/Rho-plugins.git",
-    "commit": "102b517eb2e44df672feb0280b97fabdd11d7395"
+    "commit": "9a3b9878d093cd1583ddf478ea582ec37dcc062a"
   },
   "patch": "rho-plugins-codex-writer-lock.patch",
-  "sha256": "38c45f30ea7a94bd80bd1d98aecfbb3cab5ad9ef6a8fba99ea2f123502eeae47",
+  "sha256": "1acebd7fb8fa18569db825c8a9ed80941a4180c6c328693f4c8aae6bcc4b4e47",
   "files": [
     {
-      "path": "plugins/agent/src/native-sessions.ts",
-      "beforeSha256": "1e7df68ddddeb812732a385c4b10502575728ca044d57b73a778ea4fb27b7caa",
-      "afterSha256": "7d865813b1b189ebc22998f0cdc038b92099278fd1b2b896dd2ee86836c0815a"
+      "path": "plugins/agent/src/native-sessions/antigravity.ts",
+      "beforeSha256": "3f9be60d057d895e0d48e5338fed551530452fadc4e4f1cfc1d569076a7bfec4",
+      "afterSha256": "6619149bbd60adc27628bdc244652e992abfc374003652aeda250dccb791fc6f"
+    },
+    {
+      "path": "plugins/agent/src/native-sessions/codex.ts",
+      "beforeSha256": "89090b8f848f5dc31362f082b6c9e145fe8a27b1548b86f0517dc0a08558d7b0",
+      "afterSha256": "e829a34bda5a4b8c96c2004a3a51d7a231b33f8a4c27f235b136cd1487f498e0"
     },
     {
       "path": "test/codex-writer-lock.test.mjs",
       "beforeSha256": null,
       "afterSha256": "3f3cb475bea1853008738179088f09ab8838ddda29cf8cae9ceb40ea1dfb443e"
-    },
-    {
-      "path": "test/native-sessions.test.mjs",
-      "beforeSha256": "220a81717446e251db93a700e1f641118a9543cdd9ae01329d51643b9885eb63",
-      "afterSha256": "d5ab95fa93436ab035b9b98506aff9ef4e0a5c11d83944af16ed8f009d7be30b"
     }
   ],
-  "license": "AGPL-3.0-only"
+  "license": "AGPL-3.0-only",
+  "integratedTree": "dfe2a483e47a680c8332b9ffa4b2474d33fe5beb"
 }

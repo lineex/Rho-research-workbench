@@ -28,7 +28,7 @@ const gitDirty = (cwd) => {
     return out.length > 0;
   } catch { return null; }
 };
-const pluginsRepo = path.resolve(repoRoot, '..', 'Rho-plugins');
+const pluginsRepo = path.resolve(repoRoot, '..', 'Rho-plugins-integrated');
 const buildInfo = {
   schemaVersion: 1,
   builtAt: new Date().toISOString(),

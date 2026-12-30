@@ -191,9 +191,50 @@ export type RhoSharedKey = {
 } | null;
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
+ * via the `definition` "RhoSharedMimeType".
+ */
+export type RhoSharedMimeType =
+  | 'image/png'
+  | 'image/jpeg'
+  | 'image/svg+xml'
+  | 'application/pdf'
+  | 'image/gif'
+  | 'image/webp'
+  | 'image/avif'
+  | 'image/bmp'
+  | 'image/x-icon'
+  | 'image/vnd.microsoft.icon'
+  | 'image/apng'
+  | 'image/tiff'
+  | 'application/postscript'
+  | 'application/eps'
+  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+/**
+ * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedArtifactItem".
  */
-export type RhoSharedArtifactItem = RhoSharedDeclaration | RhoSharedSchema | RhoSharedSchema2 | RhoSharedSchema3;
+export type RhoSharedArtifactItem =
+  | RhoSharedDeclaration
+  | {
+      format: {
+        columns: RhoSharedColumns;
+        encoding: 'csv' | 'tsv' | 'json-rows';
+        key: RhoSharedKey;
+      };
+      kind: 'table';
+      path: string;
+    }
+  | RhoSharedSchema
+  | RhoSharedSchema2;
+/**
+ * @maxItems 128
+ *
+ * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
+ * via the `definition` "RhoSharedArtifacts".
+ */
+export type RhoSharedArtifacts = RhoSharedArtifactItem[];
 /**
  * @maxItems 64
  *
@@ -321,6 +362,19 @@ export type RhoSharedAnchor =
 export type RhoSharedResources = RhoSharedResource[];
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
+ * via the `definition` "RhoSharedClaim".
+ */
+export type RhoSharedClaim = {
+  claimedAt: string;
+  expiresAt: string;
+  label?: string;
+  principal: string;
+  sessionId?: string;
+  ttlMs?: number;
+  workspaceId?: string;
+} | null;
+/**
+ * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedFormat2".
  */
 export type RhoSharedFormat2 =
@@ -372,8 +426,8 @@ export type RhoSharedEvent =
               kind: 'table';
               path: string;
             }
-          | RhoSharedSchema2
-          | RhoSharedSchema3;
+          | RhoSharedSchema
+          | RhoSharedSchema2;
         expectedDigest: string;
         policyRef: string;
         role: 'candidate' | 'result';
@@ -842,7 +896,7 @@ export type RhoSharedResponses = {
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedAdapter".
  */
-export type RhoSharedAdapter = RhoSharedSchema6 | null;
+export type RhoSharedAdapter = RhoSharedSchema5 | null;
 /**
  * @maxItems 64
  *
@@ -1177,28 +1231,6 @@ export type RhoSharedMarkets2 = {
 }[];
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedMimeType".
- */
-export type RhoSharedMimeType =
-  | 'image/png'
-  | 'image/jpeg'
-  | 'image/svg+xml'
-  | 'application/pdf'
-  | 'image/gif'
-  | 'image/webp'
-  | 'image/avif'
-  | 'image/bmp'
-  | 'image/x-icon'
-  | 'image/vnd.microsoft.icon'
-  | 'image/apng'
-  | 'image/tiff'
-  | 'application/postscript'
-  | 'application/eps'
-  | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-  | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-  | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-/**
- * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedChanges".
  */
 export type RhoSharedChanges = {
@@ -1229,7 +1261,7 @@ export type RhoSharedBranches = {
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
  * via the `definition` "RhoSharedClient".
  */
-export type RhoSharedClient = null | RhoSharedSchema6;
+export type RhoSharedClient = null | RhoSharedSchema5;
 /**
  * @maxItems 64
  *
@@ -1612,7 +1644,7 @@ export type BindingOpenOutput =
       status: 'connected' | 'disconnected';
     };
 export type ExtensionMarketChangeInput =
-  | RhoSharedSchema7
+  | RhoSharedSchema6
   | {
       action: 'refresh' | 'remove';
       expectedRevision: number;
@@ -1656,7 +1688,7 @@ export type LayoutTemplateManageInput =
       raw: string;
     };
 export type LayoutTemplateMarketInput =
-  | RhoSharedSchema7
+  | RhoSharedSchema6
   | {
       action: 'refresh' | 'remove';
       expectedRevision: number;
@@ -2180,34 +2212,8 @@ export interface RhoSharedDeclaration {
  */
 export interface RhoSharedSchema {
   format: {
-    columns: RhoSharedColumns;
-    encoding: 'csv' | 'tsv' | 'json-rows';
-    key: RhoSharedKey;
-  };
-  kind: 'table';
-  path: string;
-}
-/**
- * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema2".
- */
-export interface RhoSharedSchema2 {
-  format: {
     height?: number;
-    mimeType:
-      | 'image/png'
-      | 'image/jpeg'
-      | 'image/svg+xml'
-      | 'application/pdf'
-      | 'image/gif'
-      | 'image/webp'
-      | 'image/avif'
-      | 'image/bmp'
-      | 'image/x-icon'
-      | 'image/tiff'
-      | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-      | 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    mimeType: RhoSharedMimeType;
     pages?: number;
     width?: number;
   };
@@ -2216,9 +2222,9 @@ export interface RhoSharedSchema2 {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema3".
+ * via the `definition` "RhoSharedSchema2".
  */
-export interface RhoSharedSchema3 {
+export interface RhoSharedSchema2 {
   format: {
     /**
      * @maxItems 32
@@ -2266,6 +2272,18 @@ export interface RhoSharedRequirementItem {
   minimumVersion?: string;
   package: string;
   source: 'cran' | 'bioconductor';
+}
+/**
+ * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
+ * via the `definition` "RhoSharedExecutionInput".
+ */
+export interface RhoSharedExecutionInput {
+  args: RhoSharedArgs;
+  artifacts: RhoSharedArtifacts;
+  completion: string | null;
+  observeDependencies?: RhoSharedObserveDependencies;
+  requirements: RhoSharedRequirements2;
+  script: RhoSharedScript;
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
@@ -2375,13 +2393,7 @@ export interface RhoSharedReceipt {
 export interface RhoSharedCreateOutput {
   anchor: RhoSharedAnchor;
   annotationId: string;
-  claim?: {
-    claimedAt: string;
-    expiresAt: string;
-    label?: string;
-    principal: string;
-    ttlMs?: number;
-  } | null;
+  claim?: RhoSharedClaim;
   /**
    * @maxItems 256
    */
@@ -2397,6 +2409,7 @@ export interface RhoSharedCreateOutput {
     targetMessageId: string;
     version: number;
   }[];
+  expiredClaim?: RhoSharedClaim;
   handoff?: {
     epoch?: number;
     requestedAt: string;
@@ -2429,6 +2442,8 @@ export interface RhoSharedCreateOutput {
     id: string;
     replyTo?: string;
     resources?: RhoSharedResources;
+    sessionId?: string;
+    workspaceId?: string;
   }[];
   pinned?: boolean;
   /**
@@ -2636,17 +2651,17 @@ export interface RhoSharedVerify {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema4".
+ * via the `definition` "RhoSharedSchema3".
  */
-export interface RhoSharedSchema4 {
+export interface RhoSharedSchema3 {
   documentId: string;
   version: number;
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema5".
+ * via the `definition` "RhoSharedSchema4".
  */
-export interface RhoSharedSchema5 {
+export interface RhoSharedSchema4 {
   documentId: string;
   kind: 'live-document';
 }
@@ -2655,7 +2670,7 @@ export interface RhoSharedSchema5 {
  * via the `definition` "RhoSharedBindings".
  */
 export interface RhoSharedBindings {
-  [k: string]: RhoSharedResource | RhoSharedSchema4 | RhoSharedSchema5;
+  [k: string]: RhoSharedResource | RhoSharedSchema3 | RhoSharedSchema4;
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
@@ -2669,7 +2684,7 @@ export interface RhoSharedPresentation2 {
  * via the `definition` "RhoSharedBindings2".
  */
 export interface RhoSharedBindings2 {
-  [k: string]: RhoSharedResource | RhoSharedSchema4 | RhoSharedSchema5;
+  [k: string]: RhoSharedResource | RhoSharedSchema3 | RhoSharedSchema4;
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
@@ -2966,9 +2981,9 @@ export interface RhoSharedChoicesEntry {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema6".
+ * via the `definition` "RhoSharedSchema5".
  */
-export interface RhoSharedSchema6 {
+export interface RhoSharedSchema5 {
   name: string;
   version?: string;
 }
@@ -3672,9 +3687,9 @@ export interface RhoSharedDescribeOutput {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema7".
+ * via the `definition` "RhoSharedSchema6".
  */
-export interface RhoSharedSchema7 {
+export interface RhoSharedSchema6 {
   action: 'add';
   url: string;
 }
@@ -3783,9 +3798,9 @@ export interface RhoSharedReceipt3 {
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
- * via the `definition` "RhoSharedSchema8".
+ * via the `definition` "RhoSharedSchema7".
  */
-export interface RhoSharedSchema8 {
+export interface RhoSharedSchema7 {
   document: {
     documentId: string;
     from: number;
@@ -3808,7 +3823,7 @@ export interface RhoSharedReadOutput2 {
   retainedFromVersion?: number;
   scope: RhoSharedScope;
   selection:
-    | RhoSharedSchema8
+    | RhoSharedSchema7
     | {
         /**
          * @minItems 1
@@ -4680,17 +4695,7 @@ export interface ActionOutputOutput {
 export interface ActionSubmitInput {
   action: 'r.execute';
   actionVersion: '0.2.0';
-  input: {
-    args: RhoSharedArgs;
-    /**
-     * @maxItems 128
-     */
-    artifacts: RhoSharedArtifactItem[];
-    completion: string | null;
-    observeDependencies?: RhoSharedObserveDependencies;
-    requirements: RhoSharedRequirements2;
-    script: RhoSharedScript;
-  };
+  input: RhoSharedExecutionInput;
   operationId: string;
   projectId: string;
   repairOf?: string;
@@ -4981,7 +4986,9 @@ export interface AnnotationReplyInput1 {
   replyTo?: string;
   resolve?: boolean;
   resources?: RhoSharedResources;
+  sessionId?: string;
   text?: string;
+  workspaceId?: string;
 }
 /**
  * This interface was referenced by `_RhoContractRoot`'s JSON-Schema
@@ -4992,7 +4999,9 @@ export interface AnnotationUpdateInput {
   changeId: string;
   claim?: {
     label?: string;
+    sessionId?: string;
     ttlMs?: number;
+    workspaceId?: string;
   } | null;
   editMessage?: {
     messageId: string;
@@ -6802,7 +6811,7 @@ export interface InteractionSelectionSetInput {
   projectId: string;
   scope: RhoSharedScope;
   selection:
-    | RhoSharedSchema8
+    | RhoSharedSchema7
     | {
         /**
          * @minItems 1
@@ -8048,6 +8057,7 @@ export interface ResourceCaptureInput1 {
   declaration?: RhoSharedArtifactItem;
   document?: RhoSharedDraft;
   expectedDigest?: string;
+  infer?: boolean;
   path?: string;
   projectId: string;
 }

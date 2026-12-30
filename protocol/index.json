@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 387983,
-    "sha256": "b53be8ba184598f4c4984b5289c53f629c1a98da720aebb8f6e7840ef5dcadbc"
+    "bytes": 386527,
+    "sha256": "cbc5c03ab3efb6836e1eeef1513ef056592824e8c5a70517caeaeafb789e3d1f"
   },
   "operations": {
     "action.cancel": {
@@ -54,8 +54,8 @@
     "action.submit": {
       "summary": "Execute the explicitly selected project R script snapshot and requirements. Persist operationId before delivery; identical retries retain the original Core identity. Output directory is the first R argument, followed by explicit args or frozen resource paths. Artifact paths are output-relative; completion is run-directory-relative, returned as plan.completion, so an inventory can remain beside immutable producer artifacts.",
       "path": "operations/action.submit.json",
-      "bytes": 2321,
-      "sha256": "f3c1860438aa7980fdf01327902ea60b2d55b96fe8a7389e930bec31dab3c86d"
+      "bytes": 1280,
+      "sha256": "957e01b2ce4eaedccc5c8543a1ad986d233c747c37db105e72a2f792fae9a99c"
     },
     "agent.activity.capture": {
       "summary": "agent.activity.capture",
@@ -103,13 +103,13 @@
       "summary": "annotation.create",
       "path": "operations/annotation.create.json",
       "bytes": 1666,
-      "sha256": "253bd993662d8954f06f0338ed4832a95307413fade535d27b41ae8e3ac4fe30"
+      "sha256": "215e12533a0281878864424a0edc548d1d888bd9f12d9dcb9a2f797609b23d25"
     },
     "annotation.decide": {
       "summary": "annotation.decide",
       "path": "operations/annotation.decide.json",
       "bytes": 1412,
-      "sha256": "3f822a51a44d1d879a1aef02e7d90173f25de3f203c451fd45a5725940afa21b"
+      "sha256": "15b04f031968e0ea13f89cbcbec95ef8c0ab3405a5eeca1945da768b19180aca"
     },
     "annotation.delete": {
       "summary": "Remove a sticky note thread from the workspace. A person in the browser may remove any sticky note; an Agent may remove only an un-replied sticky note it authored itself.",
@@ -121,25 +121,25 @@
       "summary": "annotation.list",
       "path": "operations/annotation.list.json",
       "bytes": 269,
-      "sha256": "9738579917f58cfc2222a55d8a47769244a50356c7cac5f57612f30488504132"
+      "sha256": "db39c44f78f4ce2b7c10877a4babcba796d7208989d316108312f764f1e8ac35"
     },
     "annotation.read": {
       "summary": "annotation.read",
       "path": "operations/annotation.read.json",
       "bytes": 225,
-      "sha256": "d1bd1cd9fb6b18464e0ad098fa38950d38c95a18ee407952a0d3cc8e92ca9022"
+      "sha256": "28c3be53a7f436ac3df9c52cd7cb6283ae8adb666a3e3d0d4bb7e3beb3d51439"
     },
     "annotation.reply": {
       "summary": "annotation.reply",
       "path": "operations/annotation.reply.json",
-      "bytes": 1499,
-      "sha256": "dc6a7ea26a24b2211c5fc2fff681571d47a8e7829631cbff82e520da5504e273"
+      "bytes": 1707,
+      "sha256": "ff338312eeb2b0591e533cd42e585aa8a00ca5871bc1491bade55ff8304e4aec"
     },
     "annotation.update": {
       "summary": "Conditionally update a sticky note thread: resolve or reopen it, pin or unpin its card, record a handoff to an Agent, or edit your own message.",
       "path": "operations/annotation.update.json",
-      "bytes": 3618,
-      "sha256": "b123ce7c1db71549a2c2878dabdb44de362661178a265afec42d089d7314fa6b"
+      "bytes": 3890,
+      "sha256": "0954880133fd62fe6ad39e3534a0556c3a1a285314ba7b56e6aea199a95751b6"
     },
     "artifact.check": {
       "summary": "Verify the selected completion inventory and file bytes only; domain check reports remain project resources.",
@@ -151,13 +151,13 @@
       "summary": "binding.activity",
       "path": "operations/binding.activity.json",
       "bytes": 3840,
-      "sha256": "689a6851ffb238907e300e3c9ef3cad40d089ad5f683dd728bee4a2c42e747d7"
+      "sha256": "b3a20c206f5ffb7ee439c107198e257d20ec8cbcfe5299711f605f65d3cc015d"
     },
     "binding.activity.append": {
       "summary": "Registered native adapter only: retain original CLI tool and artifact-ready observations. This does not execute, validate, or present artifacts.",
       "path": "operations/binding.activity.append.json",
       "bytes": 2065,
-      "sha256": "6f85c7b8835dc48583331d8cf0ad9f20d6d91ca6f1f141270ad70b7535bd1137"
+      "sha256": "9ffe336e9d77bb4c7bfaaf3c209a2d13843baac592b81015caf69d4345e89310"
     },
     "binding.close": {
       "summary": "binding.close",
@@ -978,8 +978,8 @@
     "resource.capture": {
       "summary": "resource.capture",
       "path": "operations/resource.capture.json",
-      "bytes": 2360,
-      "sha256": "7201d97a1fcef838be6af5f0894422956cbcf4c1bedd3e1f8596766caabbb72d"
+      "bytes": 2412,
+      "sha256": "76eee65c54c5c9e302756dd5255d0b6ac314a4b225e572368a174d2fb754e708"
     },
     "resource.list": {
       "summary": "resource.list",
@@ -997,7 +997,7 @@
       "summary": "Declare scoped existing bytes and their type/schema at the supplied digest. This read and registration starts no runtime.",
       "path": "operations/resource.register.json",
       "bytes": 742,
-      "sha256": "1007a4826ae6d4970ae322695fe203f2e206f11df7fa91443201d35d886b4180"
+      "sha256": "ced831a121fac886d1a8b893934867503f3ed2e35cf48e1ea63998451d6dfe8e"
     },
     "resource.write": {
       "summary": "Conditionally replace or append a project file using an expected SHA-256 digest (or \"none\" for new files), guarded by an atomic cross-process file lock and open editor unsaved-buffer checks. Version mismatches refuse without partial writes and record a durable conflict receipt observable in the work graph.",

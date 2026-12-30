@@ -1,17 +1,27 @@
-diff --git a/plugins/agent/src/native-sessions.ts b/plugins/agent/src/native-sessions.ts
-index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..1bdb17f7ea5a64497132c9fe16c25455e1ae4015 100644
---- a/plugins/agent/src/native-sessions.ts
-+++ b/plugins/agent/src/native-sessions.ts
-@@ -2,0 +3 @@ import { nodeSqlite } from './sqlite.js';
+diff --git a/plugins/agent/src/native-sessions/antigravity.ts b/plugins/agent/src/native-sessions/antigravity.ts
+index f6c074debc8935f3e70640cf533d1707a88ce8b6..75a0898325e01e1d8ccc45d3a9018a9fc2c2f827 100644
+--- a/plugins/agent/src/native-sessions/antigravity.ts
++++ b/plugins/agent/src/native-sessions/antigravity.ts
+@@ -148,0 +149,6 @@ function antigravityDecodeArg(value: unknown): unknown {
++    // Compact transcripts may contain truncated Windows paths that are not
++    // valid JSON strings. Preserve path components such as `\\research` and
++    // only collapse escaped separators in that case.
++    if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(inner)) {
++      return inner.replace(/\\\\/g, '\\').replace(/\\"/g, '"');
++    }
+diff --git a/plugins/agent/src/native-sessions/codex.ts b/plugins/agent/src/native-sessions/codex.ts
+index 2014fce02badedd5856b26cdb10c7cdd9eab5f72..90c85488a14a8d7ade34c9309c5161b683ebc9a4 100644
+--- a/plugins/agent/src/native-sessions/codex.ts
++++ b/plugins/agent/src/native-sessions/codex.ts
+@@ -1,0 +2 @@ import fs from 'node:fs';
 +import { spawnSync } from 'node:child_process';
-@@ -274,3 +275,36 @@ function codexReader(lastWrite: number, now: number): TurnReader {
+@@ -85,3 +86,35 @@ export function codexReader(lastWrite: number, now: number): TurnReader {
 -// Codex holds thread-writer-locks/<id>.lock while a thread is open for writing.
 -function codexOpen(codexHome: string, sessionId: string) {
 -  try { return fs.statSync(path.join(codexHome, 'thread-writer-locks', sessionId.toLowerCase() + '.lock')).isFile(); } catch { return false; }
-+// Codex can leave its empty writer-lock file behind after closing the session. On
-+// Windows an exclusive, read-only open distinguishes that residue from an open
-+// writer handle. Probe all project locks in one bounded process, never remove or
-+// rewrite a lock, and retain the conservative answer if the probe is unavailable.
++// Codex can leave an empty writer-lock file after a session closes. On Windows,
++// probe the lock with an exclusive read so stale files do not block continuation.
++// If the bounded probe is unavailable, retain the conservative occupied status.
 +function codexOpenSessions(codexHome: string, sessionIds: string[]) {
 +  const files = sessionIds.map(id => path.join(codexHome, 'thread-writer-locks', id.toLowerCase() + '.lock'));
 +  const candidates = files.flatMap((file, i) => {
@@ -44,19 +54,12 @@ index 8a7cd555c4a3b4d974cdaf60dbb47c326283112a..1bdb17f7ea5a64497132c9fe16c25455
 +    }
 +  } catch { /* An incomplete probe keeps every candidate held. */ }
 +  return held;
-@@ -432,0 +467,6 @@ function antigravityDecodeArg(value: unknown): unknown {
-+    // Compact Antigravity transcripts can contain truncated, non-JSON quoted
-+    // Windows paths. Do not interpret a path component such as `\research`
-+    // as the JSON carriage-return escape; only collapse escaped separators.
-+    if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(inner)) {
-+      return inner.replace(/\\\\/g, '\\').replace(/\\"/g, '"');
-+    }
-@@ -1255 +1295 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
--    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, value && codexOpen(sources.codexHome, value.sessionId) ? { where: 'Codex' } : null); }
-+    try { const value = codexSummary(file, root, includeSubagents); add('codex', file, value, null); }
-@@ -1257,0 +1298,2 @@ function find(root: string, sources: Required<NativeSessionSources>, options: Na
-+  const codexHeld = codexOpenSessions(sources.codexHome, found.filter(f => f.producer === 'codex').map(f => f.sessionId));
-+  for (const hit of found) if (hit.producer === 'codex' && codexHeld.has(hit.sessionId)) hit.summary.open = { where: 'Codex' };
+@@ -172 +205 @@ export function discoverCodex(dir: string, root: string, now: number, includeSub
+-    try { const value = codexSummary(file, root, includeSubagents); addSession(found, now, file, value, value && codexOpen(dir, value.sessionId) ? { where: 'Codex' } : null); }
++    try { const value = codexSummary(file, root, includeSubagents); addSession(found, now, file, value, null); }
+@@ -174,0 +208,2 @@ export function discoverCodex(dir: string, root: string, now: number, includeSub
++  const held = codexOpenSessions(dir, found.map(f => f.sessionId));
++  for (const hit of found) if (held.has(hit.sessionId)) hit.summary.open = { where: 'Codex' };
 diff --git a/test/codex-writer-lock.test.mjs b/test/codex-writer-lock.test.mjs
 new file mode 100644
 index 0000000000000000000000000000000000000000..ef08586debafce9dadeb83a02e9f94fe4b5bdf7b
@@ -146,13 +149,3 @@ index 0000000000000000000000000000000000000000..ef08586debafce9dadeb83a02e9f94fe
 +    if (prior === undefined) delete process.env.PATH; else process.env.PATH = prior;
 +  }
 +});
-diff --git a/test/native-sessions.test.mjs b/test/native-sessions.test.mjs
-index 11585b3aee2742648af25e1e1bef746bd8687ef0..fc256cedb08573a3b487a6b7e981b876a89d4bec 100644
---- a/test/native-sessions.test.mjs
-+++ b/test/native-sessions.test.mjs
-@@ -169 +169,2 @@ test('Antigravity sessions are scoped by workspace_uris, skip subagents and arch
--      { name: 'read_file', args: { Path: '"' + path.join(projA, 'README.md') } }
-+      { name: 'read_file', args: { Path: '"' + path.join(projA, 'README.md') } },
-+      { name: 'read_file', args: { Path: '"' + String.raw`C:\research\r-project\data.csv` } }
-@@ -212,0 +214 @@ test('Antigravity sessions are scoped by workspace_uris, skip subagents and arch
-+  assert.equal(readCli.turns[0].tools[1].detail, String.raw`C:\research\r-project\data.csv`);
