@@ -1,6 +1,6 @@
 # DOCX Zotero citations
 
-Updated: 2026-12-22.
+Updated: 2026-12-30.
 
 ## Scope
 
@@ -38,3 +38,11 @@ A full picker-to-save desktop run was not certified in this episode: the default
 - Native command packets are bounded to 2 MiB, cleanup is bounded to 512 commands and completed transactions never receive a second response.
 - The DOCX adapter opens a history group before mutation, uses explicit direct field operations while the editor is in a temporary input lock, persists only after native completion and undoes the group on failure. Existing pending revisions around a Zotero field are rejected before destructive replacement.
 - Saving remains a separate user action. Rho's normal DOCX digest/concurrency check and retained-file history continue to apply.
+
+## Compact citation tools
+
+The review legend, success notice and Zotero instructions used to stack above the page. In the 1440 × 940 Chinese workbench fixture, the top of the white document page moved from y=380 to y=223 after the change. The review list now owns the legend. The citation panel and notices float above the editor instead of resizing it.
+
+The Windows web build passed. The Chinese manuscript check exercised the assembled workbench at widths of 1440 and 390 pixels without changing the DOCX bytes. The 28 focused DOCX, conversion and connector checks included a real SuperDoc editor with a scripted Zotero peer. Opening help left the document rectangle unchanged. Returning to the document, scrolling, typing, choosing a command or pressing Escape dismissed the tools. Typed text was still recorded as a revision. The success notice expired while the unsaved indicator remained. A pending save retained its retry bytes, and a separate external write left the draft protected with a persistent conflict warning.
+
+These checks did not use a live Zotero chooser or a personal manuscript.

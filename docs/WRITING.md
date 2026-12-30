@@ -43,13 +43,13 @@ One plain-text formatting request accepts up to 100 distinct records and 32,000 
 
 ## Cite directly in a DOCX
 
-Rho's existing SuperDoc file-preview window now has a **Zotero Citations / 文献引用** control. This is a separate native DOCX path; it does not require the Zotero MCP plugin or an Office extension.
+Open **Zotero Citations / Zotero 文献引用** in the DOCX toolbar. The floating controls include **Instructions / 使用说明** and existing citations. Choosing a command, returning to the document or pressing **Esc** closes the controls without moving the page. This path uses Zotero Desktop, not the Zotero MCP plugin or an Office extension.
 
 1. Start the Zotero desktop application on the same machine and open the DOCX in **Files**.
 2. Place a collapsed cursor in the document body, open **Zotero Citations**, and choose **Add / edit citation**. Rho keeps the cursor before the native dialog opens.
 3. Choose items and a CSL style in Zotero. The citation is written as a structured DOCX field (`ADDIN ZOTERO_ITEM CSL_CITATION`), not as an untracked text-only insertion.
 4. Use **Bibliography** to insert or update a structured bibliography field (`ADDIN ZOTERO_BIBL`). **Refresh citations** updates existing Zotero fields, and **Citation style** stores the Zotero document preferences in the DOCX.
-5. Choose **Save** in Rho to persist the edited DOCX. The existing single-buffer owner, save digest check, retained versions, undo grouping and tracked revisions remain active. A failed or cancelled citation transaction rolls back its grouped in-memory changes and leaves the draft available for retry or download.
+5. Choose **Save** in Rho to persist the edited DOCX. The success notice disappears after 3.5 seconds; **Unsaved edits** stays visible until you save. The existing single-buffer owner, save digest check, retained versions, undo grouping and tracked revisions remain active. A failed or cancelled citation transaction rolls back its grouped in-memory changes and leaves the draft available for retry or download.
 
 Rho uses Zotero's loopback HTTP integration on port `23119` by default. If Zotero is configured for another local port, set `RHO_ZOTERO_HTTP_PORT` to the matching port (1024–65535) before starting Rho. The service accepts only loopback connector URLs and keeps one active native transaction per service; an unavailable or busy connector reports an actionable error rather than silently writing a citation.
 
@@ -88,6 +88,8 @@ This creates `paper.rho.legacy.doc` without overwriting an existing file. There 
 A fresh DOCX editing session starts in **Track changes (automatic) / 修订（自动留痕）** with markup visible. New insertions, deletions and replacements are recorded without choosing a mode first. Insertions use an underline and deletions a strike-through. **Preview / 预览** is read-only. **Direct edit (untracked) / 直接编辑（不留痕）** is an explicit exception for changes that should not become revisions; both Rho controls and the native mode menu label that exception. Both controls update the same mode. Returning to an existing unsaved buffer preserves its selected mode; another fresh document or a fresh browser session starts with tracking on, independently of that choice.
 
 **Show markup / 显示留痕** changes the display independently in preview, editing and track-changes modes. Hiding markup shows the final text without accepting the revisions or switching off recording. New edits in automatic tracking mode are recorded even while markup is hidden. Saving or downloading while markup is hidden still preserves recorded revisions and comments. Accepting or rejecting a revision keeps the selected mode, so later edits continue to be tracked if track-changes mode was active. The revision list shows removed and inserted text separately for replacements.
+
+Open **Review list / 修订列表** for the current editing mode and markup legend. Closing the list does not change recording or markup.
 
 A document can have a revised filename or retained file versions without containing tracked changes. The markup switch displays records already embedded in the DOCX; it does not reconstruct past edits made in ordinary editing mode, by external tools or by an Agent writing the file directly. The revision list explains this when no records exist. The [display and automatic-tracking episode](records/DOCX-REVIEW-DISPLAY.md) records the tested behavior and remaining boundaries. Recording into the unsaved buffer is immediate; use **Save** to persist the document, including its revisions, to disk. This setting governs the Rho DOCX editor, not an external Agent or another application writing the file directly.
 

@@ -27,7 +27,7 @@ test('Research preserves a Chinese draft across language changes and opens the s
   const browser = await launchBrowser();
   if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the Research browser check');
   const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-research-language-'));
-  const service = await new RhoService({ root, stateDir: path.join(root, '.state'), example: false,
+  const service = await new RhoService({ root, stateDir: path.join(root, '.state'), example: false, webRoot: process.env.RHO_TEST_WEB_ROOT || undefined,
     coreBinary: '/missing', rscript: '/missing', port: 0 }).start();
   try {
     const operator = new RhoClient({ url: service.url, token: service.adminToken });
@@ -62,9 +62,33 @@ test('Research preserves a Chinese draft across language changes and opens the s
     await capture('research-manuscript-zh');
     await page.getByRole('button', { name: '在工作区打开', exact: true }).click();
     const editor = page.locator('.rho-docx[data-docx-state="ready"]');
-    await editor.getByRole('button', { name: 'Zotero 文献引用' }).click();
+    const cite = editor.getByRole('button', { name: 'Zotero 文献引用' });
+    const body = editor.locator('.rho-docx-scroll');
+    await body.waitFor();
+    const bounds = await body.boundingBox();
+    assert.equal(await cite.getAttribute('aria-expanded'), 'false');
+    assert.equal(await editor.locator('.rho-docx-review-status').isVisible(), false);
+    await capture('research-docx-writing-zh');
+    await cite.click();
     await editor.getByRole('button', { name: '添加 / 编辑引用' }).waitFor();
+    await editor.getByText('使用说明', { exact: true }).waitFor();
+    assert.deepEqual(await body.boundingBox(), bounds);
     await capture('research-docx-zh');
+    await body.click({ position: { x: 10, y: 220 } });
+    assert.equal(await cite.getAttribute('aria-expanded'), 'false');
+    await editor.getByRole('button', { name: '修订列表', exact: true }).click();
+    await editor.getByText(/自动留痕已开启/).waitFor();
+    await capture('research-docx-review-zh');
+    await editor.getByRole('button', { name: '隐藏修订列表' }).click();
+    assert.deepEqual(await body.boundingBox(), bounds);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await cite.click();
+    const panel = editor.locator('.rho-docx-citations');
+    assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), true);
+    await capture('research-docx-narrow-zh');
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(await editor.locator('.rho-docx-frame').getAttribute('data-mode'), 'suggesting');
     assert.deepEqual(await fs.readFile(path.join(project.root, file)), bytes);
     assert.deepEqual(errors, []);
   } finally {
