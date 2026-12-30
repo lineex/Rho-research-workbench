@@ -11,6 +11,26 @@ const source = path.resolve(app, '../Rho-plugins-integrated');
 const base = JSON.parse(readFileSync(path.join(app, 'components.json'))).plugins.commit;
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim();
 
+test('workbench guides use the selected plugin revision and the same installation commands', () => {
+  const read = file => readFileSync(path.join(app, file), 'utf8').replaceAll('\r\n', '\n');
+  const chinese = read('README.md');
+  const english = read('README.en.md');
+  const commands = text => [...text.matchAll(/^```sh\n([\s\S]*?)^```/gm)].map(match => match[1]);
+  assert.equal(read('README.zh-CN.md'), chinese);
+  assert.deepEqual(commands(english), commands(chinese));
+  const install = commands(chinese).join('\n');
+  assert.match(install, new RegExp(`^git -C Rho-plugins-integrated switch --detach ${base}$`, 'm'));
+  for (const script of ['apply-plugins-patch', 'apply-codex-writer-lock-patch']) {
+    assert.ok(install.includes(`node scripts/setup/${script}.mjs`));
+  }
+  const plugin = 'integrations/rho-clab-plugin';
+  const pkg = JSON.parse(read(`${plugin}/package.json`));
+  const manifest = JSON.parse(read(`${plugin}/${pkg.rhoPlugin}`));
+  assert.equal(manifest.id, 'lineex.clab');
+  assert.ok(install.includes(`plugin add ./${plugin} `));
+  assert.ok(install.includes(`plugin update ${manifest.id} --source ./${plugin} `));
+});
+
 test('both patch sets reproduce the reviewed plugin tree, are repeatable and preserve local edits', { timeout: 90000 }, t => {
   const tmp = mkdtempSync(path.join(tmpdir(), 'rho-patches-'));
   const checkout = path.join(tmp, 'Rho-plugins');

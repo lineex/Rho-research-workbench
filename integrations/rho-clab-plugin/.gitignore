@@ -1,0 +1,7 @@
+node_modules/
+*.tgz
+.env
+.env.*
+lineex.clab*.json
+harness-token.json
+a2a.json

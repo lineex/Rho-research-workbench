@@ -8,6 +8,40 @@ import { launchCaptureBrowser } from '../dist/capture/browser.js';
 import { RhoService } from '../dist/server.js';
 import { CheckedClient } from './checked-client.mjs';
 
+test('Clab panel recovers from a failed probe and keeps collaboration controls after rerenders', { timeout: 30000 }, async t => {
+  const { browser } = await launchCaptureBrowser('auto');
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    let offline = true;
+    window.rho = {
+      language: 'zh-CN',
+      async call(operation) {
+        if (operation === 'status' && offline) {
+          offline = false;
+          throw new Error('Probe interrupted');
+        }
+        return { state: 'completed', value: { configured: false } };
+      },
+    };
+  });
+  await page.goto(new URL('../integrations/rho-clab-plugin/view.html', import.meta.url).href);
+  await expect(page.locator('#flash')).toHaveText('Probe interrupted');
+  await page.locator('#btn-refresh').click();
+  await expect(page.locator('#flash')).toBeHidden();
+  await expect(page.locator('#main .card').first()).toBeVisible();
+  await page.locator('[data-tab="collaborate"]').click();
+  await page.locator('[data-mode="review"]').click();
+  await expect(page.locator('#main')).toContainText('选择参与成员 (1–4)');
+  await page.locator('#lang-en').click();
+  await page.locator('[data-mode="blind-review"]').click();
+  await expect(page.locator('#main')).toContainText('Select agents (2–4)');
+  await expect(page.locator('#status-pills')).toContainText('Read-only plan lock');
+  assert.deepEqual(errors, []);
+});
+
 // Two uncompressed RGB pages, red 3×2 and blue 4×2. The second page has a
 // different width so redisplaying page one cannot pass the paging check.
 const stack = Buffer.from('SUkqAAgAAAAKAAABBAABAAAAAwAAAAEBBAABAAAAAgAAAAIBAwADAAAAhgAAAAMBAwABAAAAAQAAAAYBAwABAAAAAgAAABEBBAABAAAAjAAAABUBAwABAAAAAwAAABYBBAABAAAAAgAAABcBBAABAAAAEgAAABwBAwABAAAAAQAAAKgAAAAIAAgACAD/AAD/AAD/AAD/AAD/AAD/AAAAAElJKgAIAAAACgAAAQQAAQAAAAQAAAABAQQAAQAAAAIAAAACAQMAAwAAACYBAAADAQMAAQAAAAEAAAAGAQMAAQAAAAIAAAARAQQAAQAAACwBAAAVAQMAAQAAAAMAAAAWAQQAAQAAAAIAAAAXAQQAAQAAABgAAAAcAQMAAQAAAAEAAAAAAAAACAAIAAgAAAD/AAD/AAD/AAD/AAD/AAD/AAD/AAD/AAAAAAAAAAAAAAAA', 'base64');

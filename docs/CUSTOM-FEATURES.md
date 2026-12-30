@@ -42,12 +42,13 @@
 | --- | --- |
 | 应用仓库 | `test/record-store.test.mjs` 检查 Windows 上项目移除、租约消失时 SQLite 句柄释放。保留中文优先的双语图文 README、`docs/assets/` 和[微信图文教程](WECHAT-ARTICLE.md)。 |
 | 同级 `Rho-plugins-integrated` | 两组 `patches/rho-plugins-*.patch` 及同名 JSON。工作台补丁包括 Zotero、Markdown、媒体、中文词条、Windows 兼容和测试；R 快照视图 `rho.r.object.snapshot` 与实时对象 `rho.object` 分开。另一组保护 Codex 写入锁判断和 Antigravity 路径处理。 |
-| 独立插件 `rho-clab-plugin` | 本机 `D:/software/Rho/work/rho-clab-plugin` 的 `lineex.clab` 1.0.0 需单独备份、安装、启用。新会话注入路由 Skill，简单问题本地处理，复杂任务按需委派。按当前约定传问题与项目路径，可读项目，写入或执行另行确认。检查 `SKILL.md`、`rho-plugin.json` 和 `npm test`。真实 A2A 还需另配服务地址、Agent ID 和令牌并实测。 |
-| Windows 启动环境 | 本机 `D:/software/Rho/` 下的 `Start-Rho.ps1`、`Test-Rho.ps1`、`work/rho-env.ps1`、启动脚本、桌面快捷方式和图标不随主仓库自动安装。检查启动目标、Node、Core、R、Python 和状态目录，分别验证日常工作台和示例。 |
+| [独立插件 `lineex.clab` 1.0.1](https://github.com/lineex/Rho-research-workbench/tree/main/integrations/rho-clab-plugin) | 源码在 `integrations/rho-clab-plugin/`，独立安装。新会话的 Skill 提示按复杂度委派，默认只发问题与项目路径，可读项目，写入或执行另行确认。分别检查 A2A 配对、Workspace 连通性和成员登录状态。 |
+| Clab 原生对话 | 保留 `bin/`、`lib/acp-bridge.mjs` 和 `lib/dispatch.mjs`。在临时项目复测旧团队仅一人可用时原群定向回复、无 Git 提交时顺序接力、独立评审人数不足时提示，以及断流或审批后不自动重发。迁移源码后更新 ACP 绝对路径。 |
+| Windows 启动环境 | 本地 `Start-Rho.ps1`、`Test-Rho.ps1`、`work/rho-env.ps1`、启动脚本、桌面快捷方式和图标不随主仓库自动安装。检查启动目标、Node、Core、R、Python 和状态目录，分别验证日常工作台和示例。 |
 
 ## 下次更新怎么做
 
-1. **先备份。** 保存编辑，分别检查应用和插件的 `git status -sb`，为两边已提交的版本建备份分支。另存未提交改动、独立插件、启动配置、项目和状态数据；备份分支不包含这些内容。不要把凭据或研究数据提交到 Git。
+1. **先备份。** 保存编辑，分别检查应用和插件的 `git status -sb`，为两边已提交的版本建备份分支。另存未提交改动、仓库之外的插件、启动配置、项目和状态数据；备份分支不包含这些内容。不要把凭据或研究数据提交到 Git。
 2. **核实来源。** 用 `git remote -v` 确认目标。本机应用的 `origin` 是上游，`research-workbench` 才是自己的仓库。若从自己的 GitHub 仓库新克隆，应使用另设的上游远端名。对两个上游显式抓取 `main`，避免只取到历史标签：
 
    ```sh
@@ -65,8 +66,11 @@
    npm run test:contracts
    npm run check:pack
    npm run test:custom-features
-   npm run docs:check
+   npm --prefix integrations/rho-clab-plugin ci
+   npm --prefix integrations/rho-clab-plugin test
+   node dist/cli.js plugin check ./integrations/rho-clab-plugin
    npm run docs:build
+   npm run docs:check
    ```
 
 6. **确认运行版再切换。** 在临时项目用 `node dist/cli.js` 验收，核对版本和页面。专项测试使用临时服务及模拟对端，不代替真实 Word、Zotero、WebDAV 或 Clab 验收。等活动会话结束、保存数据后再切换工作台；若失败，切回两边匹配的备份版本并重建，保留现场和新数据。每新增一项定制，同步补充本页和回归测试。

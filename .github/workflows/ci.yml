@@ -283,7 +283,13 @@ jobs:
       # The suite's R scripts use base R of 4.5 and later (tools::sha256sum); Ubuntu's own R is 4.3.
       # Rho compiles no R packages. Rtools on PATH would also make its MSYS bash every step's shell.
       - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
-        with: { r-version: release, windows-path-include-rtools: false }
+        with: { r-version: release, use-public-rspm: true, windows-path-include-rtools: false }
+      - name: Install the R Notebook dependency
+        if: runner.os == 'Linux'
+        uses: r-lib/actions/setup-r-dependencies@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2.14.0
+        with:
+          dependencies: '"hard"'
+          packages: any::jsonlite
       - name: Download Rho-core
         run: |
           core_commit="${{ needs.scope.outputs.core }}"
@@ -324,12 +330,15 @@ jobs:
           node --version && Rscript --version && python --version
           npm ci --no-audit --no-fund
           npm run build
+          npm --prefix integrations/rho-clab-plugin ci --ignore-scripts --no-audit --no-fund
+          npm --prefix integrations/rho-clab-plugin test
+          node dist/cli.js plugin check ./integrations/rho-clab-plugin
           # Linux runs contract checks, fast pack preflight, and the full suite (including
           # platform-neutral contract, fold and headless-Chrome checks); Windows runs the
           # platform-sensitive subset.
           if [ "$RUNNER_OS" = Linux ]; then
             # The Notebook and variable-table Chrome tests start the live R runner.
-            Rscript --vanilla -e 'if (!requireNamespace("jsonlite", quietly = TRUE)) install.packages("jsonlite", repos = "https://cloud.r-project.org"); stopifnot(requireNamespace("jsonlite", quietly = TRUE))'
+            Rscript --vanilla -e 'stopifnot(requireNamespace("jsonlite", quietly = TRUE)); print(packageVersion("jsonlite"))'
             npm run release:test
             node --test desktop/test/{compatibility,updates,windows}.test.mjs
             npm run check:contracts

@@ -1,0 +1,488 @@
+{
+  "apiVersion": 1,
+  "id": "lineex.clab",
+  "title": "Clab 多智能体工作台 / Clab Workbench",
+  "description": "面向 Rho 的完整 Clab 协作桥接插件：支持 A2A 只读委派、多 Agent 协作（对比/盲审/三维度评审/跨厂商复核/辩论/分工）、统一知识检索，以及可选本机工作区检查与深度研究。",
+  "host": "host.mjs",
+  "operations": [
+    {
+      "id": "status",
+      "title": "检查 Clab 连接状态",
+      "description": "检查本地配置摘要、自动探测本机 Clab 安装目录，并探测 A2A 节点（Agent Card / 鉴权 / 延迟）及可选本地工作区状态；绝不返回令牌。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,64}$",
+            "description": "可选连接配置档名称。"
+          },
+          "probe": {
+            "type": "boolean",
+            "default": true,
+            "description": "是否主动执行网络健康与 Agent Card 探测。"
+          }
+        },
+        "additionalProperties": false,
+        "examples": [{}]
+      }
+    },
+    {
+      "id": "sync-local-clab",
+      "title": "同步本机 Clab A2A 配置",
+      "description": "在主机进程内直接读取本机 Clab 的 a2a.json 并写入 Rho 插件配置文件（0600 权限）；令牌只在本地磁盘流转，绝不返回到界面或对话。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "clabDataDir": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "可选自定义 Clab 数据目录路径。"
+          },
+          "agentId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,120}$",
+            "description": "同步后默认使用的 Clab Agent ID。"
+          },
+          "workspaceUrl": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "可选 Clab 本地工作区地址（如 http://127.0.0.1:3000）。"
+          }
+        },
+        "additionalProperties": false,
+        "examples": [{}]
+      }
+    },
+    {
+      "id": "update-settings",
+      "title": "更新非密钥协作偏好",
+      "description": "更新默认 Agent、默认协作团队、模型、配置档或本地工作区地址等非密钥设置；拒绝接受任何令牌字段。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+          },
+          "activeProfile": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "agentId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,120}$"
+          },
+          "defaultModel": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "defaultAgents": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9._-]{1,120}$"
+            }
+          },
+          "workspaceUrl": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "clabDataDir": {
+            "type": "string",
+            "maxLength": 512
+          },
+          "defaultTimeoutMs": {
+            "type": "integer",
+            "minimum": 1000,
+            "maximum": 20000
+          }
+        },
+        "additionalProperties": false,
+        "examples": [{ "agentId": "codex", "defaultAgents": ["codex", "claude"] }]
+      }
+    },
+    {
+      "id": "submit-plan",
+      "title": "委派单 Agent 只读任务",
+      "description": "将当前问题、可选关注文件和 Rho 项目路径提交给指定 Clab Agent；强制锁定 permissionMode: plan，不授权写入或命令执行。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000,
+            "description": "需要 Clab 只读分析、审查或规划的问题。"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "agentId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,120}$",
+            "description": "可选覆盖默认 Agent ID（如 codex / claude / gemini / workbuddy）。"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "可选覆盖该轮使用的模型名称。"
+          },
+          "focus": {
+            "type": "string",
+            "enum": ["plan", "audit", "explain", "verify"],
+            "default": "plan",
+            "description": "任务侧重：plan(规划) / audit(审查) / explain(梳理) / verify(核验)。"
+          },
+          "contextFiles": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 240
+            },
+            "description": "可选项目相对文件路径列表，提示 Agent 重点阅读。"
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+          }
+        },
+        "required": ["prompt"],
+        "additionalProperties": false,
+        "examples": [{ "prompt": "检查当前研究任务的主要阻塞，并给出只读验证计划。" }]
+      }
+    },
+    {
+      "id": "delegate-team",
+      "title": "发起多 Agent 只读协作",
+      "description": "按 Clab 协作模式派发 1–4 个只读（plan 模式）任务：支持多方案对比、独立盲审、分维度评审、跨厂商交叉验证、多视角辩论与并行分工，并自动检查厂商独立性。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["compare", "blind-review", "review", "cross-check", "debate", "split"],
+            "description": "协作模式：compare(多方案对比) / blind-review(独立盲审) / review(分维度评审) / cross-check(跨厂商复核) / debate(多视角辩论) / split(并行分工)。compare、blind-review 和 debate 至少需要 2 位成员。"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 16000,
+            "description": "总体任务描述、审阅要求或议题。"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "oneOf": [
+                { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" },
+                    "model": { "type": "string", "maxLength": 200 },
+                    "role": { "type": "string", "maxLength": 64 }
+                  },
+                  "required": ["agentId"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "参与成员列表（1–4 位）；缺省沿用配置中的 defaultAgents。"
+          },
+          "material": {
+            "type": "string",
+            "maxLength": 40000,
+            "description": "待审阅原稿或待复核的候选产出文本（用于 blind-review / review / cross-check 等模式）。"
+          },
+          "criteria": {
+            "type": "string",
+            "maxLength": 4000,
+            "description": "cross-check 模式的验收标准。"
+          },
+          "assignments": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "properties": {
+                "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" },
+                "role": { "type": "string", "maxLength": 64 },
+                "model": { "type": "string", "maxLength": 200 },
+                "prompt": { "type": "string", "minLength": 1, "maxLength": 8000 }
+              },
+              "required": ["agentId", "prompt"],
+              "additionalProperties": false
+            },
+            "description": "split（并行分工）模式的逐成员子任务清单。"
+          },
+          "contextFiles": {
+            "type": "array",
+            "maxItems": 12,
+            "items": { "type": "string", "minLength": 1, "maxLength": 240 }
+          },
+          "profile": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+          }
+        },
+        "required": ["mode"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "mode": "blind-review",
+            "prompt": "独立审阅研究方法设计与统计口径。",
+            "agents": ["codex", "claude"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "task-status",
+      "title": "读取单个委派任务状态",
+      "description": "查询指定 Clab A2A 任务当前状态；进入终态后返回最终可见产物文本与元数据。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["taskId"],
+        "additionalProperties": false,
+        "examples": [{ "taskId": "a2a-task-id" }]
+      }
+    },
+    {
+      "id": "wait-task",
+      "title": "轮询等待单个任务结果",
+      "description": "在有界时长（最长 20 秒）内轮询单个 Clab A2A 任务；未完成时如实返回当前状态，绝不重复提交任务。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 20000, "default": 12000 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["taskId"],
+        "additionalProperties": false,
+        "examples": [{ "taskId": "a2a-task-id", "timeoutMs": 12000 }]
+      }
+    },
+    {
+      "id": "wait-batch",
+      "title": "并行轮询多 Agent 协作批次",
+      "description": "在有界时长（最长 20 秒）内并行轮询一个协作批次或一组 taskId，返回各成员状态、厂商独立性提示与已完成的对比结果。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "batchId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "taskIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+          },
+          "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 20000, "default": 12000 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "additionalProperties": false,
+        "examples": [{ "batchId": "blind-review-12345678", "timeoutMs": 12000 }]
+      }
+    },
+    {
+      "id": "list-tasks",
+      "title": "查看协作批次与节点任务列表",
+      "description": "读取本地协作批次台账及 Clab A2A 节点任务列表（tasks/list），支持按状态筛选。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 },
+          "status": {
+            "type": "string",
+            "enum": ["submitted", "working", "completed", "failed", "canceled", "rejected", "input-required", "auth-required"]
+          },
+          "pageToken": { "type": "string", "maxLength": 120 },
+          "includeArtifacts": { "type": "boolean", "default": false },
+          "includeNode": { "type": "boolean", "default": true },
+          "allProjects": { "type": "boolean", "default": false },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "additionalProperties": false,
+        "examples": [{ "limit": 15 }]
+      }
+    },
+    {
+      "id": "cancel-task",
+      "title": "取消运行中的 Clab 任务",
+      "description": "向 Clab A2A 节点发送 CancelTask，中止指定 taskId 或整个协作批次中仍在执行的任务。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "batchId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "additionalProperties": false,
+        "examples": [{ "taskId": "a2a-task-id" }]
+      }
+    },
+    {
+      "id": "knowledge-query",
+      "title": "检索 Clab 统一知识库",
+      "description": "只读检索 Clab 的论文证据（带引文与版本 revision）、会话知识库和已激活记忆；优先走本地工作区结构化网关，自动回退至 A2A knowledge_query。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "scope": {
+            "type": "string",
+            "enum": ["all", "paper", "session", "memory"],
+            "default": "all"
+          },
+          "kbScope": {
+            "type": "string",
+            "enum": ["session", "workspace", "project", "all"],
+            "default": "workspace"
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
+          "revision": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "sessionId": { "type": "string", "maxLength": 120 },
+          "transport": {
+            "type": "string",
+            "enum": ["auto", "workspace-api", "a2a"],
+            "default": "auto"
+          },
+          "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 20000, "default": 15000 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["query"],
+        "additionalProperties": false,
+        "examples": [{ "query": "shrub invasion diversity", "scope": "all", "limit": 8 }]
+      }
+    },
+    {
+      "id": "list-agents",
+      "title": "查看 Clab Agent 名册",
+      "description": "读取 Clab Agent 列表、厂商归属与模型规模；若配置了本地工作区 API，则返回实时在线可用状态（ready / needs-auth / not-installed）。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "additionalProperties": false,
+        "examples": [{}]
+      }
+    },
+    {
+      "id": "workspace-inspect",
+      "title": "检查 Clab 本地工作区",
+      "description": "只读检查 Clab 本地工作区的会话列表、单会话记录、群聊任务黑板、知识库版本快照、待处理事项或深度研究进度（需配置 workspaceUrl）。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["sessions", "session", "blackboard", "knowledge-status", "attention", "research"]
+          },
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "projectOnly": { "type": "boolean", "default": true },
+          "withHistory": { "type": "boolean", "default": false },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 40, "default": 15 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["kind"],
+        "additionalProperties": false,
+        "examples": [{ "kind": "sessions", "projectOnly": true, "limit": 15 }]
+      }
+    },
+    {
+      "id": "deep-research",
+      "title": "启动或控制 Clab 深度研究",
+      "description": "通过 Clab 本地工作区启动、停止或继续后台独立运行的只读深度研究群任务（orchestration: research, permissionMode: plan）；进度请用 workspace-inspect(kind=research) 查询。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["start", "stop", "resume"]
+          },
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 12000 },
+          "title": { "type": "string", "maxLength": 120 },
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "agents": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 6,
+            "items": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" }
+          },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["action"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "action": "start",
+            "prompt": "系统调研该研究问题的代表性文献与证据缺口。",
+            "agents": ["codex", "claude"]
+          }
+        ]
+      }
+    }
+  ],
+  "skills": [
+    {
+      "id": "clab-routing",
+      "title": "Clab 智能协作与任务分诊",
+      "file": "SKILL.md"
+    },
+    {
+      "id": "clab-collaboration-patterns",
+      "title": "Clab 多 Agent 协作模式与深度研究手册",
+      "file": "skills/collaboration-patterns.md"
+    }
+  ],
+  "views": [
+    {
+      "id": "workbench",
+      "title": "Clab 多智能体工作台 / Clab Workbench",
+      "file": "view.html"
+    }
+  ]
+}

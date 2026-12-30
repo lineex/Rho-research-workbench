@@ -1,0 +1,33 @@
+{
+  "name": "rho-plugin-lineex.clab",
+  "version": "1.0.1",
+  "description": "Rho integration for Clab A2A delegation, native ACP conversations, knowledge search and workspace inspection.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lineex/Rho-research-workbench.git",
+    "directory": "integrations/rho-clab-plugin"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "rhoPlugin": "rho-plugin.json",
+  "files": [
+    "rho-plugin.json",
+    "host.mjs",
+    "bin/",
+    "lib/",
+    "view.html",
+    "SKILL.md",
+    "skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@a2a-js/sdk": "1.3.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}
