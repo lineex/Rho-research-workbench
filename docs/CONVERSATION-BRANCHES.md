@@ -6,16 +6,18 @@ Rho conversations can branch from a settled message. Each child is a separate Rh
 
 ## Start a branch
 
-1. Open a Rho conversation and expand **Research work tree**.
-2. Select a completed, failed, or stopped message as the branch point.
-3. Enter a focused branch goal and create the child conversation.
+1. Open an active local Rho conversation. Find the completed, failed, or stopped answer you want to branch from, even if newer replies follow it.
+2. Click **Create branch** below that answer. Alternatively, expand **Research work tree** and select a source message there.
+3. Enter a focused branch goal and click **Start branch**. The inline action is not offered on a running turn, replay, archived conversation, or external transcript.
 4. Work in the child conversation. Rho creates `research/branches/<conversation-id>/` for that branch's outputs.
 
 The saved context snapshot includes the root research goal, the parent branch goal, the selected parent's conversation history through the chosen message, the ancestor snapshot that message used, and current accepted results known at the time. Its content and hash are shown in the branch panel. Later parent messages do not change an existing snapshot.
 
 ## Navigate the research work tree
 
-The project sidebar shows conversations as a nested tree using recorded parent conversation IDs. Each root is labeled **Main**. Its children and deeper descendants are labeled **Branch 1**, **Branch 2**, and so on for their recorded depth, with indentation and connector lines. Identical titles do not imply a relationship; unrelated conversations remain separate main lines. Branch goals provide default titles where available.
+The pinned path above the messages stays in view when you scroll. **Main** returns to the root; **Parent conversation** goes up one level. At level one they are the same, so only **Main** appears. Use **Child branches** to open a direct child or expand **Research work tree** to inspect the whole family. Navigating does not submit another turn.
+
+The project sidebar uses recorded parent conversation IDs, indentation and connector lines. **Branch level 2** means two steps below **Main**, not the second sibling. Identical titles do not imply a relationship; unrelated conversations remain separate main lines. Branch goals provide default titles where available. See the [illustrated workbench guide](CUSTOM-FEATURES.md).
 
 Use the disclosure control beside a row to fold or expand its descendants. Folded rows show their number of descendants. The sidebar remembers folding per project in this browser tab and unfolds ancestors when a descendant is open in Studio or shown by the Agent panel. It shows up to eight recent main lines, while keeping the descendants of each visible as a group; **All N** opens the full conversation list.
 
@@ -25,7 +27,7 @@ The **×** close control uses the original workspace-row appearance and appears 
 
 Whenever an entry is closed, **All N** remains available. Open the conversation from that full list to restore its sidebar entry. Reopening a child leaves any closed ancestors closed. Closed-entry state and folding survive a reload in this browser tab; title aliases use browser local storage.
 
-If a parent is missing from the current project conversation inventory, the child remains visible at the top level and is marked **Parent unavailable**. The navigation never groups unrelated conversations based on matching names.
+If a parent is archived or missing from the current project conversation inventory, the child remains visible and is marked **Parent unavailable**. The inherited snapshot remains intact. Restoring the parent restores the link. The navigation never groups unrelated conversations based on matching names.
 
 ## Update inherited context
 

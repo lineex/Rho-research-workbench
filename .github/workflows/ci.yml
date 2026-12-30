@@ -243,6 +243,8 @@ jobs:
           node-version: '${{ env.NODE_VERSION }}'
           cache: 'npm'
           cache-dependency-path: Rho/package-lock.json
+      - name: Restore workbench plugins for documentation
+        run: node Rho/scripts/ci/setup-workbench.mjs
       # The site is assembled from docs/ and fails when a document is neither
       # published nor withheld; the build fails on a dead link.
       - name: Build the documentation site
@@ -304,6 +306,8 @@ jobs:
           ' "$RUNNER_TEMP/core" "${{ matrix.asset }}"
           mv "$RUNNER_TEMP/core/${{ matrix.asset }}" "$RUNNER_TEMP/core/${{ matrix.exe }}"
           chmod +x "$RUNNER_TEMP/core/${{ matrix.exe }}"
+      - name: Restore and verify workbench plugins
+        run: node Rho/scripts/ci/setup-workbench.mjs
       - name: Build the Plugins
         working-directory: Rho-plugins
         run: npm ci --no-audit --no-fund && npm run build
@@ -332,6 +336,7 @@ jobs:
             npm run check:pack
             npm run verify -- --ci
           else
+            npm run test:custom-features
             npm run test:platform
           fi
       - name: Check SQLite fallback and native session readers on the other supported Node lines
@@ -480,6 +485,8 @@ jobs:
           ' "$RUNNER_TEMP/core"
           mv "$RUNNER_TEMP/core/rho-core-darwin-arm64" "$RUNNER_TEMP/core/rho-core"
           chmod +x "$RUNNER_TEMP/core/rho-core"
+      - name: Restore and verify workbench plugins
+        run: node Rho/scripts/ci/setup-workbench.mjs
       - name: Build the Plugins
         working-directory: Rho-plugins
         run: npm ci --no-audit --no-fund && npm run build

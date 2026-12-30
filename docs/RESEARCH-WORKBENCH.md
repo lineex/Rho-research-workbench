@@ -6,14 +6,15 @@ below are separate from the Research page's project records.
 
 ## Local source selection
 
-This local integration retains the `lineex/Rho-research-workbench` changes
-from `b3704fb6` and uses the following upstream sources:
+See the [illustrated custom feature and upgrade checklist](CUSTOM-FEATURES.md).
+This integration builds on `lineex/Rho-research-workbench` at `dab42009`
+and uses the following upstream sources:
 
 | Component | Source revision |
 | --- | --- |
-| `YuLab-SMU/Rho` (Rho 0.5.50, Desktop source 0.5.54) | `619e4fb64d179ba32b12dbcbbe04eadd38483e5e` |
-| `YuLab-SMU/Rho-core` | `19b7ed71c349df44b9f15e44b65022e09128876b` |
-| `YuLab-SMU/Rho-plugins` before the two workbench patches | `102b517eb2e44df672feb0280b97fabdd11d7395` |
+| `YuLab-SMU/Rho` (Rho 0.5.52, Desktop source 0.5.54) | `ac7cc3f89cfa21cb83595851e05d0165b6ecb050` |
+| `YuLab-SMU/Rho-core` | `f80083ab3ca15bab2c0f874f6fe51f49ccecd6f6` |
+| `YuLab-SMU/Rho-plugins` before the two workbench patches | `9a3b9878d093cd1583ddf478ea582ec37dcc062a` |
 
 `components.json` pins Core and Plugins. The application and lockfile resolve
 plugin packages from **`../Rho-plugins-integrated`**. The source versions do not
@@ -26,7 +27,7 @@ In Windows PowerShell, use `npm.cmd` in place of `npm` where required.
 
 ```sh
 git clone https://github.com/YuLab-SMU/Rho-plugins.git ../Rho-plugins-integrated
-git -C ../Rho-plugins-integrated switch --detach 102b517eb2e44df672feb0280b97fabdd11d7395
+git -C ../Rho-plugins-integrated switch --detach 9a3b9878d093cd1583ddf478ea582ec37dcc062a
 node scripts/setup/apply-plugins-patch.mjs
 node scripts/setup/apply-codex-writer-lock-patch.mjs
 npm --prefix ../Rho-plugins-integrated ci
@@ -67,7 +68,7 @@ node dist/cli.js --root ../trial-projects --state-dir ../trial-state --example o
 | Durable ideas and study notes | Shared `project-notes.md`, through the Documents buffer |
 | Work and Agent activity | `task.map.read` and `project.work.read` |
 | Execution and declared output records | `project.runs` |
-| Review decisions | Existing annotations in the Review drawer |
+| Review decisions | Existing annotations in the Sticky notes panel |
 | Output inspection | `action.export` creates an ordinary project folder with output and provenance files; those files open through `project.openFile` into Rho Studio |
 
 The view is a navigation and presentation surface; it does not declare or infer
@@ -154,7 +155,7 @@ boundary, portable default folder names and provenance. `npm run
 test:research-workbench` runs the paired-browser workflow in a disposable project:
 it executes a base-R fixture, saves an idea to shared notes, reads the task map,
 exports a result with one intentionally absent output, opens the exported table
-in Studio, opens and closes the Review drawer, and checks the narrow viewport for horizontal
+in Studio, opens and closes the Sticky notes panel, and checks the narrow viewport for horizontal
 overflow. It needs a local Rho Core, Rscript and Chrome or Edge; configure
 `RHO_CORE_BINARY`, `RHO_RSCRIPT`, or `RHO_UI_CHROME` when they are not discoverable.
 The check owns its service and state directory and does not restart a user's Rho.

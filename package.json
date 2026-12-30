@@ -81,6 +81,7 @@
     "pages:capture": "node scripts/site/demo-capture.mjs",
     "test:ui": "npm run build && node --test test/browser.test.mjs",
     "test:research-workbench": "node --test test/research-workbench.test.mjs",
+    "test:custom-features": "node --test --test-concurrency=3 test/conversation-branches.test.mjs test/conversation-navigation.test.mjs test/research-workbench.test.mjs test/project-notes.test.mjs test/run-export.test.mjs test/record-store.test.mjs test/plugin-view-selection.test.mjs test/webdav.test.mjs test/webdav-ui.test.mjs test/webdav-scope.test.mjs test/zotero.test.mjs test/zotero-documents.test.mjs test/zotero-document-routes.test.mjs test/docx-review.test.mjs test/docx-zotero-browser.test.mjs test/docx-zotero-controls.test.mjs test/word-copy.test.mjs test/workbench-extensions.test.mjs test/workbench-patches.test.mjs && node --test ../Rho-plugins-integrated/test/codex-writer-lock.test.mjs ../Rho-plugins-integrated/test/media-ui.test.mjs ../Rho-plugins-integrated/test/zotero-ui.test.mjs ../Rho-plugins-integrated/test/activity-api.test.mjs",
     "acceptance:execution": "node --test test/retained-operations.test.mjs test/execution-facts.test.mjs",
     "test:person": "node --test test/project-entries.test.mjs test/open-folder.test.mjs",
     "test:task-map": "node --test test/task-map.test.mjs",
@@ -118,7 +119,7 @@
     "ui:create": "node scripts/ui-plugin.mjs create",
     "ui:dev": "node scripts/ui-plugin.mjs dev",
     "capture:plugin-previews": "node scripts/site/plugin-previews.mjs",
-    "test:conversation-branches": "node --test test/conversation-branches.test.mjs"
+    "test:conversation-branches": "node --test test/conversation-branches.test.mjs test/conversation-navigation.test.mjs"
   },
   "dependencies": {
     "@rho-workspace/plugin-agent": "file:../Rho-plugins-integrated/plugins/agent",
