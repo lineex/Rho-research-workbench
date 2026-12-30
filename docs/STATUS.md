@@ -3,7 +3,7 @@
 Updated 2026-12-30.
 
 ## Local Windows research workbench
-
+- [Conversation math](CUSTOM-FEATURES.md): TeX stars are parsed before Markdown emphasis. A local ACP fixture verified live and reopened Chinese answers, original-source copying, invalid TeX and long equations in light and dark panels. The Markdown reader and chat share one lazy KaTeX build.
 - [DOCX writing space](records/DOCX-ZOTERO-CITATIONS.md#compact-citation-tools): Zotero tools float over the toolbar and close on return to the document. Review guidance moved to the review list. The Windows web build and 29 focused checks passed, including desktop and narrow layouts, tracked typing, scripted citation updates and conflict handling.
 - [Custom features and upgrade checklist](CUSTOM-FEATURES.md) · [Source selection](RESEARCH-WORKBENCH.md#local-source-selection): Rho 0.5.52 `ac7cc3f8`, Core `f80083ab`, Plugins `9a3b9878` plus two verified patches. The preceding 0.5.50 workbench ran the example locally. Desktop 0.5.54 is a source version, not an installed update.
 - [Research work tree](CONVERSATION-BRANCHES.md): restored the missing inline action and sidebar parent IDs, pinned navigation and search together, and kept manual workspaces independent. Chromium with a scripted Agent exercised an older answer, two branch levels, parent/root navigation, rename, hiding and reopening without replay. Service tests cover archive recovery, explicit context sync and reviewed results. The branch suite passed 8/8.

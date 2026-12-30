@@ -3,7 +3,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { RhoOutput } from '../src/contracts/contract.generated.js';
 import { SelectedItems } from './studio-panel.js';
 import { agentTurnLimit, activitySummary, conversationBlocks, durationText, shortPath, stepDuration, type Activity, type AgentAction, type Block } from '../src/conversation-presentation.js';
-import { AgentMarkdown, CopyButton } from './markdown.js';
+import { promptMath } from '../src/agent-markdown.js';
+import { AgentMarkdown, CopyButton, MathFormula } from './markdown.js';
 import { modelSetting, split, valueName } from './agent-settings.js';
 import { Icon, type IconName } from './icons.js';
 import { commandDetail } from '../src/external-work.js';
@@ -178,6 +179,11 @@ function UserPromptText({ text }: { text: string }) {
       </span>
     );
   }
+  return <>{promptMath(text).map((part, i) => typeof part === 'string'
+    ? <PromptTokens key={i} text={part} /> : <MathFormula key={i} formula={part} />)}</>;
+}
+
+function PromptTokens({ text }: { text: string }) {
   const parts: ReactNode[] = [];
   const pattern = /(^|[\s([{\u3000-\u303F\uFF00-\uFFEF])(\$[A-Za-z][A-Za-z0-9._:/-]{0,80}|\/[A-Za-z][A-Za-z0-9._:-]{0,80})(?=$|[\s.,;:!?)\]}\u3000-\u303F\uFF00-\uFFEF])/g;
   let lastIndex = 0;

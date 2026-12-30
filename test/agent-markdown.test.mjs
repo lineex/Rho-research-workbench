@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inlineMarkdown, markdownBlocks, safeHref } from '../dist/agent-markdown.js';
+import { inlineMarkdown, markdownBlocks, promptMath, safeHref } from '../dist/agent-markdown.js';
 
 test('inline Markdown keeps meaning without raw HTML: strong, emphasis, code and breaks', () => {
   const nodes = inlineMarkdown('**bold** and `x <- 1` and _slow_\nnext');
@@ -55,6 +55,44 @@ test('inline code is literal and Unicode is preserved', () => {
   const code = nodes.find(node => node.type === 'code');
   assert.equal(code.text, 'a ** b');
   assert.match(nodes.map(n => n.text ?? '').join(''), /你好/);
+});
+
+test('TeX consumes its stars and subscripts before Markdown emphasis in Chinese prose', () => {
+  const [list] = markdownBlocks(String.raw`- **临界点 $t^*$**：$\tau^*\le\sigma^*$，$\alpha>\theta_{\text{play}}$。
+- *路径 $S_0\to S_1\to S_2$*，\(r\in(r_c,1)\)`);
+  const [first, second] = list.items;
+  assert.equal(first[0].type, 'strong');
+  assert.equal(first[0].children[1].tex, 't^*');
+  assert.deepEqual(first.filter(n => n.type === 'math').map(n => n.tex), ['\\tau^*\\le\\sigma^*', '\\alpha>\\theta_{\\text{play}}']);
+  assert.equal(second[0].children[1].tex, 'S_0\\to S_1\\to S_2');
+  assert.equal(second.at(-1).tex, 'r\\in(r_c,1)');
+});
+
+test('display equations are isolated from block operators and table pipes stay inside math', () => {
+  const blocks = markdownBlocks('解：\n$$\na\n- b\n> c\n$$\n\\[\n\\frac{a}{b}\n\\]\n```math\nx^2\n```\n| A | B |\n|---|---|\n| $|x|$ | $P(a|b)$ |');
+  const formulas = blocks.slice(1, 4).map(b => b.children[0]);
+  assert.ok(formulas.every(n => n.type === 'math' && n.display));
+  assert.deepEqual(formulas.map(n => n.tex), ['a\n- b\n> c', '\\frac{a}{b}', 'x^2']);
+  assert.deepEqual(blocks[4].rows[0].map(cell => cell[0].tex), ['|x|', 'P(a|b)']);
+  assert.deepEqual(inlineMarkdown('A\n$$x=1$$\nB').map(n => n.type), ['text', 'math', 'text']);
+  const align = '\\begin{align*}\na &= 2 \\\\\n- b &= 3\n\\end{align*}';
+  assert.deepEqual(markdownBlocks(align)[0].children, [{ type: 'math', text: align, tex: align, display: true }]);
+});
+
+test('literal dollars, prices, skills, code and partial streaming output do not become math', () => {
+  const source = 'cost $5 to $12, $skill and $other; `$x$` and \\$y\\$';
+  assert.deepEqual(inlineMarkdown(source).map(n => n.type), ['text', 'code', 'text']);
+  assert.deepEqual(promptMath(source), [source]);
+  assert.equal(markdownBlocks('```js\nconst x = "$a$";\n```')[0].type, 'code');
+  assert.equal(markdownBlocks('```math\nx^2')[0].type, 'code');
+  const opening = '输入 $\\theta_{a}';
+  assert.deepEqual(inlineMarkdown(opening), [{ type: 'text', text: opening }]);
+  assert.equal(inlineMarkdown(opening + '$')[1].tex, '\\theta_{a}');
+  assert.deepEqual(inlineMarkdown('$$x^2$'), [{ type: 'text', text: '$$x^2$' }]);
+  const prompt = '/ask $skill\n`$z$` 和 $x_i^*$\n~~~js\n$z$\n~~~';
+  const parts = promptMath(prompt);
+  assert.deepEqual(parts.filter(p => typeof p !== 'string').map(p => p.tex), ['x_i^*']);
+  assert.equal(parts.map(p => typeof p === 'string' ? p : p.text).join(''), prompt);
 });
 
 test('a table after a line of prose is a table, with its alignment, code spans holding pipes and short rows filled', () => {

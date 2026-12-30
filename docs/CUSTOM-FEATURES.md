@@ -21,6 +21,14 @@
 
 实现入口：`web/conversation-turns.tsx`、`web/conversation-branches.tsx`、`web/conversation-navigation.tsx`、`web/project-workspaces.tsx`、`web/shell-routes.ts`、`src/conversations.ts` 和 `src/conversation-branches.ts`。升级时同时检查 `web/conversation.tsx` 的实际挂载和侧栏传入的父级 ID，仅保留组件文件不够。
 
+## 对话中的数学公式
+
+在问题或回答中，行内公式用 `$\tau^*\le\sigma^*$` 或 `\(\theta_{\text{play}}\)`，独立公式用 `$$…$$` 或 `\[…\]`。例如，输入 `$\Delta t > t^*-\tau^*$`，星号应显示为上标，而不是把中间的正文变成斜体。回复中的 `math` 代码围栏也会排版。要展示公式源码，请使用行内代码或普通代码块。
+
+**升级必测：** 在中文列表里检查上下标、希腊字母、箭头以及多行对齐的分式。拖窄面板后，超长公式应在自身范围内横向滚动。切换深色模式并重开历史对话，确认公式仍然可读，**复制回答** 得到原始文本。语法错误保留原文，不猜测缺失的符号。浏览器按需从本机服务加载 KaTeX 和字体，无需外部公式服务。
+
+实现入口：`src/agent-markdown.ts`、`web/markdown.tsx`、`web/markdown-math.tsx` 和 `web/conversation-turns.tsx`。回归测试：`test/agent-markdown.test.mjs`、`test/conversation-math.test.mjs`、`test/markdown-pane-containment.test.mjs`。
+
 ## 工作台内的功能
 
 | 入口 | 升级后要亲自核对的行为 | 主要源码与测试 |

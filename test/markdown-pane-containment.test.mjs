@@ -27,13 +27,14 @@ test('Opening Markdown beside a vertical Files/Variables stack places a full-hei
     '',
     '- Confirmed long path wrapping: `results/deseq2_ko_vs_wt_full_filtered_annotated_table.csv`',
     '- [ ] Re-verify batch correction in `scripts/run_dge_sensitivity_analysis.R`',
+    '- Effect size: $\\log_2(\\mathrm{KO}/\\mathrm{WT})$.',
     '',
     '| Contrast | Significant | Up | Down |',
     '| --- | ---: | ---: | ---: |',
     '| KO vs WT | 1,356 | 590 | 766 |',
   ].join('\n'));
 
-  const service = new RhoService({ root, stateDir: path.join(root, 'state'), example: false, coreBinary: '/missing' });
+  const service = new RhoService({ root, stateDir: path.join(root, 'state'), example: false, coreBinary: '/missing', webRoot: process.env.RHO_TEST_WEB_ROOT || undefined });
   t.after(async () => {
     await browser.close().catch(() => {});
     await service.close({ stopSessions: true }).catch(() => {});
@@ -87,6 +88,7 @@ test('Opening Markdown beside a vertical Files/Variables stack places a full-hei
   const mdArticle = page.locator('.rho-md-page');
   await expect(mdArticle).toBeVisible({ timeout: 15000 });
   await expect(mdArticle).toContainText('Mouse KO vs WT RNA-seq DGE');
+  await expect(mdArticle.locator('.katex annotation')).toHaveText('\\log_2(\\mathrm{KO}/\\mathrm{WT})');
 
   // Verify smart placement: project-notes.md opened as a top-level full-height column
   // beside left-col ([Files/Variables]) rather than inside left-col above Variables.

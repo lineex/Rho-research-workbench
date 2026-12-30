@@ -1,7 +1,16 @@
 import { uiText } from './i18n/messages.js';
-import { createContext, Fragment, useContext, useState, type ReactNode } from 'react';
-import { markdownBlocks, type Block, type Inline } from '../src/agent-markdown.js';
+import { createContext, Fragment, lazy, Suspense, useContext, useState, type ComponentType, type ReactNode } from 'react';
+import { markdownBlocks, type Block, type Formula, type Inline } from '../src/agent-markdown.js';
 import { Icon } from './icons.js';
+
+// Load fonts and the typesetter only for messages that contain math. Each
+// formula has its own boundary so the rest of a streaming reply stays visible.
+const Typeset = lazy<ComponentType<Formula>>(() => import('./markdown-math.js').catch(() => ({
+  default: ({ text }: Formula) => <>{text}</>,
+})));
+export function MathFormula({ formula }: { formula: Formula }) {
+  return <Suspense fallback={formula.text}><Typeset {...formula} /></Suspense>;
+}
 
 // Copies text the Agent wrote: an answer or one block of code.
 export function CopyButton({ text, label }: { text: string; label: string }) {
@@ -31,6 +40,7 @@ export function inlineNodes(nodes: Inline[], caret = false): ReactNode[] {
   const out: ReactNode[] = nodes.map((node, i) => {
     switch (node.type) {
       case 'text': return node.text;
+      case 'math': return <MathFormula key={i} formula={node} />;
       case 'break': return <br key={i} />;
       case 'strong': return <strong key={i}>{inlineNodes(node.children)}</strong>;
       case 'em': return <em key={i}>{inlineNodes(node.children)}</em>;

@@ -1,0 +1,34 @@
+/* Keep symbols together within Chinese prose. Extra-wide equations scroll in
+   their own row, not the conversation, with both ends reachable. */
+.md-math {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  margin-block: -.06em;
+  padding: .06em .08em;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+  color: inherit;
+}
+.md-math .katex {
+  font-size: 1.12em;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: nowrap;
+}
+.md-math:not(.md-math-display) { position: relative; bottom: .07em; }
+.md-math-display {
+  display: block;
+  margin: .4em 0;
+  padding: .45em .15em;
+}
+.md-math-display .katex-display {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+}
+.md-math-display .katex { font-size: 1.2em; }

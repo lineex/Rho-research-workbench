@@ -500,6 +500,13 @@ inspect what happened. The application gives those actions direct places:
   boxes submit on `Enter` (`Shift+Enter` for a new line, with `⌘/Ctrl+Enter` kept as an
   alias) and ignore IME composition `Enter` events (`isComposing` / `keyCode 229` /
   same-tick `compositionend`), matching sticky notes and inline rename inputs.
+- **Conversation math**: in a Chinese answer, Markdown emphasis consumed the stars in
+  `$\tau^*\le\sigma^*$`. The shared answer parser now recognizes TeX before emphasis,
+  escapes or table separators. Prompts also show math without interpreting their
+  other text as Markdown. The local KaTeX bundle produces visual output and MathML.
+  Copying the answer keeps the source. Unparseable formulas and expressions over
+  16,384 UTF-16 code units remain text; each render has its own macros, a 500-expansion
+  limit and a 20 em limit on user-specified sizes. Wide expressions scroll locally.
 - **Work from other windows** feeds the same Graph, Console, answer board
   and session Studio through `agent.sessions.read`. File links in a native answer are
   reported results; current bytes are not labelled historical. A continued native session
