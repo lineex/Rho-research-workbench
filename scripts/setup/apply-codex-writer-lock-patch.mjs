@@ -26,8 +26,24 @@ if (manifest.files.every((entry, i) => entry.afterSha256 === current[i])) {
   console.log('Codex writer ownership patch is already selected and verified.');
   process.exit(0);
 }
-if (execFileSync('git', ['-C', plugins, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim() !== selected) {
-  throw new Error('Rho-plugins HEAD must match components.json at ' + selected + '.');
+const head = execFileSync('git', ['-C', plugins, 'rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
+if (head !== selected) {
+  let descendant = false;
+  try {
+    execFileSync('git', ['-C', plugins, 'merge-base', '--is-ancestor', selected, head], { stdio: 'ignore' });
+    descendant = true;
+  } catch { /* The selected commit is not an ancestor. */ }
+  const codexSource = path.join(plugins, 'plugins/agent/src/native-sessions/codex.ts');
+  const antigravitySource = path.join(plugins, 'plugins/agent/src/native-sessions/antigravity.ts');
+  const markers = fs.existsSync(codexSource) && fs.existsSync(antigravitySource)
+    && fs.readFileSync(codexSource, 'utf8').includes('codexOpenSessions')
+    && fs.readFileSync(antigravitySource, 'utf8').includes('Compact transcripts may contain truncated Windows paths');
+  const dirty = execFileSync('git', ['-C', plugins, 'status', '--porcelain', '--untracked-files=no'], { encoding: 'utf8' }).trim();
+  if (descendant && markers && !dirty) {
+    console.log('Codex writer ownership fix is already integrated in the clean descendant plugin checkout.');
+    process.exit(0);
+  }
+  throw new Error('Rho-plugins HEAD must match components.json at ' + selected + ', or be a clean descendant containing the Codex writer ownership markers.');
 }
 if (!manifest.files.every((entry, i) => entry.beforeSha256 === current[i])) {
   throw new Error('Agent owner inputs differ from the reviewed patch base; preserve and review the targeted files before applying.');
