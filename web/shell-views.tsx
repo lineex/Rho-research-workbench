@@ -89,6 +89,7 @@ export function AgentPanelBody(props: {
       : <Suspense fallback={<Loading text={t.openingAgent} />}><AgentConversation key={snapshot.project.id} snapshot={snapshot} client={client} uiContext={uiContext}
         question={agentQuestion?.projectId === snapshot.project.id ? agentQuestion : null} onInsertedQuestion={() => setAgentQuestion(null)}
         panelDraft={shownProcess && replay.at === null && panelDraft?.projectId === snapshot.project.id && panelDraft.conversationId === shownProcess ? panelDraft : null}
+        onBranchOpen={studioOpen && (shownProcess || isNewAgentWorkspace) ? id => routes.layout(processComposition(id)) : undefined}
         removePanel={sent => setPanelDraft(current => current === sent ? null : current)}
         notesTitles={notesTitles} attachment={figureAsk} onDetach={() => setFigureAsk(null)} selectedId={selectedConversation} onSelected={() => setSelectedConversation(null)} onOpen={id => address(snapshot.project.id, id)} onSent={() => { if (!studioOpen) routes.follow(undefined, false); }} onStarted={id => {
           if (shownProcess || isNewAgentWorkspace || (studioOpen && !composition?.views.length)) {

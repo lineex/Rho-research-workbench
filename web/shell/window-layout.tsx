@@ -9,7 +9,7 @@ import { useFlowRows, type Flow, type FlowRow } from '../studio-flow.js';
 import { studioViewId, type Process } from '../process-context.js';
 import { title } from './owner.js';
 import { TimeOrder } from '../studio-time.js';
-import { useRegisterStudioToolbar, type StudioToolbarState } from '../studio-toolbar.js';
+import { useRegisterStudioToolbar, type StudioToolbarState } from '../studio-toolbar-state.js';
 
 // No layout writes. Views stay with their pane, their owner and their
 // window. Only the list of visible tabs and the slots they occupy change.

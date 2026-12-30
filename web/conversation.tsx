@@ -31,7 +31,7 @@ import { OutsideTurn, parseStickyPromptMeta, TurnView } from './conversation-tur
 import { store, stored, useConversationDraft } from './use-conversation-draft.js';
 import { ConversationComposer } from './conversation-composer.js';
 import { useConversationDelivery } from './use-conversation-delivery.js';
-import { ConversationBranches } from './conversation-branches.js';
+import { BranchNavigation, ConversationBranches, CreateBranchAction } from './conversation-branches.js';
 import './conversation.css';
 
 // A conversation with an Agent in this project: the person's messages, the Agent's words as they
@@ -99,7 +99,8 @@ function ConversationSwitcher({ list, openId, title, mark, originLabel, onOpen, 
 
 // replayAt shows the open conversation as it stood at that moment, in step with its Studio;
 // onStarted names the conversation a message went to once the service has it.
-export function AgentConversation({ snapshot, client, uiContext, panelDraft, removePanel, notesTitles, attachment, onDetach, selectedId, onSelected, onOpen, onSent, onStarted, onClose, onAll, onShown, tasksBeside = false, replayOf, replayAt: replaying = null, onNow, sessions, files, values, remotePlaces, kernelPlaces, onOpenServers, onManageAgents, onOpenActivity, activeAgentsCount = 0, onPath, onReviewPath, insertSkill, onInsertedSkill, question, onInsertedQuestion }: {
+export function AgentConversation({ snapshot, client, uiContext, panelDraft, removePanel, notesTitles, attachment, onDetach, selectedId, onSelected, onOpen, onBranchOpen, onSent, onStarted, onClose, onAll, onShown, tasksBeside = false, replayOf, replayAt: replaying = null, onNow, sessions, files, values, remotePlaces, kernelPlaces, onOpenServers, onManageAgents, onOpenActivity, activeAgentsCount = 0, onPath, onReviewPath, insertSkill, onInsertedSkill, question, onInsertedQuestion }: {
+  onBranchOpen?: (id: string) => void;
   snapshot: WorkspaceSnapshot; client: BrowserClient; selectedId?: string | null; onSelected?: () => void; onOpen?: (id: string | null) => void;
   notesTitles?: ReadonlyMap<string, string>;
   // The conversation on show, said whenever it changes and null when the panel goes; and whether the
@@ -157,7 +158,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
     return uiText("From {0}", fromAgent);
   };
   const listed: Listed[] = [
-    ...list.filter(c => !c.trashedAt).map(c => ({ id: c.conversationId, title: customConversationTitle(projectId, c.conversationId) || notesTitles?.get(c.conversationId) || c.agentTitle || c.title, mark: conversationAgentName(c), originLabel: originTagOf(c), lastAt: c.lastAt, meta: when(c.state, c.lastAt) + ' · ' + c.turns + ' ' + (c.turns === 1 ? 'message' : 'messages') })),
+    ...list.filter(c => !c.trashedAt).map(c => ({ id: c.conversationId, title: customConversationTitle(projectId, c.conversationId) || notesTitles?.get(c.conversationId) || c.branch?.goal || c.agentTitle || c.title, mark: conversationAgentName(c), originLabel: originTagOf(c), lastAt: c.lastAt, meta: when(c.state, c.lastAt) + ' · ' + c.turns + ' ' + (c.turns === 1 ? 'message' : 'messages') })),
     ...(sessions ?? []).filter(s => !s.conversationId).map(s => ({ id: s.id, title: customConversationTitle(projectId, s.id) || notesTitles?.get(s.id) || s.title, mark: sessionAgent(s), originLabel: null, lastAt: s.lastAt, meta: when(s.state, s.lastAt) })),
   ];
   const summary = list.find(c => c.conversationId === openId);
@@ -177,7 +178,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
   const agentName = rawAgentName === 'Agent' ? 'Agent' : agentDisplayName(rawAgentName);
   const mark = sessionOpen ? (session ? sessionAgent(session) : null) : agentName === 'Agent' ? null : agentName;
   const activeOriginLabel = !sessionOpen && (summary || read?.conversation) ? originTagOf(summary ?? read!.conversation) : null;
-  const rawTitle = (openId && (customConversationTitle(projectId, openId) || notesTitles?.get(openId))) || (sessionOpen ? session?.title ?? uiText("Agent session") : summary?.agentTitle || summary?.title || read?.conversation.title || uiText("Conversation"));
+  const rawTitle = listed.find(c => c.id === openId)?.title || (sessionOpen ? session?.title ?? uiText("Agent session") : openConv?.branch?.goal || openConv?.agentTitle || openConv?.title || uiText("Conversation"));
   const parsedStickyTitle = parseStickyPromptMeta(rawTitle);
   const title = parsedStickyTitle
     ? `${parsedStickyTitle.anchor} · ${parsedStickyTitle.noteText}`
@@ -219,6 +220,8 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
     return () => { current = false; };
   }, [client, projectId, openId, summary?.version, snapshot.refreshBase]);
   function open(id: string | null) { setOpenId(id); store(openKey, id); onOpen?.(id); setProblem(''); followLatest(); }
+  function openBranch(id: string) { open(id); onBranchOpen?.(id); }
+  const branchSource = !sessionOpen && replayAt === null && !openConv?.trashedAt ? openConv : null;
   useEffect(() => { onShown?.(openId); return () => onShown?.(null); }, [openId]);
   function askAgain(text: string) { followLatest(); edit(text); input.current?.focus(); }
   const last = read?.turns.at(-1), answering = !!openId && (last?.state === 'running' || summary?.state === 'running');
@@ -310,61 +313,64 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
   ];
 
   return <section ref={sectionRef} className="conversation" aria-label={openId ? uiText("Conversation") : uiText("New conversation")}>
-    <header className="conversation-head" data-scrolled={scrolled ? 'true' : undefined}>
-      {renaming && openId ? (
-        <input
-          className="conv-rename-input"
-          autoFocus
-          value={renameDraft}
-          aria-label={uiText("Rename conversation")}
-          onChange={e => setRenameDraft(e.target.value)}
-          {...renameIme.bind}
-          onBlur={() => { renameIme.bind.onBlur(); commitRename(); }}
-          onKeyDown={e => {
-            if (renameIme.isBlocked(e)) { if (e.key === 'Escape') e.stopPropagation(); return; }
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRenaming(false); }
-            else if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
-          }}
-        />
-      ) : (
-        <ConversationSwitcher list={listed} openId={openId} title={openId ? title : uiText("New conversation")} mark={openId ? mark : null} originLabel={openId ? activeOriginLabel : null} onOpen={open} onAll={onAll} />
-      )}
-      {answering && <span className="conversation-head-live" aria-label={uiText("Agent is working")} title={uiText("Agent is working")} />}
-      <span className="conversation-head-actions">
-        {onOpenActivity && (
-          <button
-            type="button"
-            className={'icon-button conv-activity-btn' + (activeAgentsCount > 0 ? ' has-live' : '')}
-            aria-label={activeAgentsCount > 0 ? uiText("Agent Activity ({0} active)", activeAgentsCount) : uiText("Agent Activity")}
-            title={uiText("Open unified Agent Activity window (all Agents & sessions)")}
-            onClick={onOpenActivity}
-          >
-            <Icon name="spark" size={14} />
-            {activeAgentsCount > 0 && <span className="conv-activity-badge">{activeAgentsCount}</span>}
-          </button>
+    <div className="conversation-pinned">
+      <header className="conversation-head" data-scrolled={scrolled ? 'true' : undefined}>
+        {renaming && openId ? (
+          <input
+            className="conv-rename-input"
+            autoFocus
+            value={renameDraft}
+            aria-label={uiText("Rename conversation")}
+            onChange={e => setRenameDraft(e.target.value)}
+            {...renameIme.bind}
+            onBlur={() => { renameIme.bind.onBlur(); commitRename(); }}
+            onKeyDown={e => {
+              if (renameIme.isBlocked(e)) { if (e.key === 'Escape') e.stopPropagation(); return; }
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setRenaming(false); }
+              else if (e.key === 'Enter') { e.preventDefault(); commitRename(); }
+            }}
+          />
+        ) : (
+          <ConversationSwitcher list={listed} openId={openId} title={openId ? title : uiText("New conversation")} mark={openId ? mark : null} originLabel={openId ? activeOriginLabel : null} onOpen={open} onAll={onAll} />
         )}
-        {openId && items.length > 0 && <button type="button" className={'icon-button' + (findOpen ? ' is-active' : '')} aria-label={uiText("Find in conversation")} aria-pressed={findOpen} title={uiText("Find in conversation ({0})", platform !== 'other' ? '⌘F' : 'Ctrl+F')} onClick={() => setFindOpen(v => !v)}><Icon name="search" size={14} /></button>}
-        {openId && <button type="button" className="icon-button" aria-label={uiText("New conversation")} title={uiText("New conversation")} onClick={() => { open(null); setTimeout(() => input.current?.focus()); }}><Icon name="plus" size={15} /></button>}
-        {(openId || onAll) && <ConversationMoreMenu
-          openId={openId}
-          hasTurns={items.length > 0}
-          hasWork={hasAnyWork}
-          allWorkExpanded={workFoldAll?.open ?? false}
-          onFind={() => setFindOpen(true)}
-          onToggleAllWork={() => setWorkFoldAll(prev => ({ seq: (prev?.seq ?? 0) + 1, open: !(prev?.open ?? false) }))}
-          onCopyMarkdown={copyConversationMd}
-          onExportMarkdown={exportConversationMd}
-          onRename={openId ? () => { setRenameDraft(title); setRenaming(true); } : undefined}
-          onAll={onAll}
-        />}
-        {onClose && <button type="button" className="icon-button" aria-label={uiText("Close Agent")} title={uiText("Close")} onClick={onClose}><Icon name="close" size={15} /></button>}
-      </span>
-    </header>
-    <FindInConversationBar {...find} />
+        {answering && <span className="conversation-head-live" aria-label={uiText("Agent is working")} title={uiText("Agent is working")} />}
+        <span className="conversation-head-actions">
+          {onOpenActivity && (
+            <button
+              type="button"
+              className={'icon-button conv-activity-btn' + (activeAgentsCount > 0 ? ' has-live' : '')}
+              aria-label={activeAgentsCount > 0 ? uiText("Agent Activity ({0} active)", activeAgentsCount) : uiText("Agent Activity")}
+              title={uiText("Open unified Agent Activity window (all Agents & sessions)")}
+              onClick={onOpenActivity}
+            >
+              <Icon name="spark" size={14} />
+              {activeAgentsCount > 0 && <span className="conv-activity-badge">{activeAgentsCount}</span>}
+            </button>
+          )}
+          {openId && items.length > 0 && <button type="button" className={'icon-button' + (findOpen ? ' is-active' : '')} aria-label={uiText("Find in conversation")} aria-pressed={findOpen} title={uiText("Find in conversation ({0})", platform !== 'other' ? '⌘F' : 'Ctrl+F')} onClick={() => setFindOpen(v => !v)}><Icon name="search" size={14} /></button>}
+          {openId && <button type="button" className="icon-button" aria-label={uiText("New conversation")} title={uiText("New conversation")} onClick={() => { open(null); setTimeout(() => input.current?.focus()); }}><Icon name="plus" size={15} /></button>}
+          {(openId || onAll) && <ConversationMoreMenu
+            openId={openId}
+            hasTurns={items.length > 0}
+            hasWork={hasAnyWork}
+            allWorkExpanded={workFoldAll?.open ?? false}
+            onFind={() => setFindOpen(true)}
+            onToggleAllWork={() => setWorkFoldAll(prev => ({ seq: (prev?.seq ?? 0) + 1, open: !(prev?.open ?? false) }))}
+            onCopyMarkdown={copyConversationMd}
+            onExportMarkdown={exportConversationMd}
+            onRename={openId ? () => { setRenameDraft(title); setRenaming(true); } : undefined}
+            onAll={onAll}
+          />}
+          {onClose && <button type="button" className="icon-button" aria-label={uiText("Close Agent")} title={uiText("Close")} onClick={onClose}><Icon name="close" size={15} /></button>}
+        </span>
+      </header>
+      {branchSource && <BranchNavigation conversation={branchSource} list={list} title={resolveConversationTitle} onOpen={openBranch} />}
+      <FindInConversationBar {...find} />
+    </div>
     {openId && replayAt !== null && <p className="conversation-replay" role="status"><Icon name="restore" size={13} />{uiText("Replaying ·")} <strong>{clockAt(replayAt, true)}</strong>{onNow && <button className="small-button" onClick={onNow}>{uiText("Back to now")}</button>}</p>}
     {openId ? <div className="conversation-feed-wrap">
       <ol ref={turnsRef} className={'conversation-turns' + (turnRailEntries.length >= 2 ? ' has-rail' : '')} aria-label={uiText("Messages")}>
-        {!sessionOpen && replayAt === null && (summary || read?.conversation) && <li className="branch-list-item"><ConversationBranches key={openId} client={client} projectId={projectId} conversation={summary ?? read!.conversation} onOpen={id => open(id)} disabled={busy} /></li>}
+        {branchSource && <li className="branch-list-item"><ConversationBranches key={openId} client={client} projectId={projectId} conversation={branchSource} list={list} title={resolveConversationTitle} onOpen={openBranch} disabled={busy} /></li>}
         {(read?.first ?? 0) > 0 && <li className="turn-note">{read!.first} {uiText("earlier")} {read!.first === 1 ? uiText("message is") : uiText("messages are")} {uiText("kept but not shown.")}</li>}
         {sessionOpen && outside?.earlier && <li className="turn-note">{uiText("Earlier messages of this session are not shown.")} {agentName} {uiText("keeps them.")}</li>}
         {sessionOpen && !outside && <li className="turn-note">{session ? uiText("Reading this session…") : uiText("Looking for this session in the project folder…")}</li>}
@@ -378,7 +384,11 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
           const node = other
             ? <OutsideTurn key={'o-' + other.id} turn={other} where={where} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} projectRoot={snapshot.project.root} onPath={onPath} onReviewPath={onReviewPath} askAgain={askAgain} onQuote={startQuote} />
             : read && turn
-              ? <TurnView key={turn.id} turn={turn} at={replayAt} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} onQuote={startQuote} onPath={onPath} onReviewPath={onReviewPath} continueWork={replayAt === null && turn.id === last?.id && agentTurnLimit(turn) && !waiting && !busy ? () => continueWork(turn) : undefined} choose={(turnId, permissionId, optionId) => {
+              ? <TurnView key={turn.id} turn={turn} at={replayAt} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} onQuote={startQuote} onPath={onPath} onReviewPath={onReviewPath}
+                branchAction={branchSource && ['completed', 'failed', 'stopped'].includes(turn.state) &&
+                  <CreateBranchAction key={branchSource.conversationId + ':' + turn.id} client={client} projectId={projectId}
+                    conversationId={branchSource.conversationId} turnId={turn.id} onOpen={openBranch} disabled={busy} />}
+                continueWork={replayAt === null && turn.id === last?.id && agentTurnLimit(turn) && !waiting && !busy ? () => continueWork(turn) : undefined} choose={(turnId, permissionId, optionId) => {
                 setChoosing(permissionId); setProblem('');
                 void client.call('conversation.permission', { projectId, conversationId: openId!, turnId, permissionId, optionId }).then(reply => {
                   setRead(current => current ? { ...current, conversation: reply.conversation, turns: current.turns.map(t => t.id === reply.turn.id ? reply.turn : t) } : current);

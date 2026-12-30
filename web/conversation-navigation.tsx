@@ -82,7 +82,7 @@ export function ConversationNavigation({ tree, renderRow }: {
     const folded = tree.collapsed.includes(s.id), childId = 'nav-conversation-children-' + s.id;
     const label = folded ? uiText("Expand branches: {0}", s.title) : uiText("Collapse branches: {0}", s.title);
     const lineage = <>
-      <span className={'nav-conversation-lineage ' + (isBranch ? 'is-branch' : 'is-main')}>{isBranch ? uiText("Branch {0}", depth) : uiText("Main")}</span>
+      {s.depth !== undefined && <span className={'nav-conversation-lineage ' + (isBranch ? 'is-branch' : 'is-main')}>{isBranch ? uiText("Branch level {0}", depth) : uiText("Main")}</span>}
       {node.parentUnavailable && <span className="nav-conversation-orphan">{uiText("Parent unavailable")}</span>}
       {node.parentClosed && <span className="nav-conversation-parent-closed">{uiText("Parent closed")}</span>}
       {folded && node.size > 1 && <span className="nav-conversation-count">{uiText("{0} descendants", node.size - 1)}</span>}

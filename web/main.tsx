@@ -34,7 +34,7 @@ import { useExternalConversations, ExternalConversationsContext } from './extern
 import { useServerSources, type StudioTools, StudioToolsContext } from './studio-tools-context.js';
 import { useAgentSessionsNow } from './agent-now.js';
 import { ConnectTrigger, useConnectSummary } from './connection-status.js';
-import { StudioToolbarProvider, StudioToolRail } from './studio-toolbar.js';
+import { StudioToolbarProvider } from './studio-toolbar-state.js';
 import { StudioCollabContext } from './studio-collab.js';
 import { projectNotesPath } from '../src/project-notes.js';
 import { useProjectNotes } from './use-project-notes.js';
@@ -63,6 +63,7 @@ import { AnimatePresence, MotionConfig, LazyMotion } from 'motion/react';
 import * as motion from 'motion/react-m';
 import { createRoot } from 'react-dom/client';
 
+const StudioToolRail = lazy(() => import('./studio-toolbar.js').then(m => ({ default: m.StudioToolRail })));
 const ReviewDrawer = lazy(() => import('./review-drawer.js').then(m => ({ default: m.ReviewDrawer })));
 const TableText = lazy(() => import('./table-text.js').then(m => ({ default: m.TableText })));
 const NotesPanel = lazy(() => import('./project-notes.js').then(m => ({ default: m.NotesPanel })));
@@ -415,6 +416,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
       onShowAgentPage={showAgentPage} onTalk={startNewAgentWorkspace} onOpenChatOnly={link ? undefined : openConversation}
       onAskInWorkspace={link ? undefined : id => { layout(id); setAgentOpen(true); setContext(false); }}
       onNewWorkspace={newWorkspace} onCloseWorkspace={closeWorkspace} onBatchRemoveWorkspaces={closeWorkspacesBatch}
+      onCloseSession={routes.closeConversation}
       onShowProcess={showProcess} onGo={go} onShowSources={showSources} onShowFile={showFile} onShowVariables={showVariables}
       onOpenObject={openObject} onAddSource={() => void addSource()}
       apps={!link ? {
@@ -634,18 +636,20 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
             {context && <motion.aside key="side-context" id="project-context" className="context-drawer inspector-pane" aria-label={feedbackContext ? t.question : t.context} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} transition={{ duration: 0.2, ease: easings.outExpo }}><div className="drawer-heading"><h2>{feedbackContext ? t.question : t.access}</h2><button className="icon-button" aria-label={t.closeContext} onClick={() => { setContext(false); contextTrigger.current?.focus(); }}><Icon name="close" size={18} /></button></div>{contextSections}</motion.aside>}
           </AnimatePresence>}
           {railDocked && projectVisible && (
-            <StudioToolRail
-              studioOpen={studioOpen} showViews={!!(studioOpen && snapshot && arrangeable)}
-              topbarOpenBtnRef={topbarOpenBtnRef} topbarMenuOpen={topbarMenuOpen} setTopbarMenuOpen={setTopbarMenuOpen}
-              studioAddMenu={addMenu(undefined, sharedWorkspace())} layoutTemplatesSection={layoutTemplatesSection}
-              onNewWorkspace={newWorkspace} showNotes={false} notesTrigger={notesTrigger} notesOpen={notesOpen}
-              onToggleNotes={() => { showNotes(!notesOpen); setContext(false); }}
-              showReview={showReviewToggle} reviewTrigger={reviewTrigger} reviewOpen={reviewOpen} reviewCount={reviews}
-              onToggleReview={() => { showReview(!reviewOpen); setContext(false); }}
-              showAgent agentTrigger={agentTrigger} agentOpen={agentOpen}
-              onToggleAgent={() => { setAgentOpen(v => !v); setContext(false); }}
-              connectControl={!navigation ? <ConnectTrigger compact buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={toggleConnect} /> : undefined}
-            />
+            <Suspense fallback={null}>
+              <StudioToolRail
+                studioOpen={studioOpen} showViews={!!(studioOpen && snapshot && arrangeable)}
+                topbarOpenBtnRef={topbarOpenBtnRef} topbarMenuOpen={topbarMenuOpen} setTopbarMenuOpen={setTopbarMenuOpen}
+                studioAddMenu={addMenu(undefined, sharedWorkspace())} layoutTemplatesSection={layoutTemplatesSection}
+                onNewWorkspace={newWorkspace} showNotes={false} notesTrigger={notesTrigger} notesOpen={notesOpen}
+                onToggleNotes={() => { showNotes(!notesOpen); setContext(false); }}
+                showReview={showReviewToggle} reviewTrigger={reviewTrigger} reviewOpen={reviewOpen} reviewCount={reviews}
+                onToggleReview={() => { showReview(!reviewOpen); setContext(false); }}
+                showAgent agentTrigger={agentTrigger} agentOpen={agentOpen}
+                onToggleAgent={() => { setAgentOpen(v => !v); setContext(false); }}
+                connectControl={!navigation ? <ConnectTrigger compact buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={toggleConnect} /> : undefined}
+              />
+            </Suspense>
           )}
         </div>
       </div>

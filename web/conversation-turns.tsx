@@ -326,7 +326,8 @@ function BlockView({ block }: { block: Block }) {
     : <ActivityRun activities={block.activities} running={block.running} summary={block.summary} />;
 }
 
-export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, continueWork, at }: {
+export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, continueWork, branchAction, at }: {
+  branchAction?: ReactNode;
   turn: Turn; running: boolean; isLatest: boolean; turnIdx: number; agentName: string;
   foldAll: { seq: number; open: boolean } | null; forceWorkOpen?: boolean;
   isFindMatch?: boolean; isFindActive?: boolean; isJumpHit?: boolean;
@@ -447,6 +448,7 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
       </span>
       {continueWork && <button className="text-button" onClick={continueWork}>{uiText("Continue unfinished work")}</button>}
       {turn.state === 'failed' && !running && !agentTurnLimit(turn) && <button className="text-button" onClick={() => askAgain(turn.text)}>{uiText("Ask again")}</button>}
+      {branchAction}
     </div>
   </li>;
 }

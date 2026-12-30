@@ -667,7 +667,8 @@ export class Conversations {
   }
   async branchRead(project: Project, input: { conversationId: string; turnId?: string }) {
     const conversation = await this.load(project, input.conversationId), index = await this.index(project);
-    const parent = conversation.branch ? await this.load(project, conversation.branch.parentId).catch((error: any) => { if (error?.kind === 'not_found') return null; throw error; }) : null;
+    const parentRecord = conversation.branch ? await this.load(project, conversation.branch.parentId).catch((error: any) => { if (error?.kind === 'not_found') return null; throw error; }) : null;
+    const parent = parentRecord?.trashedAt ? null : parentRecord;
     const last = conversation.branch?.snapshots.at(-1), rootId = conversation.branch?.rootId ?? conversation.id;
     const tree = index.conversations.filter(item => !item.trashedAt && (item.conversationId === rootId || item.branch?.rootId === rootId)).map(item => this.listed(project, item));
     const children = index.conversations.filter(item => !item.trashedAt && item.branch?.parentId === conversation.id).map(item => this.listed(project, item));

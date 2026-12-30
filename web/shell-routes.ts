@@ -299,7 +299,27 @@ export function useShellRoutes(opts: {
   }
 
   function shownConversations() {
-    return workSessions(snapshot?.conversations ?? [], envRef.current.externalSessions).map(s => ({ conversationId: s.id, title: s.title, agent: s.agent, originAgent: s.origin?.producer ? workAgent(s.origin.producer) : null, lastAt: s.lastAt, state: s.state }));
+    return workSessions(snapshot?.conversations ?? [], envRef.current.externalSessions).map(s => ({
+      conversationId: s.id, title: s.owned?.branch?.goal || s.title, agent: s.agent,
+      originAgent: s.origin?.producer ? workAgent(s.origin.producer) : null, lastAt: s.lastAt, state: s.state,
+      createdAt: s.owned?.createdAt, parentId: s.owned?.branch?.parentId ?? null,
+      depth: s.owned ? s.owned.branch?.depth ?? 0 : undefined,
+    }));
+  }
+
+  // Hiding one sidebar entry is not a trash, stop or workspace removal operation.
+  function closeConversation(id: string) {
+    const cid = processConversation(id);
+    if (!project || !cid) return;
+    const closePanel = agentOpen && (selectedConversation ?? panelConversation) === cid;
+    if (closePanel) { setSelectedConversation(null); setAgentOpen(false); }
+    if (studioOpen && shownProcess === cid) {
+      showOverview(false);
+      address(project.id, agentOpen && !closePanel ? panelConversation : null,
+        { page: 'overview', panel: closePanel ? 'none' : currentPanel() });
+    } else if (closePanel) {
+      address(project.id, studioOpen ? shownProcess : null, { panel: 'none', keepPage: true });
+    }
   }
 
   function openWorkspace(inspection?: { conversationId: string; path?: string }) {
@@ -479,7 +499,7 @@ export function useShellRoutes(opts: {
     graphPath, setGraphPath, reviewId, setReviewId, reviewAnchor, setReviewAnchor,
     category, filesFilter, setFilesFilter, addingSource, shownFile, places, fileNavigation,
     chooseProject, applyAddress, opened, openCreateProject, openProjectFolder, openProjectSettings,
-    openProjectNewConversation, revealProject, place, layout, sharedWorkspace, shownConversations,
+    openProjectNewConversation, revealProject, place, layout, sharedWorkspace, shownConversations, closeConversation,
     openWorkspace, showOverview, showAgentPage, showSection, showGraph, showFileHistory,
     showConsole, showNotebook, showRemoteFiles, showFiles, showVariables, showSources, showFile,
     go, showPath, leaveProject, openLinked, talk, startNewAgentWorkspace, studio, showProcess,

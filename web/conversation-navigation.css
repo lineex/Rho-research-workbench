@@ -9,6 +9,9 @@
    action or All conversations. Hover-only padding would reflow the tree. */
 .nav-conversation-row .nav-ws-row.has-one-action > .nav-row { padding-right: 30px; }
 .nav-conversation-row .nav-ws-row.has-two-actions > .nav-row { padding-right: 54px; }
+.nav-conversation-row .has-three-actions > .nav-row { padding-right: 8px; }
+.nav-conversation-row .has-three-actions > .nav-ws-actions { background: var(--color-surface); border-radius: 6px; }
+.nav-conversation-row .has-three-actions .nav-ws-action-btn { flex: none; }
 .nav-conversation-row .nav-session-mark { margin-top: 2px; }
 .nav-conversation-text { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 4px; }
 .nav-conversation-text .nav-row-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; font-size: 12.5px; }
@@ -24,15 +27,18 @@
 .nav-conversation-spacer { flex: none; width: 17px; }
 .nav-conversation-fold[aria-expanded=true] > svg { transform: rotate(90deg); }
 .nav-conversation-fold:hover, .nav-conversation-fold:focus-visible { background: var(--color-chrome-hover); color: var(--color-ink); opacity: 1; }
-.nav-conversation-children { margin-left: 8px; padding-left: 9px; border-left: 1px solid var(--color-hairline-strong); }
+.nav-conversation-children { margin-left: 5px; padding-left: 6px; border-left: 1px solid var(--color-hairline-strong); }
 .nav-conversation-children[hidden] { display: none; }
-.nav-conversation-children > .nav-conversation-node > .nav-conversation-row::before { content: ''; position: absolute; top: 24px; left: -10px; width: 9px; height: 1px; background: var(--color-hairline-strong); pointer-events: none; }
+.nav-conversation-children > .nav-conversation-node > .nav-conversation-row::before { content: ''; position: absolute; top: 24px; left: -7px; width: 6px; height: 1px; background: var(--color-hairline-strong); pointer-events: none; }
 .nav-conversation-children.compact { margin-left: 0; padding-left: 0; border-left: 0; }
 .nav-conversation-children.compact > .nav-conversation-node > .nav-conversation-row::before { display: none; }
 .nav-conversation-row > .nav-editing { align-items: center; padding: 6px; }
 .nav-conversation-row .nav-rename-input { width: 100%; font-size: 12.5px; }
 @media (max-width: 767px) {
   .nav-conversation-fold, .nav-conversation-spacer { width: 22px; }
+}
+@media (hover: none) {
+  .nav-conversation-row .has-three-actions > .nav-row { padding-right: 80px; }
 }
 
 /* Reveal the close action together with the upstream workspace menu. */

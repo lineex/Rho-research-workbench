@@ -22,10 +22,10 @@ import type { CaptureExportKind, CaptureExportState } from './shell-capture.js';
 import type { ShellConversationItem } from './shell-commands.js';
 import type { SourceItem } from './sources.js';
 import { AnchoredPopover, RollingNumber, springs } from './ui/index.js';
-import { StudioToolbarButtons } from './studio-toolbar.js';
 import type { useLiveValues } from '@rho-workspace/plugin-kernel/ui-light';
 import type { useServerSources } from './studio-tools-context.js';
 
+const StudioToolbarButtons = lazy(() => import('./studio-toolbar.js').then(m => ({ default: m.StudioToolbarButtons })));
 const ExternalAgentsSection = lazy(() => import('./external-agents-section.js').then(m => ({ default: m.ExternalAgentsSection })));
 const PluginNavigation = lazy(() => import('./plugins.js').then(module => ({ default: module.PluginNavigation })));
 const ProjectNavigation = lazy(() => import('./project.js').then(module => ({ default: module.ProjectNavigation })));
@@ -990,29 +990,31 @@ export function ShellTopbar({
         {/* When wide (or mobile where place tabs collapse to a single title), Studio tools and side panel toggles live in the top-right toolbar. On narrower desktop widths they dock into the right-edge StudioToolRail. */}
         {!railDocked && !navigation && <ConnectTrigger compact buttonRef={contextTrigger} phase={phase} connectionNote={connectionNote} summary={connectSummary} open={context && !feedbackContext} onToggle={onToggleConnect} />}
         {!railDocked && projectVisible && (
-          <StudioToolbarButtons
-            studioOpen={studioOpen}
-            showViews={!!(studioOpen && snapshot && arrangeable)}
-            topbarOpenBtnRef={topbarOpenBtnRef}
-            topbarMenuOpen={topbarMenuOpen}
-            setTopbarMenuOpen={setTopbarMenuOpen}
-            studioAddMenu={studioAddMenu}
-            layoutTemplatesSection={layoutTemplatesSection}
-            onNewWorkspace={onNewWorkspace}
-            showNotes={false}
-            notesTrigger={notesTrigger}
-            notesOpen={notesOpen}
-            onToggleNotes={onToggleNotes}
-            showReview={showReview}
-            reviewTrigger={reviewTrigger}
-            reviewOpen={reviewOpen}
-            reviewCount={reviewCount}
-            onToggleReview={onToggleReview}
-            showAgent
-            agentTrigger={agentTrigger}
-            agentOpen={agentOpen}
-            onToggleAgent={onToggleAgent}
-          />
+          <Suspense fallback={null}>
+            <StudioToolbarButtons
+              studioOpen={studioOpen}
+              showViews={!!(studioOpen && snapshot && arrangeable)}
+              topbarOpenBtnRef={topbarOpenBtnRef}
+              topbarMenuOpen={topbarMenuOpen}
+              setTopbarMenuOpen={setTopbarMenuOpen}
+              studioAddMenu={studioAddMenu}
+              layoutTemplatesSection={layoutTemplatesSection}
+              onNewWorkspace={onNewWorkspace}
+              showNotes={false}
+              notesTrigger={notesTrigger}
+              notesOpen={notesOpen}
+              onToggleNotes={onToggleNotes}
+              showReview={showReview}
+              reviewTrigger={reviewTrigger}
+              reviewOpen={reviewOpen}
+              reviewCount={reviewCount}
+              onToggleReview={onToggleReview}
+              showAgent
+              agentTrigger={agentTrigger}
+              agentOpen={agentOpen}
+              onToggleAgent={onToggleAgent}
+            />
+          </Suspense>
         )}
         {typeof window !== 'undefined' && window.rhoDesktop?.showMenu && (
           <button

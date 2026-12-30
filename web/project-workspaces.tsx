@@ -11,6 +11,7 @@ import { useImeGuard } from './platform.js';
 import { AgentStateDot, type AgentGlyphState } from './agent-state-dot.js';
 import { agentDisplayName, brandOf, ProviderMark } from './brand-marks.js';
 import { AnchoredPopover, menuKeyDown } from './ui/index.js';
+import { ConversationNavigation, useConversationNavigation } from './conversation-navigation.js';
 import './project-workspaces.css';
 
 export function views(composition: CompositionSummary) { return getLanguage().t.viewCount(composition.views.length); }
@@ -27,6 +28,7 @@ export interface SessionRow {
   when: string;
   canTrash?: boolean;
   /** Conversation-tree metadata supplied by the current Rho conversation API. */
+  createdAt?: string;
   parentId?: string | null;
   depth?: number;
 }
@@ -419,7 +421,7 @@ export interface WorkspaceNavigation {
 
 export function ProjectWorkspaces({
   project, snapshot, current, sessions, talking = null, agentState = '', studioAgents = [],
-  onAgents, onLayout, onOpenChatOnly, onAskInWorkspace, onNewLayout, onCloseLayout, onBatchRemove,
+  onAgents, onLayout, onOpenChatOnly, onAskInWorkspace, onNewLayout, onCloseLayout, onCloseSession, onBatchRemove,
   onRenameLayout, onRenameSession, onNewTask, onSection,
 }: WorkspaceNavigation & { onSection: (section: 'agent') => void }) {
   const { t } = useLanguage();
@@ -522,12 +524,13 @@ export function ProjectWorkspaces({
     [agentManual, sessions, studioAgents, project.id],
   );
   const dedupedSessions = sessions.filter(s => {
-    if (current === 'studio:' + s.id || talking === s.id) return true;
+    if (s.depth !== undefined || current === 'studio:' + s.id || talking === s.id) return true;
     // External/MCP sessions already nested inside their owning Agent workspace card stay grouped there.
     if (nestedSessionIds.has(s.id)) return false;
     return true;
   });
-  const shownSessions = dedupedSessions.filter((s, i) => i < sessionRows || current === 'studio:' + s.id || talking === s.id);
+  const tree = useConversationNavigation(project.id, dedupedSessions, current, talking, sessionRows, onCloseSession);
+  const { shownSessions } = tree;
   const agentTotal = agentManual.length + dedupedSessions.length;
   const personalTotal = personalManual.length;
   const allTotal = agentTotal + personalTotal;
@@ -656,7 +659,7 @@ export function ProjectWorkspaces({
     );
   }
 
-  function renderSessionRow(s: SessionRow) {
+  function renderSessionRow(s: SessionRow, lineage: ReactNode) {
     const at = when(s.when);
     const cid = processConversation(s.id) ?? s.id;
     const isEditing = editing?.kind === 'session' && editing.id === cid;
@@ -676,12 +679,12 @@ export function ProjectWorkspaces({
     const canSelect = canTrashSession(s);
     const isSelected = selecting && selectedSet.has(menuKey);
     const hasMenu = !selecting;
-    const actionCount = selecting ? 0 : (onRenameSession ? 1 : 0) + 1;
+    const actionCount = selecting ? 0 : (onRenameSession ? 1 : 0) + (onCloseSession ? 1 : 0) + 1;
     const rowClass = 'nav-ws-row is-session'
       + (menuOpen ? ' menu-open' : '')
       + (isSelected ? ' selected' : '')
       + (selecting && !canSelect ? ' unselectable' : '')
-      + (actionCount === 1 ? ' has-one-action' : actionCount === 2 ? ' has-two-actions' : '');
+      + (actionCount === 1 ? ' has-one-action' : actionCount === 2 ? ' has-two-actions' : actionCount === 3 ? ' has-three-actions' : '');
 
     return (
       <div
@@ -692,6 +695,7 @@ export function ProjectWorkspaces({
         <button
           type="button"
           className={'nav-row nav-session' + (talking === s.id ? ' talking' : '')}
+          ref={el => tree.registerButton(s.id, el)}
           disabled={selecting && !canSelect}
           aria-pressed={selecting ? isSelected : undefined}
           title={
@@ -725,15 +729,18 @@ export function ProjectWorkspaces({
               </span>
             </>
           )}
-          <span className="nav-row-name">{shortAgentLabel(s.title)}</span>
-          {s.waiting ? (
-            <span className="nav-badge waiting">{t.needsYou}</span>
-          ) : (
-            <span className="nav-ws-meta" aria-hidden="true">
-              {savedViews !== null && savedViews > 0 && <span className="nav-ws-views-pill">{savedViews}</span>}
-              <span className="nav-when">{shortWhen(s.when)}</span>
+          <span className="nav-conversation-text">
+            <span className="nav-row-name">{shortAgentLabel(s.title)}</span>
+            <span className="nav-conversation-meta">
+              {lineage}
+              {s.waiting ? <span className="nav-badge waiting">{t.needsYou}</span> : (
+                <span className="nav-ws-meta" aria-hidden="true">
+                  {savedViews !== null && savedViews > 0 && <span className="nav-ws-views-pill">{savedViews}</span>}
+                  <span className="nav-when">{shortWhen(s.when)}</span>
+                </span>
+              )}
             </span>
-          )}
+          </span>
         </button>
         {hasMenu && (
           <div className="nav-ws-actions">
@@ -766,6 +773,12 @@ export function ProjectWorkspaces({
             >
               <Icon name="more-vertical" size={14} />
             </button>
+            {onCloseSession && <button type="button" className="icon-button nav-ws-action-btn nav-close"
+              aria-label={uiText("Close conversation: {0}", s.title)}
+              title={uiText("Close conversation. Reopen it from All conversations.")}
+              onClick={() => { setRowMenu(null); tree.closeEntry(s.id); }}>
+              <Icon name="close" size={13} />
+            </button>}
           </div>
         )}
       </div>
@@ -780,7 +793,7 @@ export function ProjectWorkspaces({
     : null;
 
   const draftActive = current === 'studio:' + draftAgentWorkspace;
-  const visibleCount = (draftActive ? 1 : 0) + (showAgent ? agentManual.length + shownSessions.length : 0) + (showPersonal ? personalManual.length : 0);
+  const visibleCount = (draftActive ? 1 : 0) + (showAgent ? agentTotal : 0) + (showPersonal ? personalManual.length : 0);
 
   return (
     <section className="nav-section nav-workspaces-unified" aria-label={getLanguage().t.workspaces}>
@@ -994,15 +1007,16 @@ export function ProjectWorkspaces({
               </div>
             )}
             {showAgent && agentManual.map(renderManualRow)}
-            {showAgent && shownSessions.map(renderSessionRow)}
+            {showAgent && <ConversationNavigation tree={tree} renderRow={renderSessionRow} />}
             {showPersonal && personalManual.map(renderManualRow)}
             {showAgent && dedupedSessions.length > shownSessions.length && (
               <button
                 type="button"
                 className="nav-more"
-                aria-label={'All ' + dedupedSessions.length + ' conversations'}
+                ref={tree.allButton}
+                aria-label={uiText("All {0} conversations", dedupedSessions.length)}
                 title={getLanguage().t.allChatsHint}
-                onClick={() => onSection('agent')}
+                onClick={onAgents}
               >
                 {uiText("All")} {dedupedSessions.length} {uiText("conversations")}<Icon name="chevron" size={11} stroke={2} />
               </button>

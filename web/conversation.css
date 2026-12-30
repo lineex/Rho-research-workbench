@@ -16,10 +16,16 @@
 /* ---------------------------------------------------------------------------
  * Header — calm translucent title bar; bottom hairline fades in on scroll.
  * --------------------------------------------------------------------------- */
-.conversation .conversation-head {
+.conversation-pinned {
   position: sticky;
   top: 0;
   z-index: 6;
+  flex: none;
+  background: var(--color-surface);
+}
+
+.conversation .conversation-head {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -671,9 +677,37 @@
   transition: opacity 160ms ease;
 }
 
-.conversation .turn-foot.is-quiet {
+.conversation .turn-foot.is-quiet:not(:has(.turn-branch-trigger)) {
   opacity: 0.52;
 }
+
+.branch-path {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  align-items: center;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--color-hairline);
+  color: var(--color-muted);
+  font-size: 12px;
+}
+.branch-path button, .branch-path select {
+  font: inherit;
+  min-height: 26px;
+  padding: 2px 5px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-accent-strong);
+  cursor: pointer;
+}
+.branch-path button:hover, .branch-path select { background: var(--color-chrome-hover); }
+.branch-path select { margin-left: auto; max-width: min(100%, 145px); }
+.branch-path strong { color: var(--color-ink); }
+.branch-missing { color: var(--color-amber-text); }
+.conversation .turn-foot:has(.turn-branch-form) { opacity: 1; }
+.conversation .turn-foot .turn-branch-form { min-width: 0; box-sizing: border-box; }
 
 .conversation .turn-foot.is-latest-done {
   opacity: 0.82;
@@ -1355,9 +1389,6 @@
  * In-Conversation Search Bar (Alma ux12_find.go — ⌘F)
  * --------------------------------------------------------------------------- */
 .conv-find-bar {
-  position: sticky;
-  top: 44px;
-  z-index: 5;
   display: flex;
   align-items: center;
   gap: 7px;

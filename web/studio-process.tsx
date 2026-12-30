@@ -18,7 +18,7 @@ import { FlowMessage, useFlowRows, type Flow } from './studio-flow.js';
 import { ProcessContext, studioViewId as viewId, type Process } from './process-context.js';
 import { compositionName, fileKey, processConversation } from './canvas.js';
 import { TimeControls, useTimeWindow } from './studio-time.js';
-import { useRegisterStudioToolbar, type StudioReplayGroup, type StudioToolbarState, type StudioWindowGroup } from './studio-toolbar.js';
+import { useRegisterStudioToolbar, type StudioReplayGroup, type StudioToolbarState, type StudioWindowGroup } from './studio-toolbar-state.js';
 import { resolveWorkspacePresences, type StudioAgentItem } from '../src/studio-agents.js';
 import { clock, failed, kindOfAction, span, stretchSizes } from './timeline-kinds.js';
 import { conversationMarks, markCaption, type EventMark } from '../src/timeline-events.js';

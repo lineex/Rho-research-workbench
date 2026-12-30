@@ -53,7 +53,7 @@ export function parseAddress(hash = location.hash): HashAddress {
 export function address(
   projectId?: string | null,
   conversationId?: string | null,
-  route?: { page?: string; workspace?: string; view?: string; panel?: HashAddress['panel'] },
+  route?: { page?: string; workspace?: string; view?: string; panel?: HashAddress['panel']; keepPage?: boolean },
 ) {
   const url = new URL(location.href);
   const fragment = new URLSearchParams(url.hash.slice(1));
@@ -63,7 +63,7 @@ export function address(
     fragment.delete('view'); fragment.delete('panel'); fragment.delete('replayAt');
     fragment.delete('note'); fragment.delete('lines');
   }
-  if (route) {
+  if (route && !route.keepPage) {
     const nextPage = route.page ?? 'studio';
     fragment.set('page', nextPage);
     for (const field of ['workspace', 'view', 'replayAt', 'note', 'lines']) fragment.delete(field);
@@ -71,8 +71,8 @@ export function address(
       if (route.workspace) fragment.set('workspace', route.workspace);
       if (route.view) fragment.set('view', route.view);
     }
-    if (route.panel) fragment.set('panel', route.panel);
   }
+  if (route?.panel) fragment.set('panel', route.panel);
   if (projectId && conversationId) fragment.set('conversation', conversationId); else fragment.delete('conversation');
   url.hash = fragment.toString();
   history.replaceState(null, '', url.pathname + url.search + url.hash);

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { RhoService } from '../dist/server.js';
 import { CheckedClient as RhoClient } from './checked-client.mjs';
 import { BrowserClient } from '../dist/browser.js';
+import { launchCaptureBrowser } from '../dist/capture/browser.js';
 import { validateResponse, responseProblems } from '../dist/contract-runtime.js';
 import { standIn } from './support/stand-in.mjs';
 
@@ -141,8 +142,118 @@ test('recursive conversations freeze context, synchronize explicitly and return 
     assert.ok(finalParent.turns[4].branchContext.excludedHandoffs.includes(secondHandoff.handoff.id));
     assert.doesNotMatch((await f.starts()).at(-1).text, /Updated result: the locked landmark cohort denominator was independently reproduced/);
     assert.equal(grandchildTree.children.length, 0);
+    await person.call('conversation.trash', { projectId: project.id, conversationId: childId });
+    const orphan = await person.call('conversation.branch.read', { projectId: project.id, conversationId: grandchildStart.conversation.conversationId });
+    assert.equal(orphan.parentMissing, true);
+    assert.equal(orphan.parent, null);
+    assert.equal(orphan.branch.snapshots[0].hash, grandchildTree.branch.snapshots[0].hash);
+    await person.call('conversation.restore', { projectId: project.id, conversationId: childId });
+    assert.equal((await person.call('conversation.branch.read', { projectId: project.id, conversationId: grandchildStart.conversation.conversationId })).parent.conversationId, childId);
   } finally {
     await f.service.close();
     await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('browser creates branches from an older answer, navigates both levels and hides only one sidebar entry', { timeout: 85000 }, async t => {
+  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-branch-ui-'));
+  const f = await fixture(root);
+  t.after(async () => {
+    await f.service.close();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  const { browser } = await launchCaptureBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ locale: 'zh-CN', reducedMotion: 'reduce', viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const projectId = f.project.id;
+  const rootId = (await f.person.call('conversation.start', { projectId, changeId: 'ui-main', text: '比较各站点的骑行量' })).conversation.conversationId;
+  await f.settled(rootId, 1);
+  await f.person.call('conversation.send', { projectId, conversationId: rootId, changeId: 'ui-second', text: '另外检查降雨量' });
+  await f.settled(rootId, 2);
+  const read = conversationId => f.person.call('conversation.branch.read', { projectId, conversationId });
+  const shot = async name => {
+    if (process.env.RHO_BRANCH_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RHO_BRANCH_SCREENSHOTS, name + '.png') });
+  };
+  const node = id => page.locator(`.nav-conversation-node[data-conversation-id="${id}"]`);
+  const pathBar = id => page.locator(`.branch-path[data-current="${id}"]`);
+  const active = async id => {
+    await pathBar(id).waitFor();
+    await page.locator(`[data-rho-composition-id="conversation-${id}"]`).waitFor({ state: 'attached' });
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('conversation'), id);
+  };
+  const create = async (parentId, depth, goal) => {
+    await page.locator('.turn-branch-trigger').first().click();
+    const form = page.locator('.turn-branch-form');
+    const submit = form.locator('button[type=submit]');
+    assert.equal(await submit.isDisabled(), true);
+    await form.locator('textarea').fill(goal);
+    if (depth === 1) await shot('create');
+    await submit.click();
+    await page.locator(`.branch-path:not([data-current="${parentId}"])`).waitFor();
+    const id = await page.locator('.branch-path').getAttribute('data-current');
+    await active(id);
+    await f.settled(id, 1);
+    await page.locator('.turn-branch-trigger').first().waitFor();
+    const { branch } = await read(id);
+    assert.deepEqual([branch.parentId, branch.rootId, branch.depth, branch.snapshots[0].parentTurnId], [parentId, rootId, depth, 't1']);
+    await node(parentId).locator(`.nav-conversation-node[data-conversation-id="${id}"][data-branch-depth="${depth}"]`).waitFor();
+    return id;
+  };
+  try {
+    await page.goto(`${f.service.url}/#project=${projectId}&page=studio&conversation=${rootId}&panel=agent`);
+    await page.locator('.turn-branch-trigger').nth(1).waitFor();
+    const child = await create(rootId, 1, '核对各站点样本量');
+    assert.doesNotMatch((await read(child)).branch.snapshots[0].context, /另外检查降雨量/);
+    const grandchild = await create(child, 2, '复核缺失记录');
+    const find = page.locator('.conversation-head-actions button[aria-pressed]');
+    await find.click();
+    const searchBar = page.locator('.conv-find-bar');
+    await searchBar.waitFor();
+    await page.locator('.turn-branch-trigger').last().scrollIntoViewIfNeeded();
+    const [head, links, search] = await Promise.all([page.locator('.conversation-head'), pathBar(grandchild), searchBar].map(el => el.boundingBox()));
+    assert.ok(head.y >= 0 && links.y >= head.y + head.height - 1 && search.y >= links.y + links.height - 1,
+      'the lineage stays on screen between the title and search bar in long conversations');
+    await find.click();
+    await searchBar.waitFor({ state: 'hidden' });
+    await shot('lineage');
+    await pathBar(grandchild).locator(`[data-target="${child}"]`).click();
+    await active(child);
+    await pathBar(child).locator('select').selectOption(grandchild);
+    await active(grandchild);
+    await pathBar(grandchild).locator(`[data-target="${rootId}"]`).click();
+    await active(rootId);
+    const fold = node(rootId).locator(':scope > .nav-conversation-row .nav-conversation-fold');
+    await fold.click();
+    await node(child).waitFor({ state: 'hidden' });
+    await pathBar(rootId).locator('select').selectOption(child);
+    await active(child);
+    await node(grandchild).waitFor();
+    const childRow = node(child).locator(':scope > .nav-conversation-row');
+    await childRow.locator('.nav-session').press('F2');
+    await childRow.locator('input').fill('样本核对');
+    await childRow.locator('input').press('Enter');
+    await childRow.getByText('样本核对').waitFor();
+    await childRow.hover();
+    await childRow.locator('.nav-close').click();
+    await node(child).waitFor({ state: 'hidden' });
+    await node(grandchild).locator('.nav-conversation-parent-closed').waitFor();
+    await page.locator('.nav-ws-list .nav-more').waitFor();
+    assert.equal(new URLSearchParams(new URL(page.url()).hash.slice(1)).get('page'), 'overview');
+    await node(grandchild).locator('.nav-session').click();
+    await active(grandchild);
+    await pathBar(grandchild).locator(`[data-target="${child}"]`).click();
+    await active(child);
+    await childRow.getByText('样本核对').waitFor();
+    await page.locator('.conversation-branches summary').first().click();
+    await page.locator('.branch-tree-row.is-current').getByText('样本核对').waitFor();
+    await shot('tree');
+    assert.equal((await f.starts()).length, 4, 'switching, folding and reopening must not run another turn');
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    await shot('error');
+    throw error;
   }
 });
