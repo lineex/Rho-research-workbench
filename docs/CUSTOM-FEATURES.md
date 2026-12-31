@@ -33,8 +33,8 @@
 
 | 入口 | 升级后要亲自核对的行为 | 主要源码与测试 |
 | --- | --- | --- |
-| 研究工作台、语言设置 | 中英文切换不丢草稿。保存想法写入共享 `project-notes.md`，保留原有未保存编辑，不伪装成对话。任务地图、运行记录、便签审阅仍可打开。 | `web/research-workbench.tsx`、`src/project-notes.ts`、`test/research-workbench.test.mjs` |
-| 结果 → 导出运行文件 | 新目录包含实际留存的产物和来源记录；缺失产物单独提示，不用同名当前文件代替。可在 Studio 打开导出文件。 | `src/run-export.ts`、`test/run-export.test.mjs` |
+| 语言设置、概览与便签审阅 | 中英文切换不丢草稿。任务地图、运行记录、便签审阅在原生概览与工作区中直接打开，不维护重复的顶栏「研究工作台」页面。 | `web/overview.tsx`、`web/project-notes.tsx`、`src/project-notes.ts`、`test/workbench-workflow.test.mjs` |
+| 运行记录 → 导出文件 | 在原生运行详情（`RunView`）导出运行文件，新目录包含实际留存的产物与 `PROVENANCE.md`；缺失产物单独提示，不用同名当前文件代替，并支持导出后一键在 Studio 打开产物和来源记录。 | `web/shell/facts.tsx`、`src/run-export.ts`、`test/run-export.test.mjs`、`test/workbench-workflow.test.mjs` |
 | 稿件、文件 → Word | 选择中文文件名的稿件；只打开不改原件。DOCX 默认修订，检查批注、接受或拒绝修订、撤销、保存冲突、重开和版本回滚。旧 DOC 在 Windows 上经桌面 Word 和 PowerShell 7 转成独立 DOCX 副本后编辑。 | `web/docx-editor.tsx`、`web/docx-review.ts`、`src/docx-state.ts`、`src/word-copy.ts`、`test/docx-review.test.mjs` |
 | 插件 → 文档 → Zotero 文献库 | 人工或已连接的 Agent 按题名、作者、DOI 等检索；浏览摘要、格式化引用、导出选中条目。仅本地浏览器可把项目附件复制或链接到 Zotero。 | `src/zotero.ts`、插件仓库 `plugins/zotero/`、`test/zotero.test.mjs` |
 | Zotero 全库分析 | 分页扫描全库元数据和摘要，按已扫描记录报告摘要、附件覆盖率，异常分页和详情缺失须标明不完整。可导出 JSONL。附件存在不代表可读；此流程不分析附件全文。 | 插件仓库 `test/zotero-ui.test.mjs`；[文献与写作指南](WRITING.md) |

@@ -1546,6 +1546,7 @@ export const zhCN = {
   "Export run files": "导出运行文件",
   "Export this selection": "导出所选内容",
   "Exported": "已导出",
+  "Exported files": "已导出的文件",
   "Exported to {0}": "已导出至 {0}",
   "Exporting {0}…": "正在导出 {0}…",
   "Exporting…": "正在导出…",

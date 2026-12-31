@@ -345,7 +345,6 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     { key: 'overview', label: t.overview, icon: 'overview', current: here === 'overview', run: showOverview },
     { key: 'studio', label: t.studio, icon: 'layout', current: here.startsWith('studio:'), run: studio },
     { key: 'graph', label: t.graph, icon: 'graph', current: here === 'graph', run: showGraph },
-    { key: 'research', label: uiText("Research"), icon: 'workflow', current: here === 'research', run: () => showSection('research') },
     ...(!arrangeable ? [{ key: 'console', label: t.console, icon: 'prompt', current: here === 'console', run: () => showSection('console') }] satisfies PlaceRow[] : []),
     ...(!arrangeable && hasPlugin('kernel') ? [{ key: 'notebook', label: t.notebook, icon: 'code', current: here === 'notebook', run: () => showSection('notebook') }] satisfies PlaceRow[] : []),
   ];
@@ -358,7 +357,6 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
     : section === 'skills' ? { label: t.skills, icon: 'book' }
     : section === 'rho-skills' ? { label: t.rhoSkills, icon: 'tool' }
     : section === 'mcp' ? { label: t.mcpServers, icon: 'plug' }
-    : section === 'research' ? { label: uiText("Research"), icon: 'workflow' }
     : section === 'app' && apps.activeApp ? { label: apps.activeApp.name, icon: apps.activeApp.icon }
     : section === 'settings' ? { label: t.projectSettings, icon: 'context' }
     : null;

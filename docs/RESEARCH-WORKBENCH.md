@@ -1,8 +1,10 @@
 # Research workbench
 
-Rho's Research page reads existing project state. It does not maintain a second
-study database. The optional external tools and the Zotero Library view described
-below are separate from the Research page's project records.
+This integrated workbench builds directly on Rho's native project views
+(**Overview**, **Studio**, **Graph**, **Project notes**, and **RunView**). It
+does not maintain a second study database or a duplicate top-level Research
+dashboard tab. The optional external tools and the Zotero Library view described
+below integrate into those native surfaces.
 
 ## Local source selection
 
@@ -62,32 +64,27 @@ node dist/cli.js --root ../trial-projects --state-dir ../trial-state --example o
 
 ## Native state
 
-| Research view | Rho owner |
+| Workflow need | Rho surface and owner |
 | --- | --- |
-| Research question and task status | `task.map.read` and the existing Task Map / Graph |
-| Durable ideas and study notes | Shared `project-notes.md`, through the Documents buffer |
-| Work and Agent activity | `task.map.read` and `project.work.read` |
-| Execution and declared output records | `project.runs` |
+| Research question and task status | **Overview** and **Graph** (`task.map.read`) |
+| Durable ideas and study notes | **Project notes** (`project-notes.md`, through the shared Documents buffer) |
+| Work and Agent activity | **Overview** (`Work progress`), **Graph**, and **Agent** (`task.map.read`, `project.work.read`) |
+| Execution and declared output records | **Overview** / **Agent** / **Console** run dialog (`RunView`, `project.runs`) |
 | Review decisions | Existing annotations in the Sticky notes panel |
-| Output inspection | `action.export` creates an ordinary project folder with output and provenance files; those files open through `project.openFile` into Rho Studio |
+| Output inspection | `action.export` inside `RunView` creates an ordinary project folder with output and provenance files, then offers one-click links to open exported files and `PROVENANCE.md` in Rho Studio through `project.openFile` |
 
-The view is a navigation and presentation surface; it does not declare or infer
-scientific validity. Run execution, declared-file presence, artifact integrity,
-domain checks, and scientific interpretation remain distinct facts.
+Run execution, declared-file presence, artifact integrity, domain checks, and
+scientific interpretation remain distinct facts; none of these views declare or
+infer scientific validity.
 
 `project.runs` exposes declared artifact names relative to their run output
-directory, not as files at the project root. The Results view therefore does not
-open those names directly. A person chooses **Export run files**; Rho's existing
-`action.export` checks the retained run, writes into a new project folder, and
-records provenance. The view then opens only files reported as exported, including
-the provenance report. Unsaved script text is explicitly left out; the code from
-the run's own record and its outputs remain separate from current working files.
-
-Ideas are ordinary level-2 sections such as `## Idea: ...` in project notes, with
-`### Question` and optional `### Data & method` subsections. They have no
-`rho:session` marker and therefore do not masquerade as Agent conversations.
-Edits use the shared Documents buffer's expected version and revision, preserve
-existing unsaved edits, and save only when the buffer was already clean.
+directory, not as files at the project root. From a run's detail dialog
+(`RunView`), a person chooses **Export files…**; Rho's existing `action.export`
+checks the retained run, writes into a new project folder, and records
+provenance. After export completes, `RunView` offers links only for files
+reported as exported, plus `PROVENANCE.md`. Unsaved script text is never
+silently exported or discarded—the person explicitly chooses whether to include
+or leave it out.
 
 Use **Settings & tools** to switch between English and Simplified Chinese.
 An editable local project exposes **Manuscript** even before a final draft is
@@ -149,19 +146,20 @@ Check the excluded path count and test a restore before relying on a remote copy
 ## Checks
 
 `npm run build` checks the service and browser composition. `node --test
-test/project-notes.test.mjs` checks append formatting and that an idea does not
-become a conversation; `node --test test/run-export.test.mjs` checks the export
-boundary, portable default folder names and provenance. `npm run
-test:research-workbench` runs the paired-browser workflow in a disposable project:
-it executes a base-R fixture, saves an idea to shared notes, reads the task map,
-exports a result with one intentionally absent output, opens the exported table
-in Studio, opens and closes the Sticky notes panel, and checks the narrow viewport for horizontal
-overflow. It needs a local Rho Core, Rscript and Chrome or Edge; configure
-`RHO_CORE_BINARY`, `RHO_RSCRIPT`, or `RHO_UI_CHROME` when they are not discoverable.
-The check owns its service and state directory and does not restart a user's Rho.
-The other browser scenario changes language while editing an idea, selects
-a Chinese-named manuscript and opens the DOCX citation controls. It verifies
-that merely opening the document leaves the file byte-for-byte unchanged.
+test/project-notes.test.mjs` checks append formatting and that ordinary notes do
+not become synthetic sessions; `node --test test/run-export.test.mjs` checks the
+export boundary, portable default folder names and provenance. `npm run
+test:workbench-workflow` runs the paired-browser workflow in a disposable
+project: it executes a base-R fixture, verifies the task map and recent activity
+on Overview, exports a partial run from `RunView`, opens the exported table and
+`PROVENANCE.md` directly in Studio via one-click links, opens and closes the
+Sticky notes panel, and checks the narrow viewport for horizontal overflow. It
+needs a local Rho Core, Rscript and Chrome or Edge; configure `RHO_CORE_BINARY`,
+`RHO_RSCRIPT`, or `RHO_UI_CHROME` when they are not discoverable. The check owns
+its service and state directory and does not restart a user's Rho. The other
+browser scenario changes language while editing a draft, selects a Chinese-named
+manuscript and opens the DOCX citation controls. It verifies that merely opening
+the document leaves the file byte-for-byte unchanged.
 
 After building both repositories, run the focused checks from this directory:
 

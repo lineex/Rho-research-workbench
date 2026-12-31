@@ -306,7 +306,7 @@ const taskItem = obj({ id: changeId, kind: word, state: word, title: phrase(160)
   from: { ...array(changeId), maxItems: 16, uniqueItems: true } }, ['id', 'kind', 'state', 'title']);
 operations['evidence.preview'] = obj({ ...project, annotationId: changeId });
 operations['evidence.export'] = obj({ ...project, annotationId: changeId, exportId: changeId, expectedDigest: digest });
-const visualPages = { enum: ['overview', 'studio', 'graph', 'research', 'skills', 'review', 'agent', 'settings', 'console', 'notebook', 'rho-skills', 'files', 'plugins', 'processes'] };
+const visualPages = { enum: ['overview', 'studio', 'graph', 'skills', 'review', 'agent', 'settings', 'console', 'notebook', 'rho-skills', 'files', 'plugins', 'processes'] };
 const visualViewport = obj({ width: { type: 'integer', minimum: 320, maximum: 1920 }, height: { type: 'integer', minimum: 240, maximum: 1600 }, dpr: { type: 'number', minimum: 1, maximum: 2 } }, ['width', 'height']);
 const visualTheme = obj({ palette: phrase(40), scheme: { enum: ['light', 'dark'] } }, []);
 const visualLines = { type: 'string', pattern: '^[1-9][0-9]{0,5}(?:-[1-9][0-9]{0,5})?$' };

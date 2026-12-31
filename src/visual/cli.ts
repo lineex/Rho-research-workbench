@@ -47,7 +47,7 @@ Options:
 
 const validPages = new Set<VisualPage>([
   'overview', 'studio', 'graph', 'skills', 'review', 'agent', 'settings',
-  'console', 'notebook', 'rho-skills', 'research', 'files', 'plugins', 'processes',
+  'console', 'notebook', 'rho-skills', 'files', 'plugins', 'processes',
 ]);
 
 function fail(code: number, message: string): number {

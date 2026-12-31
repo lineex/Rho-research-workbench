@@ -130,19 +130,6 @@ const taskMap = {
 };
 export const taskMapSkill = taskMap;
 
-const researchWorkbenchContent = readSkillFile(new URL('../skills/rho/operations/rho-research-workbench/SKILL.md', import.meta.url)).body;
-export const researchWorkbenchSkill = {
-  id: 'rho.research-workbench', version: '1.0', content: researchWorkbenchContent, digest: digest(researchWorkbenchContent),
-  intent: 'Keep a research study continuous across its question, task map, analysis runs, evidence, review and next steps.',
-  requires: ['task.map.read', 'task.map.declare', 'project.runs', 'graph.read'],
-  example: { method: 'task.map.read', input: {} },
-  failureRecipes: [
-    { kind: 'unauthorized', message: 'Session does not authorize this operation.', next: 'Use the project session that includes the Rho research operations.' },
-    { kind: 'stale', message: 'The project task map changed.', next: 'Read task.map.read again and continue from the current version.' },
-  ],
-  verify: { command: 'npm run test:task-map', description: 'Reads and updates project-scoped work items using Rho task-map versioning.' },
-};
-
 const workGraphContent = readSkillFile(new URL('../skills/rho/operations/rho-work-graph/SKILL.md', import.meta.url)).body;
 export const workGraphSkill = {
   id: 'rho.work-graph', version: '2.0', content: workGraphContent, digest: digest(workGraphContent),
@@ -162,14 +149,13 @@ export const workGraphSkill = {
  * them, so a layered Agent receives the relevant workflow at the point of use.
  */
 export function rhoSkillsForOperation(method: string): SkillDeclaration[] {
-  if (method === 'project.runs') return [researchWorkbenchSkill];
   if (method === 'graph.read') return [workGraphSkill];
   if (method === 'project.entries' || method === 'project.paths' || method === 'project.openFile') return [personFilesSkill];
   if (method.startsWith('composition.') || method === 'view.close' || method === 'view.protection.set') return [studioLayoutSkill];
-  if (method.startsWith('task.map.')) return [taskMapSkill, researchWorkbenchSkill];
+  if (method.startsWith('task.map.')) return [taskMapSkill];
   if (method === 'capture.export') return [captureSkill];
   if (method === 'visual.read') return [visualLensSkill];
-  if (method === 'notes.append') return [clearWritingSkill, researchWorkbenchSkill];
+  if (method === 'notes.append') return [clearWritingSkill];
   if (['kernel.run', 'kernel.read', 'kernel.inspect', 'kernel.events', 'kernel.complete', 'kernel.plot', 'kernel.interrupt', 'kernel.checkpoint'].includes(method)) return [analysisRunSkill];
   return [];
 }
@@ -287,7 +273,7 @@ export class Capabilities {
 
   async skills(principal: Principal) {
     const state = await this.state();
-    const result = [rhoWorkspaceSkill, personFilesSkill, taskMapSkill, researchWorkbenchSkill, analysisRunSkill, workGraphSkill, screenCheckSkill, studioLayoutSkill, captureSkill, visualLensSkill, clearWritingSkill].map(skill => servedOperationSkill(skill, 'rho'));
+    const result = [rhoWorkspaceSkill, personFilesSkill, taskMapSkill, analysisRunSkill, workGraphSkill, screenCheckSkill, studioLayoutSkill, captureSkill, visualLensSkill, clearWritingSkill].map(skill => servedOperationSkill(skill, 'rho'));
     for (const descriptor of this.plugins.descriptors()) {
       const status = this.pluginStatus(descriptor.id as PluginId, state);
       for (const skill of descriptor.skills ?? []) {

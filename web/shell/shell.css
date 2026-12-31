@@ -209,6 +209,7 @@ button.shell-run-file-name { justify-content: flex-start; text-align: left; bord
 .shell-run-output section + section { margin-top: 20px; }
 .shell-run-output pre { max-height: 300px; padding: 12px; background: var(--color-surface); }
 .shell-run-export { padding: 20px; border: 1px solid var(--color-hairline); border-radius: 8px; display: flex; flex-direction: column; gap: 14px; }
+.shell-run-export-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; }
 .shell-run-export ul { padding-left: 16px; }
 .shell-action form { max-width: 720px; display: flex; flex-direction: column; gap: 20px; }
 .shell-field { display: flex; flex-direction: column; gap: 8px; font-size: 13px; }

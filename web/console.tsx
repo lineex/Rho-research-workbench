@@ -218,7 +218,7 @@ export function ConsolePage({ client, snapshot, files, focusTurn, onPath, onConv
     </section>}
     {inspecting && <dialog ref={dialog} className="run-dialog" aria-label={inspecting} onClose={() => setInspecting(null)} onClick={event => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
       <button className="icon-button run-dialog-close" aria-label={uiText("Close")} onClick={() => dialog.current?.close()}><Icon name="close" size={18} /></button>
-      <RunView key={inspecting} snapshot={snapshot} client={client} operationId={inspecting} runs={runs} readRuns={readAgain} onOpenRun={setInspecting} opener={() => null} />
+      <RunView key={inspecting} snapshot={snapshot} client={client} operationId={inspecting} runs={runs} readRuns={readAgain} onOpenRun={setInspecting} onOpenFile={path => { dialog.current?.close(); onPath(path); }} opener={() => null} />
     </dialog>}
   </div>;
 }

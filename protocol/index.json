@@ -5,8 +5,8 @@
   "shared": {
     "$id": "shared.json",
     "path": "operations/shared.json",
-    "bytes": 386527,
-    "sha256": "cbc5c03ab3efb6836e1eeef1513ef056592824e8c5a70517caeaeafb789e3d1f"
+    "bytes": 386507,
+    "sha256": "272240aa9ff816537934f6a4cc16e1b30a4d624851c34baa59bb3ee8298cb8ea"
   },
   "operations": {
     "action.cancel": {
@@ -205,7 +205,7 @@
       "summary": "Person at this machine only: capture the current Rho screen (PNG) or replay a recorded conversation (GIF, MP4, WebM or PNG) strictly read-only into a new project folder under exports/captures/<exportId> with a redacted capture-manifest.json. Starts no R/Python session or Core Host and never overwrites an existing export folder.",
       "path": "operations/capture.export.json",
       "bytes": 4457,
-      "sha256": "44d6bf9d6beb071437f3238a9c5fb39319e32a4191ed0020617cd3273ca00379"
+      "sha256": "f61fad5a9ae43f776c61a6907e29e3a4b0a53a49e5280f3958701111993b5a97"
     },
     "composition.apply": {
       "summary": "composition.apply",
@@ -1141,13 +1141,13 @@
       "summary": "Read-only Agent Visual Lens: inspect the Rho WebUI as a compact Shadow-DOM/iframe visual tree and/or screenshot, OR call mode=\"scan\" (preset: delta|integrity|gallery|empathy) to receive a zero-chrome, high-density Agent Visual Contact Sheet with [A1..D4] fiducials, S0->S1 baseline visual diff, mechanical figure-integrity badges, unrolled table strips and K-set read-only locks (dual-track Chromium + zero-browser Pillow/Node fallback). Never starts Core Hosts, kernels or Agents.",
       "path": "operations/visual.read.json",
       "bytes": 9997,
-      "sha256": "115f6adc1b5138b0cb4f789835e0bc1ee29e302d399fdbb0239a35fc01f20c2c"
+      "sha256": "4d786342cf97f5070d79b606bc21f2f4c85b03a5927652b62d8f534abd1bd504"
     },
     "visual.session.sync": {
       "summary": "Person at this machine only: sync the active browser tab's current deep-link address, viewport, theme and compact visual tree into server memory so external Agents can observe what the person currently sees.",
       "path": "operations/visual.session.sync.json",
       "bytes": 3704,
-      "sha256": "559b7d950239086a38201e45bfb33aa692bab45e228e4c8f2997e39195da1713"
+      "sha256": "4ef70a727e2f119e8bb8f2d2ecb12e78f0e8c596b3ce12efce3c2eda9a9eaa98"
     },
     "workspace.enhance": {
       "summary": "Assigned presenter only: conditional display emphasis/title/plain Agent note using exact current generation, witness and observation. Does not modify business resources, feedback or protection.",

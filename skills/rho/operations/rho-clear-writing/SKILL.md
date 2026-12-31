@@ -38,8 +38,11 @@ Before changing a single word, lock every factual and epistemic boundary:
   because C`). Do not invent synthetic alternatives.
 - **Causal & epistemic boundaries**: Never upgrade correlation (`associated
   with`, `correlated with`) to causation (`drives`, `causes`); never upgrade a
-  plan or exploratory observation to a verified result; keep Core `"unknown"`
-  execution states and missing-snapshot gaps honest.
+  plan, completed execution, or artifact integrity check to a verified
+  scientific result — keep execution, file presence, integrity, domain checks,
+  and scientific interpretation distinct, and leave review decisions to the
+  person; keep Core `"unknown"` execution states and missing-snapshot gaps
+  honest.
 - **Person's voice & language**: Write in the language the person writes in.
   Preserve their naming, terminology, and direct phrasing. Leave clear prose
   that already works alone — do not rewrite for the sake of rewriting.

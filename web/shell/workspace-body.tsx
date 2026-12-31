@@ -54,9 +54,10 @@ export function renderWorkspaceViewBody(opts: {
   explore: (viewId: string, path: string, language: Language, script: { dirty: boolean } | null) => Promise<void>;
   saveProps: (viewId: string, props: Record<string, unknown>) => void;
   openRef: (ref: { id: string; version: string }) => void;
+  onOpenFile?: (path: string) => void;
   onNewTerminalOpened: (id: string) => void;
 }): ReactNode {
-  const { id, view, isVisible, snapshot, client, live, layout, process, root, focused, principalId, contextTarget, feedbackContextActive, canArrange, edits, ownHeader, renderAllowed, onAbout, requestFeedback, openBeside, exploreOn, exploring, explore, saveProps, openRef, onNewTerminalOpened } = opts;
+  const { id, view, isVisible, snapshot, client, live, layout, process, root, focused, principalId, contextTarget, feedbackContextActive, canArrange, edits, ownHeader, renderAllowed, onAbout, requestFeedback, openBeside, exploreOn, exploring, explore, saveProps, openRef, onOpenFile, onNewTerminalOpened } = opts;
   const { setLayoutProblem, allowed, tree, refusal } = edits;
 
   if (view.component === runtimeExtensionComponent) return <RuntimeExtensionView client={client} projectId={snapshot.project.id} view={view} />;
@@ -76,7 +77,7 @@ export function renderWorkspaceViewBody(opts: {
   if (view.component === 'rho.figure-table') return <FigureTablePane viewId={id} view={view} client={client} projectId={snapshot.project.id} active={isVisible} headerTarget={isVisible ? ownHeader(id) : null} />;
   if (view.component === 'rho.execution') {
     const operationId = String(view.props.operationId ?? id);
-    return <RunView snapshot={snapshot} client={client} operationId={operationId} runs={live.runs} readRuns={live.readRuns} firstLine={runFirstLine(live, operationId)} opener={ref => () => openRef(ref)} onOpenRun={other => openRun(live, other)} chain />;
+    return <RunView snapshot={snapshot} client={client} operationId={operationId} runs={live.runs} readRuns={live.readRuns} firstLine={runFirstLine(live, operationId)} opener={ref => () => openRef(ref)} onOpenRun={other => openRun(live, other)} onOpenFile={onOpenFile} chain />;
   }
   const resource = boundResource(view, snapshot.resources);
   const document = (view.bindings as Record<string, { kind?: string; documentId?: string }> | undefined)?.document;

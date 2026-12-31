@@ -721,7 +721,6 @@ export type RhoSharedPage =
   | 'overview'
   | 'studio'
   | 'graph'
-  | 'research'
   | 'skills'
   | 'review'
   | 'agent'

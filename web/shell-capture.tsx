@@ -20,7 +20,7 @@ export type CaptureExportState = {
 };
 
 const exportPages = new Set([
-  'overview', 'studio', 'graph', 'research', 'skills', 'review', 'agent',
+  'overview', 'studio', 'graph', 'skills', 'review', 'agent',
   'settings', 'console', 'notebook', 'rho-skills', 'files', 'plugins',
 ]);
 
@@ -72,7 +72,7 @@ export function useCaptureExport({
     const label = labels[kind];
     setCaptureExport({ busy: true, label });
     const exportPage = (studioOpen ? 'studio' : screen === 'plugins' ? 'plugins' : exportPages.has(section) ? section : 'overview') as
-      'overview' | 'studio' | 'graph' | 'research' | 'skills' | 'review' | 'agent' | 'settings' | 'console' | 'notebook' | 'rho-skills' | 'files' | 'plugins';
+      'overview' | 'studio' | 'graph' | 'skills' | 'review' | 'agent' | 'settings' | 'console' | 'notebook' | 'rho-skills' | 'files' | 'plugins';
     const currentPanel = (agentOpen ? 'agent' : notesOpen ? 'notes' : 'none') as 'none' | 'agent' | 'notes';
     const vw = Math.min(2560, Math.max(200, Math.round(innerWidth)));
     const vh = Math.min(1600, Math.max(200, Math.round(innerHeight)));

@@ -23,10 +23,10 @@ async function launchBrowser() {
   return null;
 }
 
-test('Research preserves a Chinese draft across language changes and opens the selected DOCX without rewriting it', { timeout: 90000 }, async t => {
+test('Language switch preserves a Chinese draft and opens the selected DOCX without rewriting it', { timeout: 90000 }, async t => {
   const browser = await launchBrowser();
-  if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the Research browser check');
-  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-research-language-'));
+  if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the workbench workflow browser check');
+  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-workbench-language-'));
   const service = await new RhoService({ root, stateDir: path.join(root, '.state'), example: false, webRoot: process.env.RHO_TEST_WEB_ROOT || undefined,
     coreBinary: '/missing', rscript: '/missing', port: 0 }).start();
   try {
@@ -40,26 +40,25 @@ test('Research preserves a Chinese draft across language changes and opens the s
     const capture = async name => {
       if (process.env.RHO_LANGUAGE_CAPTURE) await page.screenshot({ animations: 'disabled', path: path.join(process.env.RHO_LANGUAGE_CAPTURE, name + '.png') });
     };
-    await page.goto(service.url + '/#project=' + project.id);
-    await page.getByRole('button', { name: '研究工作台', exact: true }).click();
-    await page.getByRole('heading', { name: '研究工作台', exact: true }).waitFor();
-    await page.getByRole('tab', { name: '想法' }).click();
+    await page.goto(service.url + '/#project=' + project.id + '&page=files');
+    await page.getByLabel('筛选文件', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('button', { name: '研究工作台', exact: true }).count(), 0);
     const draft = '比较两个模型的结果 · Open';
-    await page.getByLabel('标题', { exact: true }).fill(draft);
-    for (const [language, label] of [['en', 'Title'], ['zh-CN', '标题']]) {
+    await page.getByLabel('筛选文件', { exact: true }).fill(draft);
+    for (const [language, label] of [['en', 'Filter files'], ['zh-CN', '筛选文件']]) {
       await page.locator('.nav-tools-trigger').click();
       await page.locator(`.nav-tools-pop button[lang="${language}"]`).click();
       await page.locator(`html[lang="${language}"]`).waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await page.getByLabel(label, { exact: true }).inputValue(), draft);
     }
-    await capture('research-ideas-zh');
+    await capture('workbench-language-zh');
     await page.locator('.nav-row').getByText('稿件', { exact: true }).click();
     await page.getByLabel('选择终稿').selectOption(file);
     await page.getByText('磁盘上可用', { exact: true }).waitFor();
     const person = new BrowserClient({ url: service.url });
     assert.equal((await person.call('project.manuscript.read', { projectId: project.id })).path, file);
-    await capture('research-manuscript-zh');
+    await capture('workbench-manuscript-zh');
     await page.getByRole('button', { name: '在工作区打开', exact: true }).click();
     const editor = page.locator('.rho-docx[data-docx-state="ready"]');
     const cite = editor.getByRole('button', { name: 'Zotero 文献引用' });
@@ -68,24 +67,24 @@ test('Research preserves a Chinese draft across language changes and opens the s
     const bounds = await body.boundingBox();
     assert.equal(await cite.getAttribute('aria-expanded'), 'false');
     assert.equal(await editor.locator('.rho-docx-review-status').isVisible(), false);
-    await capture('research-docx-writing-zh');
+    await capture('workbench-docx-writing-zh');
     await cite.click();
     await editor.getByRole('button', { name: '添加 / 编辑引用' }).waitFor();
     await editor.getByText('使用说明', { exact: true }).waitFor();
     assert.deepEqual(await body.boundingBox(), bounds);
-    await capture('research-docx-zh');
+    await capture('workbench-docx-zh');
     await body.click({ position: { x: 10, y: 220 } });
     assert.equal(await cite.getAttribute('aria-expanded'), 'false');
     await editor.getByRole('button', { name: '修订列表', exact: true }).click();
     await editor.getByText(/自动留痕已开启/).waitFor();
-    await capture('research-docx-review-zh');
+    await capture('workbench-docx-review-zh');
     await editor.getByRole('button', { name: '隐藏修订列表' }).click();
     assert.deepEqual(await body.boundingBox(), bounds);
     await page.setViewportSize({ width: 390, height: 844 });
     await cite.click();
     const panel = editor.locator('.rho-docx-citations');
     assert.equal(await panel.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), true);
-    await capture('research-docx-narrow-zh');
+    await capture('workbench-docx-narrow-zh');
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
     assert.equal(await editor.locator('.rho-docx-frame').getAttribute('data-mode'), 'suggesting');
@@ -98,15 +97,15 @@ test('Research preserves a Chinese draft across language changes and opens the s
   }
 });
 
-test('Research notes, task map, partial results, Studio and Review work in a paired browser', { timeout: 120000 }, async t => {
+test('Overview task map, RunView partial export with one-click open, Studio and Review work in a paired browser', { timeout: 120000 }, async t => {
   const native = await runtime(process.env.RHO_CORE_BINARY, process.env.RHO_RSCRIPT);
   if (!native.coreBinary) return t.skip('a local Rho Core binary is needed for the Results workflow');
   try { await executable('Rscript', native.rscript); }
   catch { return t.skip('Rscript is needed for the Results workflow'); }
   const browser = await launchBrowser();
-  if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the Research browser check');
+  if (!browser) return t.skip('set RHO_UI_CHROME or install Chrome or Edge to run the workbench workflow browser check');
 
-  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-research-workbench-'));
+  const root = await fs.mkdtemp(path.join(tmpdir(), 'rho-workbench-workflow-'));
   const stateDir = path.join(root, 'state'), projects = path.join(root, 'projects');
   await fs.mkdir(stateDir); await fs.mkdir(projects);
   const service = await new RhoService({ root: projects, stateDir, ...native, port: 0, example: false }).start();
@@ -162,37 +161,27 @@ test('Research notes, task map, partial results, Studio and Review work in a pai
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.goto(service.url, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Native Research', exact: true }).click();
-    await page.getByRole('button', { name: 'Research', exact: true }).click();
-    await page.getByRole('heading', { name: 'Research', exact: true }).waitFor();
-    await page.getByText('Reading project work…').waitFor({ state: 'detached' });
-    assert.match(await page.locator('#research-panel').innerText(), /Does the result remain stable/);
-
-    await page.getByRole('tab', { name: 'Ideas' }).click();
-    await page.getByLabel('Title').fill('Device sensitivity');
-    await page.getByLabel('Question or hypothesis').fill('Does the association persist after excluding device-associated observations?');
-    await page.getByLabel('Data or method').fill('Repeat the prespecified model and compare effect direction.');
-    await page.getByRole('button', { name: 'Add idea' }).click();
-    await page.getByText('Idea saved in the shared project notes.').waitFor();
-    const notes = await fs.readFile(path.join(project.root, 'project-notes.md'), 'utf8');
-    assert.match(notes, /## Idea: Device sensitivity/);
-    assert.doesNotMatch(notes, /rho:session/);
-
-    await page.getByRole('tab', { name: 'Work' }).click();
+    await page.getByText('Does the result remain stable across the planned sensitivity check?').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Research', exact: true }).count(), 0);
     await page.getByText('Run the sensitivity check', { exact: true }).waitFor();
-    await page.getByRole('tab', { name: 'Results' }).click();
-    await page.getByRole('button', { name: 'Export run files' }).click();
-    await page.getByText(/Partial export \(1 declared output not included\)/).waitFor();
-    await page.getByText('not-produced.txt · Not Written').waitFor();
-    const resultFile = page.getByRole('button', { name: /outputs\/summary\.csv/ });
+
+    await page.locator('.activity-row', { hasText: 'research-test-run' }).click();
+    const runDialog = page.locator('dialog.run-dialog[open]');
+    await runDialog.waitFor();
+    await runDialog.getByRole('button', { name: 'Export files…', exact: true }).click();
+    await runDialog.getByRole('button', { name: 'Export', exact: true }).click();
+    const exportDone = runDialog.locator('[data-rho-export="done"]');
+    await exportDone.waitFor();
+    assert.match(await exportDone.innerText(), /partial/);
+    assert.match(await exportDone.innerText(), /not-produced\.txt/);
+    await exportDone.getByRole('button', { name: 'PROVENANCE.md', exact: true }).waitFor();
+    const resultFile = exportDone.getByRole('button', { name: /outputs\/summary\.csv/ });
     await resultFile.waitFor();
     await resultFile.click();
     await page.getByText('2 rows · 2 cols').waitFor();
 
-    await page.getByRole('button', { name: 'Research', exact: true }).click();
-    await page.getByRole('heading', { name: 'Research', exact: true }).waitFor();
-    await page.getByRole('tab', { name: 'Results' }).waitFor();
-    await page.getByRole('tab', { name: 'Results' }).click();
-    await page.getByRole('button', { name: /Open reviews/ }).click();
+    await page.getByRole('button', { name: 'Overview', exact: true }).click();
+    await page.locator('.resume-review').click();
     const drawer = page.getByRole('complementary', { name: 'Sticky notes panel', exact: true });
     await drawer.waitFor();
     await drawer.getByText('Confirm the sensitivity analysis and its declared outputs.', { exact: true }).waitFor();
@@ -200,7 +189,6 @@ test('Research notes, task map, partial results, Studio and Review work in a pai
     await drawer.getByRole('button', { name: 'Close sticky notes board' }).click();
     await drawer.waitFor({ state: 'hidden' });
 
-    await page.getByRole('button', { name: 'Research', exact: true }).click();
     await page.setViewportSize({ width: 390, height: 844 });
     const mobile = await page.evaluate(() => ({ width: innerWidth, scrollWidth: document.documentElement.scrollWidth }));
     assert.ok(mobile.scrollWidth <= mobile.width, `mobile page has no horizontal overflow: ${JSON.stringify(mobile)}`);

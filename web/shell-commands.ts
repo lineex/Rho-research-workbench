@@ -100,7 +100,6 @@ export function buildShellCommandGroups(opts: {
         { id: 'home', label: t.home, icon: 'home', run: () => opts.setScreen('home') },
         ...(project ? [
           { id: 'overview', label: t.overview, icon: 'overview', meta: name(project), run: opts.showOverview },
-          { id: 'research', label: uiText("Research"), icon: 'workflow', meta: name(project), run: () => opts.showSection('research') },
           { id: 'settings', label: t.projectSettings, icon: 'context', run: () => opts.showSection('settings') },
           { id: 'agents', label: t.manageAgents, icon: 'spark', meta: t.agentsConnections, run: () => opts.showAgentPage('agents') },
           { id: 'conversations', label: t.conversations, icon: 'chat', meta: name(project), run: () => opts.showAgentPage('conversations') },

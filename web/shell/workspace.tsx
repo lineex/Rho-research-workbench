@@ -474,7 +474,7 @@ export function Workspace({ composition: recorded, snapshot, client, onAbout, co
         id, view: byId.get(id)!, isVisible: visible.includes(id), snapshot, client, live, layout, process, root,
         focused, principalId, contextTarget, feedbackContextActive, canArrange, edits, ownHeader,
         renderAllowed: rights.current.has(id), onAbout, requestFeedback, openBeside, exploreOn, exploring, runPlace: views.runPlace,
-        explore, saveProps, openRef, onNewTerminalOpened: nextId => { onPersonMoved?.(); setOpening(nextId); },
+        explore, saveProps, openRef, onOpenFile: shellHere?.openPath, onNewTerminalOpened: nextId => { onPersonMoved?.(); setOpening(nextId); },
       }), container(id), id))}
     </div>
     <DragOverlay dropAnimation={{ duration: 190, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}>

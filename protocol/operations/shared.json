@@ -8899,12 +8899,11 @@
       "maxItems": 32,
       "type": "array"
     },
-    "page_cc9eb6d8": {
+    "page_134d8b9c": {
       "enum": [
         "overview",
         "studio",
         "graph",
-        "research",
         "skills",
         "review",
         "agent",

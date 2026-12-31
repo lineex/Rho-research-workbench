@@ -51,7 +51,6 @@ Without `rho`, or when `rho open` is unknown (versions up to 0.5.7), see
   - When handling a sticky note, first read it (`annotation.read`), claim it with `annotation.update` (`claim: { label: "<your name>", ttlMs: 300000 }`) so the user sees you are actively investigating that specific note, keep `task.map.declare` updated for multi-step work, and finish with `annotation.reply` (passing `intent` and concrete findings/evidence; pass `resolve: true` only if the user asked to resolve it).
 - Once connected, read the immutable operation Skill matching the work (via `rho_resolve`, `skills/list` & `skills/get`, `skill.list` / `skill.read`, or `rho tool skills [ID] --as NAME`):
   - `rho.work-graph`: orient on work lines, multi-session history, stale claims and file provenance (`rho_graph_read` / `graph.read` / `rho graph`).
-  - `rho.research-workbench`: organize a study across the shared research question, task map, conversations, analysis runs, artifacts and review records.
   - `rho.visual-lens`: inspect the live browser tab or deep-linked WebUI visual tree and multimodal screenshots (`rho_visual_read` / `visual.read` / `rho visual`).
   - `rho.workspace`: application-wide discovery, schemas and request identity rules.
   - `rho.analysis-run`: live Notebook R/Python session practice and checkpoints.

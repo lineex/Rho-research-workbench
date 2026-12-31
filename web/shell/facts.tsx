@@ -75,10 +75,11 @@ export function runFirstLine(live: Live, operationId: string) {
 // One execution as the owners recorded it. The shell opens it from its mark or from an
 // artifact, the project page from a run that needs attention; each passes the runs it read
 // and its own way to open a version or another run.
-export function RunView({ snapshot, client, operationId, runs, readRuns, firstLine = null, opener, onOpenRun, chain: showChain = true }: {
+export function RunView({ snapshot, client, operationId, runs, readRuns, firstLine = null, opener, onOpenRun, onOpenFile, chain: showChain = true }: {
   snapshot: WorkspaceSnapshot; client: BrowserClient; operationId: string; runs: RunFacts[] | null; readRuns: () => void;
   // How to open one version this run wrote, or null where it cannot be opened from here.
   firstLine?: string | null; opener: (ref: Ref) => (() => void) | null; onOpenRun: (operationId: string) => void;
+  onOpenFile?: (path: string) => void;
   // The other attempts at the same script; the workspace's activity bar already places them.
   chain?: boolean;
 }) {
@@ -171,7 +172,7 @@ export function RunView({ snapshot, client, operationId, runs, readRuns, firstLi
       <p data-fact="verified" className="shell-run-checks">{run.declared.length ? integrityWord(run.integrity) : uiText("no declared file")} · {domainWord(run)} {uiText("· no run establishes a statistical result")}
         {!active && present > 0 && (outputs.length === 0 || run.completion === 'present' && run.integrity !== 'verified') && <CheckFiles client={client} projectId={projectId} operationId={operationId} inventory={run.completion === 'present'} readRuns={readRuns} />}</p>
       {showChain && chain.length > 1 && <p className="shell-run-chain">{chain.map(other => <button key={other.operationId} className={'shell-chip ' + other.execution + (runs?.some(r => r.repairOf === other.operationId && r.execution === 'completed') ? ' superseded' : '')} aria-current={other.operationId === operationId || undefined} disabled={other.operationId === operationId} onClick={() => onOpenRun(other.operationId)}>{other.operationId}</button>)}</p>}
-      {exporting && !active && allowed('action.export') && <ExportRun client={client} projectId={projectId} operationId={operationId} />}
+      {exporting && !active && allowed('action.export') && <ExportRun client={client} projectId={projectId} operationId={operationId} onOpenFile={allowed('project.openFile') ? onOpenFile : undefined} />}
       {output && allowed('action.output') && <Output client={client} projectId={projectId} operationId={operationId} runs={runs} active={active} region={outputRegion} />}
     </>}
   </section>;
@@ -201,7 +202,7 @@ function CheckFiles({ client, projectId, operationId, inventory, readRuns }: { c
 // project folder. The owner decides what is complete; when the script has unsaved changes it
 // asks, and the person answers here, so unsaved text never leaves or stays behind by default.
 type Exported = { destination: string; exported: number; partial: boolean; files: Array<{ role: string; path: string; state: string; file?: string; reason?: string }> };
-function ExportRun({ client, projectId, operationId }: { client: BrowserClient; projectId: string; operationId: string }) {
+function ExportRun({ client, projectId, operationId, onOpenFile }: { client: BrowserClient; projectId: string; operationId: string; onOpenFile?: (path: string) => void }) {
   const [folder, setFolder] = useState('exports/' + operationId), field = useId();
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState(''), [unsaved, setUnsaved] = useState<string | null>(null), [done, setDone] = useState<Exported | null>(null);
   async function send(choice?: 'include' | 'leave') {
@@ -214,9 +215,14 @@ function ExportRun({ client, projectId, operationId }: { client: BrowserClient; 
     } finally { setBusy(false); }
   }
   if (done) {
+    const exported = done.files.filter(f => f.state === 'exported' && f.file);
     const left = done.files.filter(f => f.state !== 'exported');
     return <div className="shell-run-export" data-rho-export="done">
       <p role="status">{uiText("Exported")} {done.exported} {done.exported === 1 ? uiText("file") : uiText("files")} {uiText("to")} {done.destination}{done.partial ? (" " + uiText("· partial")) : ''}</p>
+      {onOpenFile && <div className="shell-run-export-files" aria-label={uiText("Exported files")}>
+        {exported.map(f => <button key={f.role + ':' + f.file} type="button" className="shell-link" onClick={() => onOpenFile(`${done.destination}/${f.file}`)}>{f.file}</button>)}
+        <button type="button" className="shell-link" onClick={() => onOpenFile(`${done.destination}/PROVENANCE.md`)}>PROVENANCE.md</button>
+      </div>}
       {left.length > 0 && <ul>{left.map(f => <li key={f.role + f.path}>{f.file ?? f.path} · {f.reason}</li>)}</ul>}
     </div>;
   }
