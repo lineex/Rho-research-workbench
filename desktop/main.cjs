@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell, Tray } = require('electron');
 const { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { serviceCommand, connect, localPage, place } = require('./service.cjs');
@@ -6,6 +6,7 @@ const { IncompatibleService, requires } = require('./compatibility.cjs');
 const { retainedRuntime } = require('./runtime.cjs');
 const { languageController } = require('./language.cjs');
 const { chromeController, startupPage, TITLEBAR_HEIGHT } = require('./chrome.cjs');
+const { trayController } = require('./tray.cjs');
 const { host, layout } = require('./platform.cjs');
 const { hasFeed, desktopUpdates, canReplace } = require('./updates.cjs');
 
@@ -49,6 +50,8 @@ let startup;
 let opening;
 let language;
 let chrome;
+let tray;
+let currentServiceStatus = { version: undefined, pid: undefined };
 const pendingFolders = [];
 const text = (...args) => language.text(...args);
 let serviceLabel = () => text('Connecting to service…');
@@ -140,9 +143,12 @@ function lastPlace(projects) {
   return '';
 }
 
-function showVersion(version) {
+function showVersion(version, pid) {
+  currentServiceStatus = { version, pid: pid ?? currentServiceStatus.pid };
   serviceLabel = () => version ? text('Connected Rho {0}', version) : text('Service version unknown');
-  Menu.getApplicationMenu().getMenuItemById('service-version').label = serviceLabel();
+  const item = Menu.getApplicationMenu()?.getMenuItemById('service-version');
+  if (item) item.label = serviceLabel();
+  tray?.refresh();
 }
 
 function workspaceFrame() {
@@ -179,31 +185,43 @@ async function firstCopy() {
   };
 }
 
-function createWorkspace(origin, state, version) {
+function createWorkspace(origin, state, version, pid) {
   const frame = startup ?? workspaceFrame();
   const { win } = frame;
   if (startup) {
     win.webContents.off('will-navigate', blockNavigation);
     startup = undefined;
   }
-  const target = { origin, state, version };
+  const target = { origin, state, version, pid };
   workspaces.set(win, target);
   syncVerifiedOrigins();
   chrome.observe(win, target, { persistBounds: true });
   protect(win.webContents, target);
   win.on('focus', () => {
-    showVersion(target.version);
+    showVersion(target.version, target.pid);
     workspaces.delete(win);
     workspaces.set(win, target);
   });
+  win.on('show', () => tray?.refresh());
+  win.on('hide', () => tray?.refresh());
   let lastLocation;
-  win.on('close', () => {
+  win.on('close', event => {
     try { lastLocation = place(new URL(win.webContents.getURL()).hash); }
     catch { lastLocation = undefined; }
+    if (lastLocation !== undefined) {
+      try { writeFileSync(bookmark, lastLocation, { mode: 0o600 }); }
+      catch { /* Closing never depends on saving a bookmark. */ }
+    }
+    if (tray?.shouldHideOnClose(workspaces.size)) {
+      event.preventDefault();
+      win.hide();
+      tray.refresh();
+    }
   });
   win.on('closed', () => {
     workspaces.delete(win);
     syncVerifiedOrigins();
+    tray?.refresh();
     if (workspaces.size || lastLocation === undefined) return;
     try { writeFileSync(bookmark, lastLocation, { mode: 0o600 }); }
     catch { /* Closing never depends on saving a bookmark. */ }
@@ -213,17 +231,17 @@ function createWorkspace(origin, state, version) {
 
 async function show(folder, reload, { forceNewWindow = false } = {}) {
   const target = workspaces.get(reload);
-  const { origin, projects, project, state, version } = await connect(cli, folder, target?.state);
+  const { origin, projects, project, state, version, pid } = await connect(cli, folder, target?.state);
   if (reload?.isDestroyed() || startup?.win.isDestroyed()) return;
   if (target) {
-    Object.assign(target, { origin, version });
+    Object.assign(target, { origin, version, pid });
     syncVerifiedOrigins();
   }
-  showVersion(version);
+  showVersion(version, pid);
   // A freshly registered folder is absent from an existing tab's project list.
   // Opening a separate document also preserves any draft in the current window.
   const alreadyShown = !!startup;
-  const created = reload ? null : createWorkspace(origin, state, version);
+  const created = reload ? null : createWorkspace(origin, state, version, pid);
   const win = reload ?? created.win;
   const hash = project ? '#project=' + encodeURIComponent(project)
     : reload ? place(new URL(win.webContents.getURL()).hash)
@@ -253,6 +271,8 @@ async function openWorkspace(folder, reload, opts = {}) {
   if (recent && !folder && !reload && !opts.forceNewWindow) {
     if (recent.isMinimized()) recent.restore();
     recent.show();
+    recent.focus();
+    tray?.refresh();
     return;
   }
   opening = true;
@@ -354,12 +374,15 @@ else {
     if (app.isReady() && cli) void openWorkspace(targetPath);
     else pendingFolders.push(targetPath);
   });
-  // On Windows closing the last window should release the shell executable.
-  // On macOS Dock activation reopens observation. The CLI owns the service.
+  app.on('before-quit', () => {
+    tray?.destroy();
+  });
+  // On Windows closing the last window should release the shell executable
+  // unless it was hidden to the system tray. On macOS Dock activation reopens observation.
   app.on('window-all-closed', () => {
     // During the first copy, let the current batch drain and remove the
     // staging directory before quitting. No service has been started yet.
-    if (windows && (!startup || cli)) app.quit();
+    if (windows && (!startup || cli) && (!tray?.hasTray() || tray.isQuitting())) app.quit();
   });
   app.whenReady().then(async () => {
     session.defaultSession.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
@@ -429,10 +452,26 @@ else {
           ...(updateItems ? [separator, ...updateItems] : []),
         ] },
         { role: 'windowMenu', label: text('Window'), submenu: [
-          role('minimize', 'Minimize'), ...(windows ? [role('close', 'Close')]
+          role('minimize', 'Minimize'),
+          ...(windows && tray?.hasTray() ? [
+            { id: 'hide-to-tray', label: text('Hide to Tray'), click: () => {
+              for (const win of workspaces.keys()) if (!win.isDestroyed()) win.hide();
+              tray.refresh();
+            } },
+            {
+              id: 'window-close-to-tray',
+              type: 'checkbox',
+              checked: tray.isCloseToTray(),
+              label: text('Minimize to Tray on Close'),
+              click: item => tray.setCloseToTray(item.checked),
+            },
+            separator,
+          ] : []),
+          ...(windows ? [role('close', 'Close')]
             : [role('zoom', 'Zoom'), separator, role('front', 'Bring All to Front')]),
         ] },
       ]));
+      tray?.refresh();
     }
     function setMenu(updates) {
       updateMenu = updates;
@@ -440,6 +479,48 @@ else {
       renderMenu();
     }
     language = languageController(app, profile, ipcMain, renderMenu);
+    tray = trayController({
+      Tray,
+      Menu,
+      nativeImage,
+      profile,
+      iconCandidates: [join(process.resourcesPath, 'tray.ico'), join(__dirname, 'tray.ico')],
+      title: 'Rho',
+      windows,
+      text,
+      getStatus: () => currentServiceStatus,
+      hasVisibleWindow: () => [...workspaces.keys()].some(win => !win.isDestroyed() && win.isVisible()),
+      onShow: () => {
+        const recent = [...workspaces.keys()].at(-1);
+        if (recent && !recent.isDestroyed()) {
+          if (recent.isMinimized()) recent.restore();
+          recent.show();
+          recent.focus();
+          tray.refresh();
+        } else if (cli) {
+          void openWorkspace();
+        }
+      },
+      onHide: () => {
+        for (const win of workspaces.keys()) if (!win.isDestroyed()) win.hide();
+        tray.refresh();
+      },
+      onOpenFolder: () => { if (cli) void chooseProject(); },
+      onNewWindow: () => { if (cli) void openWorkspace(undefined, undefined, { forceNewWindow: true }); },
+      onReconnect: () => {
+        const recent = [...workspaces.keys()].at(-1);
+        if (cli) void openWorkspace(undefined, recent && !recent.isDestroyed() ? recent : undefined);
+      },
+      onRestartService: () => void restartLocalService(),
+      onOpenLog: openServiceLog,
+      onQuitWindow: () => {
+        tray.markQuitting();
+        app.quit();
+      },
+      onStopServiceAndQuit: () => void stopLocalServiceAndQuit(),
+      onPrefsChanged: () => renderMenu(),
+    });
+    tray.ensure();
     chrome = chromeController({
       nativeTheme, screen, profile, ipcMain, windows,
       showMenu: win => Menu.getApplicationMenu()?.popup({

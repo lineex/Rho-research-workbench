@@ -60,6 +60,15 @@ const chinese = {
   'Stop & Quit': '停止并退出',
   'Could not restart the local Rho service.': '无法重启本地 Rho 服务。',
   'Could not stop the local Rho service.': '无法停止本地 Rho 服务。',
+  'Connected Rho {0} (PID {1})': '已连接 Rho {0}（PID {1}）',
+  '{0} {1} · Running (PID {2})': '{0} {1} · 运行中（PID {2}）',
+  '{0} {1} · Running': '{0} {1} · 运行中',
+  '{0} · Connecting to service…': '{0} · 正在连接本地服务…',
+  '{0} · Idle': '{0} · 空闲',
+  'Hide to Tray': '隐藏到托盘',
+  'Minimize to Tray on Close': '关闭窗口时最小化到托盘',
+  'Open Projects Folder': '打开项目根目录',
+  'Quit Window (Keep Service Running)': '退出界面（保留后台服务）',
 };
 
 function systemLanguage(tag) {

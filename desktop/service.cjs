@@ -61,7 +61,7 @@ async function connect(cli, folder, previousState) {
   const value = await projectList(origin);
   const projects = new Set(value.filter(p => !p.missingRoot).map(p => p.id));
   if (folder && !projects.has(project)) throw new Error('The folder is unavailable.');
-  return { origin, projects, project, state: status.state, version: status.version };
+  return { origin, projects, project, state: status.state, version: status.version, pid: status.pid };
 }
 
 function localPage(url, origin) {

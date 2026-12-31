@@ -28,6 +28,7 @@ const { values } = parseArgs({
     plugins: { type: 'string' },
     'core-binary': { type: 'string' },
     out: { type: 'string' },
+    'release-version': { type: 'string' },
     'skip-build': { type: 'boolean', default: false },
     'skip-test': { type: 'boolean', default: false },
     'allow-dirty': { type: 'boolean', default: false },
@@ -145,6 +146,7 @@ async function main() {
   const components = read(path.join(root, 'components.json'));
   const rhoVersion = rhoPkg.version;
   const desktopVersion = desktopPkg.version;
+  const releaseVersion = values['release-version'] || rhoVersion;
   const coreCommit = components.core.commit;
 
   const runtimeCandidates = [
@@ -158,7 +160,7 @@ async function main() {
   const pluginRoot = path.resolve(values.plugins ?? path.join(root, '..', 'Rho-plugins-integrated'));
   assert.ok(fs.existsSync(path.join(pluginRoot, 'scripts/pack.mjs')), `Plugins repo missing at ${pluginRoot}`);
 
-  const outDir = path.resolve(values.out ?? path.join(root, 'work', 'win-desktop-release', `v${rhoVersion}`));
+  const outDir = path.resolve(values.out ?? path.join(root, 'work', 'win-desktop-release', `v${releaseVersion}`));
   const cacheRoot = path.join(root, 'work', 'win-desktop-release', 'core-cache');
   const workDir = fs.mkdtempSync(path.join(tmpdir(), 'rho-win-release-'));
 
@@ -389,8 +391,8 @@ async function main() {
     }
 
     await fsp.mkdir(outDir, { recursive: true });
-    const setupName = `Rho-Research-Workbench-${rhoVersion}-win32-x64-Setup.exe`;
-    const portableName = `Rho-Research-Workbench-${rhoVersion}-win32-x64-Portable.zip`;
+    const setupName = `Rho-Research-Workbench-${releaseVersion}-win32-x64-Setup.exe`;
+    const portableName = `Rho-Research-Workbench-${releaseVersion}-win32-x64-Portable.zip`;
     const setupDest = path.join(outDir, setupName);
     const portableDest = path.join(outDir, portableName);
 

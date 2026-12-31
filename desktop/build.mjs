@@ -44,7 +44,7 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
       appId: 'org.yulab.rho.desktop',
       electronDist: runtime.electronDist,
       directories: { output },
-      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs',
+      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'tray.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs',
         'windows-node.cjs', 'updates.cjs', 'compatibility.cjs'],
       publish: feed ? { provider: 'generic', url: feed, channel: 'latest' } : null,
       artifactName: windows ? 'Rho-${version}-win32-x64.${ext}' : 'Rho-${version}-${arch}.${ext}',
@@ -62,6 +62,7 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
       },
       async afterPack({ appOutDir, packager }) {
         const resources = join(appOutDir, windows ? 'resources' : 'Rho.app/Contents/Resources');
+        if (windows) cpSync(join(desktop, 'tray.ico'), join(resources, 'tray.ico'));
         const service = join(resources, 'service');
         for (const name of ['LICENSE', 'LICENSES.chromium.html'])
           cpSync(join(runtime.electronDist, name), join(resources, name === 'LICENSE' ? 'ELECTRON-LICENSE' : name));
