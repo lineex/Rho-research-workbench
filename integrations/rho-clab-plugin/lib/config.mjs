@@ -13,6 +13,18 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+function validateZoteroMcpUrl(raw) {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'disabled' || trimmed.toLowerCase() === 'none') return null;
+  let parsed;
+  try { parsed = new URL(trimmed); } catch { throw new Error(`无效的 Zotero MCP URL：${trimmed}`); }
+  if (parsed.username || parsed.password) throw new Error('安全限制：Zotero MCP URL 不允许内嵌凭据。');
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopback(parsed.hostname))) {
+    throw new Error('安全限制：非本机回环地址的 Zotero MCP URL 必须使用 HTTPS。');
+  }
+  return parsed.toString().replace(/\/+$/, '');
+}
+
 export const AGENT_ID_PATTERN = /^[a-zA-Z0-9._-]{1,120}$/;
 export const PROFILE_NAME_PATTERN = /^[a-zA-Z0-9._-]{1,64}$/;
 export const DEFAULT_TIMEOUT_MS = 12000;
@@ -145,6 +157,13 @@ export function validateConfig(raw) {
   if (raw.defaultTimeoutMs !== undefined) {
     out.defaultTimeoutMs = clampTimeout(raw.defaultTimeoutMs);
   }
+  if (typeof raw.executionEngine === 'string' && ['auto', 'standalone', 'clab'].includes(raw.executionEngine.trim())) {
+    out.executionEngine = raw.executionEngine.trim();
+  }
+  if (typeof raw.zoteroMcpUrl === 'string') {
+    const normalized = validateZoteroMcpUrl(raw.zoteroMcpUrl);
+    out.zoteroMcpUrl = normalized ?? '';
+  }
   return out;
 }
 
@@ -217,6 +236,8 @@ export function resolveProfileFromRaw(raw, requestedProfile) {
     workspaceToken: raw.workspaceToken,
     clabDataDir: raw.clabDataDir,
     defaultTimeoutMs: raw.defaultTimeoutMs,
+    executionEngine: raw.executionEngine,
+    zoteroMcpUrl: raw.zoteroMcpUrl,
     ...entry,
   };
   const validated = validateConfig(merged);
@@ -614,6 +635,22 @@ export async function updateNonSecretSettings(patch, options = {}) {
   if (patch.defaultTimeoutMs !== undefined) {
     container.defaultTimeoutMs = clampTimeout(patch.defaultTimeoutMs);
   }
+  if (patch.executionEngine !== undefined) {
+    const eng = String(patch.executionEngine ?? '').trim();
+    if (!['auto', 'standalone', 'clab'].includes(eng)) {
+      throw new Error('executionEngine 必须是 auto / standalone / clab。');
+    }
+    container.executionEngine = eng;
+  }
+  if (patch.zoteroMcpUrl !== undefined) {
+    const z = String(patch.zoteroMcpUrl ?? '').trim();
+    if (!z) {
+      delete container.zoteroMcpUrl;
+    } else {
+      const normalized = validateZoteroMcpUrl(z);
+      container.zoteroMcpUrl = normalized ?? 'disabled';
+    }
+  }
 
   await atomicWriteJson(filename, next);
   return sanitizeConfigForDisplay(next, filename, targetProfile ?? next.activeProfile ?? 'default');
@@ -636,6 +673,8 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       hasWorkspaceToken: false,
       clabDataDir: null,
       defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
+      executionEngine: 'auto',
+      zoteroMcpUrl: null,
       validationError: null,
     };
   }
@@ -660,6 +699,8 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       hasWorkspaceToken: Boolean(resolved.workspaceToken),
       clabDataDir: resolved.clabDataDir ?? null,
       defaultTimeoutMs: resolved.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS,
+      executionEngine: resolved.executionEngine ?? 'auto',
+      zoteroMcpUrl: resolved.zoteroMcpUrl !== undefined ? resolved.zoteroMcpUrl : null,
       validationError: null,
     };
   } catch (error) {
@@ -681,6 +722,8 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       hasWorkspaceToken: typeof entry.workspaceToken === 'string' && entry.workspaceToken.trim().length > 0,
       clabDataDir: typeof entry.clabDataDir === 'string' ? entry.clabDataDir.trim() || null : null,
       defaultTimeoutMs: clampTimeout(entry.defaultTimeoutMs),
+      executionEngine: ['auto', 'standalone', 'clab'].includes(entry.executionEngine) ? entry.executionEngine : 'auto',
+      zoteroMcpUrl: typeof entry.zoteroMcpUrl === 'string' ? entry.zoteroMcpUrl.trim() : null,
       validationError: error instanceof Error ? error.message : String(error),
     };
   }

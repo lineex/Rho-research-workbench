@@ -1,99 +1,55 @@
-# Clab 多智能体协作插件 · Clab for Rho
+# Rho 原生多智能体执行引擎插件 (`lineex.clab` v4.0.0)
 
-`lineex.clab` · `1.0.1` · [MIT](LICENSE) · [English](#english) · [返回工作台](../../README.md)
+面向 Rho 的**原生多智能体执行引擎与科研协作工作台**。插件内置零依赖 ACP v1 多智能体调度内核，直接驱动本机已安装的 AI CLI（Codex、Antigravity、DeepSeek Harness、Gemini、Claude ACP、OpenCode、Kimi 等），并直连本机 **Zotero MCP (`http://127.0.0.1:23120/mcp`)** 实现文献全文/语义检索与逐字证据核验。
 
-本目录是 Rho 的可选插件，包含工作台视图、路由 Skill 和 ACP 对话程序。[Clab](https://github.com/Rimagination/clab) 及其模型客户端需要单独安装并配置。本插件不随 Rho 自动启用。
+## 核心能力
 
-## 选择入口
+### 1. 原生 ACP v1 多智能体执行引擎
+- **自动 CLI 发现与运行时体检**：读取本机 Rho Agent 配置与 PATH/用户目录，自动识别可用 ACP CLI、默认模型、可用模型列表、厂商归属与权限能力（绝不递归调用自身，绝不泄露 API Key 或令牌）。
+- **弹性流式调度**：支持流式文本与工具事件透传、空闲与总时长双看门狗、无人值守只读工具自动放行与写操作自动拦截、Windows 安全命令转义及进程树干净清理。
+- **10 种实时多轮互评编排 (`team-chat`)**：
+  - `discussion`（自由讨论：独立思考 → 相互质询回应 → 共识收敛）
+  - `debate`（正反两轮互辩 + 中立主审裁决）
+  - `relay`（顺序接力深化）
+  - `leader`（主控拆解分工 + 并行执行 + 汇总）
+  - `supervisor`（主控分工 + 独立验收评分 + 精准返工 + 汇总）
+  - `broadcast`（并行独立方案对比）
+  - `blind-review`（跨厂商隔离盲审 + 注入围栏）
+  - `review`（事实 / 结构 / 语言 / 复现分维度评审）
+  - `ai-cross`（跨厂商交叉复核）
+  - `dispatch`（简单问题或 `@成员名` 单人直答 / 复杂议题自动召集团队互评）
+- **交互式控制**：后台非阻塞运行、运行中实时引导（`steer`）、原会话追问与 `@成员名` 定向回复（`send`）、每轮自动保存检查点（`rho-cp-*`）与中断断点恢复（`recovery`）。
 
-- **在原 Rho 对话里按需协作**：启用插件，连接 Clab 的 A2A 节点，再新建支持 Rho 工具的 Agent 对话。[路由 Skill](SKILL.md) 提示 Agent 直接处理简单问题，复杂规划、方案比较、盲审和知识查证按需委派。是否调用取决于 Agent、权限和连接状态。
-- **打开插件面板**：在本机 **插件 → Clab 多智能体工作台** 中检查连接、选择成员、派发任务、查看进度、查询知识库或检查工作区。面板可独立使用。
-- **让 Clab 直接回答**：另行注册下文的 ACP 程序，然后在新对话中选择它。ACP 和 A2A 是两种接入方式；安装插件不会自动注册 ACP。
+### 2. 自主 4 阶段深度研究 (`deep-research`)
+- `research-plan`（自动先查 Zotero MCP 文献库）→ 并行 `research-search`（沉淀结构化证据台账）→ 独立 `research-review`（发现缺口自动定向补查）→ `research-report`（溯源报告并沉淀至黑板与记忆库）；支持后台 `stop` 与断点 `resume`。
 
-## 安装与更新 / Install and update
+### 3. Zotero MCP 文献知识库与逐字证据核验 (`knowledge-query` / `kb-manage` / `evidence-verify`)
+- 默认直连 `http://127.0.0.1:23120/mcp`（可通过设置调整 `zoteroMcpUrl`）：
+  - 并行融合 Zotero 全文缓存库、语义向量库、PDF 高亮/批注以及多智能体历史会话与长期记忆库；支持收藏夹与年份区间过滤。
+  - `evidence-verify` 逐条核验文稿论断与逐字引文，输出 `verified` / `partial` / `quote_mismatch` / `unverified` 与 `zotero://` 直达链接。
+  - `kb-manage` 支持浏览收藏夹、查看文献详情/全文/批注、导出 CSL/BibTeX 引文、写回 Zotero 笔记，以及离线项目文档索引回退。
 
-先按[工作台说明](../../README.md#快速开始)构建同级插件和应用，并保持示例服务运行。另开终端，**从本仓库根目录**运行。`test` 使用已构建的同级 `Rho-plugins-integrated` 中的 ACP 驱动、临时配置和模拟服务。使用其他服务时替换下列连接文件路径。
+### 4. 共享黑板、长期记忆治理与检查点分叉 (`blackboard-manage`)
+- 支持钉选决策/未决/备注（`pin`）、归档至本地持久化记忆库 MemStore（`archive`）、冲突裁决（`resolve`）、相似度去重整合（`memstore-consolidate`）、反思提炼（`memstore-reflect`）及从任意检查点分叉新会话（`checkpoint-fork`）。
 
-Build the sibling plugins and the app using the [quick start](../../README.en.md#quick-start). Keep the example service running. Use a second terminal **at the repository root**. Tests need the built ACP driver from the sibling `Rho-plugins-integrated` checkout; they use temporary profiles and simulated peers. Replace the connection path for a different service.
+### 5. 原生对话面板集成（ACP）
+- 在 Rho 对话面板直接选择多智能体执行引擎入口（Windows 为 `bin/clab-acp.cmd`，Node 为 `bin/clab-acp.mjs`）。
+- 支持自然语言自动拉起多智能体互评团队，以及 `/discussion`、`/debate`、`/relay`、`/leader`、`/supervisor`、`/compare`、`/blind-review`、`/review`、`/cross`、`/kb`、`/verify`、`/board`、`/agents`、`/status` 等全部快捷指令。
 
-```sh
-npm --prefix integrations/rho-clab-plugin ci
-npm --prefix integrations/rho-clab-plugin test
-node dist/cli.js plugin check ./integrations/rho-clab-plugin
+## 本地数据存储路径
+- **Windows**：`%APPDATA%\Rho\plugins\`（包含 `lineex.clab.json`、`standalone-sessions/`、`standalone-tasks/`、`standalone-research/`、`standalone-data/`）
+- **macOS / Linux**：`~/Library/Application Support/Rho/plugins/` 或 `${XDG_CONFIG_HOME:-~/.config}/rho/plugins/`
+
+## 安全边界
+- 规划、盲审、复核与深度研究锁定只读 `plan` 模式，无人值守下自动拒绝文件写入与破坏性命令。
+- Zotero MCP 等外部端点仅允许本机回环 HTTP 或远端 HTTPS，严禁 URL 内嵌凭据，所有日志与返回结果严格脱敏。
+
+## 验证与测试
+
+```powershell
+# 运行全部单元测试
+npm test
+
+# Rho 静态清单 + 运行时干跑校验
+node D:\software\Rho\work\rho-integrated-0.5.38\dist\cli.js plugin check .
 ```
-
-首次安装 / First installation:
-
-```sh
-node dist/cli.js plugin add ./integrations/rho-clab-plugin --connection ../trial-state/connection.json
-node dist/cli.js plugin list --connection ../trial-state/connection.json
-```
-
-已有 `lineex.clab` 时用更新命令代替 `add`，再重开面板。若处于禁用状态，在插件页启用。
-For an existing installation, use `update` instead of `add`, then reopen the panel. Enable it in Plugins if disabled.
-
-```sh
-node dist/cli.js plugin update lineex.clab --source ./integrations/rho-clab-plugin --connection ../trial-state/connection.json
-```
-
-## 连接与使用
-
-1. 启动 Clab Desktop，确认成员已登录、能独立回答。在 Clab 中打开 A2A 节点，再在 Rho 插件面板点 **一键同步本机 Clab A2A**。确认目标节点、默认 Agent 和团队。这个操作会更新本机插件配置，令牌由主机直接读取。不要把令牌粘贴进对话。
-2. 分别检查 A2A 与 Workspace 的状态。本机 Workspace 可通过 Clab 数据目录中的 `harness-token.json` 发现；自定义目录可在启动前设置 `CLAB_DATA_DIR`。A2A 在线不代表工作区或每个成员在线。仅回环地址支持 HTTP；远端使用 HTTPS。
-3. 新建普通 Rho 对话，试问：“请用 Clab 只读比较两个分析方案，列出各自的假设和缺失数据处理差异。”在任务面板核对成员和结果。遇到超时，按已有任务 ID 继续查询，不重新提交。
-4. 如需原生对话，在 **Agents → 添加 Agent** 中指定程序 `node`，唯一参数填 `integrations/rho-clab-plugin/bin/clab-acp.mjs` 的**绝对路径**。Windows 也可用 `bin/clab-acp.cmd`，默认从 PATH 找 Node，`RHO_NODE` 可指定可执行文件。保留源码目录和依赖；移动目录后更新注册命令。
-5. 在 Clab 对话输入 `/status`、`/agents` 核对连接与成员，再试 `/kb 研究设计`、`/compare 问题`、`/blind-review 材料` 或 `/cross-check 结论`。
-
-**调度与权限**：工作区每轮重新核对成员。普通团队仅剩一位合适成员时，优先在原群定向回答，保留原团队。缺少 Git 提交时，需要并行工作区的普通任务按顺序接力，后续成员可见前序结果。盲审或交叉复核所需成员不足时会提示，不把接力当成独立评审。只有明确未派发、已收到失败终帧且没有执行迹象时，才尝试一次单成员恢复。取消、断流或出现审批后不自动重发。
-
-A2A 委派固定使用只读 `plan`。建议仅发送当前问题和项目路径，允许读取项目，写入或执行另行确认。ACP 可带入工作区上下文，遵循所选客户端的权限模式。请先确认材料允许发往所选节点和模型服务。只安装可信插件，主机程序拥有当前系统用户的权限。
-
-## 14 个操作 / 14 operations
-
-| 操作 / Operation | 用途 / Purpose |
-| --- | --- |
-| `status` | 探测配置、A2A 和工作区 / Probe configuration, A2A and Workspace |
-| `sync-local-clab` | 从本机 Clab 同步连接 / Import local Clab pairing settings |
-| `update-settings` | 调整非密钥配置 / Change non-secret preferences |
-| `list-agents` | 查看成员和就绪状态 / Inspect members and readiness |
-| `submit-plan` | 单人只读规划、解释或核查 / Delegate a read-only task to one agent |
-| `delegate-team` | 按模式派发 1–4 个任务 / Delegate 1–4 tasks depending on the mode |
-| `task-status` | 查询单个任务 / Inspect one task |
-| `wait-task` | 限时等候单个任务 / Wait for one task with a timeout |
-| `wait-batch` | 限时等候一批任务 / Wait for a batch with a timeout |
-| `list-tasks` | 查看任务记录 / List task records |
-| `cancel-task` | 请求取消任务或批次 / Request task or batch cancellation |
-| `knowledge-query` | 检索知识、证据和记忆 / Query knowledge, evidence and memory |
-| `workspace-inspect` | 检查本地会话、黑板和研究进度 / Inspect sessions, blackboards and research progress |
-| `deep-research` | 启动、停止、恢复工作区研究 / Start, stop or resume workspace research |
-
-团队模式 / Team modes: `compare`, `blind-review`, `review`, `cross-check`, `debate`, `split`. [协作示例 / Examples](skills/collaboration-patterns.md) · [接口清单 / Manifest](rho-plugin.json)
-
-A2A 的 `compare`、`blind-review` 和 `debate` 至少需要两位成员。`review` 和 `cross-check` 可指定单人，但单人结果不代表多方独立验证。`split` 接受 1–4 条分工。
-
-In A2A, `compare`, `blind-review` and `debate` require at least two agents. `review` and `cross-check` accept a single agent, but one answer is not independent corroboration. `split` accepts 1–4 assignments.
-
-## 本机配置 / Local configuration
-
-| 系统 / OS | 路径 / Path |
-| --- | --- |
-| Windows | `%APPDATA%\Rho\plugins\lineex.clab.json` |
-| macOS | `~/Library/Application Support/Rho/plugins/lineex.clab.json` |
-| Linux | `${XDG_CONFIG_HOME:-~/.config}/rho/plugins/lineex.clab.json` |
-
-配置包含 `baseUrl`、`agentId`、`token`，可选 `defaultAgents`、`workspaceUrl`、`profiles`、`activeProfile`。请保护配置及同目录下的会话、批次文件，不要提交到 Git。
-The configuration contains `baseUrl`, `agentId` and `token`; optional settings include `defaultAgents`, `workspaceUrl`, `profiles` and `activeProfile`. Keep it and the adjacent session and batch files private and out of Git.
-
-## English
-
-This optional integration provides a panel, a [routing Skill](SKILL.md) and an ACP adapter. Install [Clab](https://github.com/Rimagination/clab) and configure its model clients separately. Follow the bilingual installation commands above. Installing the plugin does not register an ACP agent.
-
-1. **Connect.** Start Clab Desktop, sign in to each client and verify that it can answer. Enable Clab A2A. In Rho, open **Plugins → Clab Workbench** and sync local A2A settings. The host reads the pairing token directly and updates the local plugin profile. Check the destination, default agent and team. Keep tokens out of chat.
-2. **Verify both services.** Workspace can be discovered through `harness-token.json` in the Clab data directory. Set `CLAB_DATA_DIR` before launch for a custom location. A healthy A2A node does not prove that Workspace or individual members are ready. HTTP is for loopback only; use HTTPS remotely.
-3. **Delegate from Rho.** Start a new conversation with a tool-capable agent. The Skill suggests handling simple requests locally and delegating complex planning, comparisons, reviews and knowledge searches when appropriate. Routing depends on the agent, permissions and connectivity. Try “Use Clab to compare these analysis plans and their missing-data assumptions, read-only.” Inspect progress in the panel. Poll the existing task ID after a timeout rather than resubmitting.
-4. **Chat directly.** In **Agents → Add an Agent**, use `node` with the **absolute path** to `integrations/rho-clab-plugin/bin/clab-acp.mjs` as its only argument. On Windows, `bin/clab-acp.cmd` uses Node on PATH or the executable in `RHO_NODE`. Keep the source and dependencies in place. Update the command if you move them.
-5. **Check the roster.** Select Clab in a new chat. Try `/status`, `/agents`, `/kb study design`, `/compare question`, `/blind-review material` or `/cross-check claim`.
-
-**Dispatch.** Workspace rechecks availability and permissions each turn. If only one eligible member remains for an ordinary question, the original team can receive a directed reply without changing the saved team. Without a Git commit, ordinary requests needing parallel worktrees use a serial relay. Later members see earlier answers. Independent reviews and cross-checks report insufficient membership instead of substituting a relay. A single-member retry requires explicit non-dispatch, a terminal failure and no sign of execution. Cancellation, an interrupted stream or an approval request prevents automatic replay.
-
-**Permissions.** A2A delegation requests read-only `plan` mode. Limit automatic delegation to the question and project path, allow project reads and require separate confirmation for writes or commands. ACP can include workspace context and follows the selected client's permissions. Check data-sharing rules for the node and model provider. Only install trusted plugins: the host runs with your OS account's permissions.

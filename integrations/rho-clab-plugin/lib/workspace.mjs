@@ -462,3 +462,207 @@ export async function resumeWorkspaceDeepResearch(wsConfig, sessionId) {
     timeoutMs: 6000,
   });
 }
+
+// ── Clab 0.2.4 / 0.2.4.1 Workspace Intelligence, Governance & Steering APIs ──
+
+export async function fetchWorkspaceTaskBoard(wsConfig) {
+  return wsJson(wsConfig, '/api/task-board', { timeoutMs: 6000 });
+}
+
+export async function fetchWorkspaceMetrics(wsConfig) {
+  const [overview, usage, quotas] = await Promise.all([
+    wsJson(wsConfig, '/api/metrics/overview', { timeoutMs: 6000 }).catch(() => null),
+    wsJson(wsConfig, '/api/metrics/usage', { timeoutMs: 6000 }).catch(() => null),
+    wsJson(wsConfig, '/api/metrics/quotas', { timeoutMs: 5000 }).catch(() => null),
+  ]);
+  return { overview, usage, quotas };
+}
+
+export async function fetchWorkspaceLibrary(wsConfig, options = {}) {
+  const q = typeof options.query === 'string' && options.query.trim() ? options.query.trim() : '';
+  const limit = Math.min(30, Math.max(1, Math.floor(Number(options.limit) || 12)));
+  const [stats, kgStats, papersRes] = await Promise.all([
+    wsJson(wsConfig, '/api/library/stats', { timeoutMs: 5000 }).catch(() => null),
+    wsJson(wsConfig, '/api/library/kg/stats', { timeoutMs: 5000 }).catch(() => null),
+    wsJson(
+      wsConfig,
+      `/api/library/papers?limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+      { timeoutMs: 6000 },
+    ).catch(() => ({ papers: [] })),
+  ]);
+  let evidence = null;
+  let kgNodes = null;
+  if (q) {
+    const [evRes, kgRes] = await Promise.all([
+      wsJson(wsConfig, '/api/library/evidence/search', {
+        method: 'POST',
+        body: { q, limit, ...(options.paperId ? { paperId: options.paperId } : {}) },
+        timeoutMs: 10000,
+      }).catch(() => null),
+      wsJson(wsConfig, `/api/library/kg/search?q=${encodeURIComponent(q)}&limit=${limit}`, { timeoutMs: 5000 }).catch(() => null),
+    ]);
+    evidence = evRes;
+    kgNodes = Array.isArray(kgRes?.nodes) ? kgRes.nodes : null;
+  }
+  return {
+    stats,
+    kgStats,
+    papers: Array.isArray(papersRes?.papers) ? papersRes.papers : [],
+    ...(evidence ? { evidence } : {}),
+    ...(kgNodes ? { kgNodes } : {}),
+  };
+}
+
+export async function verifyWorkspaceEvidence(wsConfig, claims) {
+  const clean = (Array.isArray(claims) ? claims : [])
+    .slice(0, 50)
+    .map(c => ({
+      claim: String(c?.claim ?? '').trim(),
+      ...(typeof c?.quote === 'string' && c.quote.trim() ? { quote: c.quote.trim() } : {}),
+      ...(Array.isArray(c?.spanIds) && c.spanIds.length ? { spanIds: c.spanIds.map(String) } : {}),
+    }))
+    .filter(c => c.claim);
+  if (clean.length === 0) throw new Error('claims 不能为空。');
+  return wsJson(wsConfig, '/api/library/evidence/verify', {
+    method: 'POST',
+    body: { claims: clean },
+    timeoutMs: 15000,
+  });
+}
+
+export async function fetchWorkspaceMemstore(wsConfig, options = {}) {
+  const params = new URLSearchParams();
+  if (options.status) params.set('status', String(options.status));
+  if (options.scope) params.set('scope', String(options.scope));
+  if (options.type) params.set('type', String(options.type));
+  if (options.query) params.set('q', String(options.query));
+  params.set('limit', String(Math.min(100, Math.max(1, Math.floor(Number(options.limit) || 30)))));
+
+  const [summary, listRes, conflictsRes, contextRes] = await Promise.all([
+    wsJson(wsConfig, '/api/memstore/summary', { timeoutMs: 5000 }).catch(() => null),
+    wsJson(wsConfig, `/api/memstore?${params.toString()}`, { timeoutMs: 6000 }).catch(() => ({ memories: [] })),
+    wsJson(wsConfig, '/api/memstore/conflicts', { timeoutMs: 5000 }).catch(() => ({ conflicts: [] })),
+    options.cwd
+      ? wsJson(
+          wsConfig,
+          `/api/memstore/context?cwd=${encodeURIComponent(options.cwd)}&intent=${encodeURIComponent(options.intent || 'startup')}${options.query ? `&q=${encodeURIComponent(options.query)}` : ''}`,
+          { timeoutMs: 5000 },
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  return {
+    summary,
+    memories: Array.isArray(listRes?.memories) ? listRes.memories : [],
+    conflicts: Array.isArray(conflictsRes?.conflicts) ? conflictsRes.conflicts : [],
+    ...(contextRes ? { context: contextRes.injection ?? contextRes } : {}),
+  };
+}
+
+export async function fetchWorkspaceTimeline(wsConfig, sessionId) {
+  const sid = encodeURIComponent(sessionId);
+  const [timeline, highlights, checkpoints, recovery] = await Promise.all([
+    wsJson(wsConfig, `/api/agent-messages/timeline?sessionId=${sid}`, { timeoutMs: 5000 }).catch(() => null),
+    wsJson(wsConfig, `/api/sessions/${sid}/task-highlights`, { timeoutMs: 5000 }).catch(() => null),
+    wsJson(wsConfig, `/api/run-checkpoints?sessionId=${sid}`, { timeoutMs: 5000 }).catch(() => ({ checkpoints: [] })),
+    wsJson(wsConfig, `/api/group-chat/recovery?sessionId=${sid}`, { timeoutMs: 4000 }).catch(() => null),
+  ]);
+  return {
+    sessionId,
+    timeline,
+    highlights,
+    checkpoints: Array.isArray(checkpoints?.checkpoints) ? checkpoints.checkpoints : [],
+    recovery,
+  };
+}
+
+export async function fetchWorkspaceRuntimes(wsConfig) {
+  const [runtimes, customAcp, schedules] = await Promise.all([
+    wsJson(wsConfig, '/api/agent-runtimes', { timeoutMs: 5000 }).catch(() => ({ runtimes: [] })),
+    wsJson(wsConfig, '/api/agents/custom-acp', { timeoutMs: 5000 }).catch(() => ({ agents: [] })),
+    wsJson(wsConfig, '/api/schedules', { timeoutMs: 5000 }).catch(() => ({ tasks: [] })),
+  ]);
+  return {
+    runtimes: Array.isArray(runtimes?.runtimes) ? runtimes.runtimes : [],
+    customAcp: Array.isArray(customAcp?.agents) ? customAcp.agents : [],
+    schedules: Array.isArray(schedules?.tasks) ? schedules.tasks : [],
+    timeZone: schedules?.timeZone ?? null,
+  };
+}
+
+export async function fetchWorkspaceVerify(wsConfig, options = {}) {
+  const cwd = options.cwd ? path.resolve(options.cwd) : '';
+  const [commands, results] = await Promise.all([
+    cwd ? wsJson(wsConfig, `/api/verify/commands?cwd=${encodeURIComponent(cwd)}`, { timeoutMs: 6000 }).catch(() => null) : Promise.resolve(null),
+    options.sessionId
+      ? wsJson(wsConfig, `/api/verify/results?sessionId=${encodeURIComponent(options.sessionId)}`, { timeoutMs: 5000 }).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  return { cwd: cwd || null, commands, results };
+}
+
+export async function fetchWorkspaceGroupRecovery(wsConfig, sessionId) {
+  return wsJson(wsConfig, `/api/group-chat/recovery?sessionId=${encodeURIComponent(sessionId)}`, { timeoutMs: 5000 });
+}
+
+export async function adjustWorkspaceGroupChat(wsConfig, { sessionId, roundId, action = 'steer', text, taskId }) {
+  const body = {
+    sessionId,
+    roundId,
+    action,
+    ...(action === 'steer' ? { text: String(text ?? '').trim() } : {}),
+    ...(action === 'stop' && taskId ? { taskId: String(taskId) } : {}),
+  };
+  return wsJson(wsConfig, '/api/group-chat/adjust', {
+    method: 'POST',
+    body,
+    timeoutMs: 8000,
+  });
+}
+
+export async function pinWorkspaceBlackboard(wsConfig, { sessionId, kind, text }) {
+  return wsJson(wsConfig, '/api/blackboard/pin', {
+    method: 'POST',
+    body: { sessionId, kind, text },
+    timeoutMs: 6000,
+  });
+}
+
+export async function archiveWorkspaceBlackboard(wsConfig, { sessionId }) {
+  return wsJson(wsConfig, '/api/blackboard/archive', {
+    method: 'POST',
+    body: { sessionId },
+    timeoutMs: 6000,
+  });
+}
+
+export async function resolveWorkspaceBlackboard(wsConfig, { sessionId, version }) {
+  return wsJson(wsConfig, '/api/blackboard/resolve', {
+    method: 'POST',
+    body: { sessionId, version: Math.floor(Number(version)) },
+    timeoutMs: 6000,
+  });
+}
+
+export async function consolidateWorkspaceMemstore(wsConfig) {
+  return wsJson(wsConfig, '/api/memstore/consolidate', {
+    method: 'POST',
+    body: {},
+    timeoutMs: 10000,
+  });
+}
+
+export async function reflectWorkspaceMemstore(wsConfig, options = {}) {
+  return wsJson(wsConfig, '/api/memstore/reflect', {
+    method: 'POST',
+    body: options.sessionId ? { sessionId: options.sessionId } : {},
+    timeoutMs: 15000,
+  });
+}
+
+export async function forkWorkspaceCheckpoint(wsConfig, checkpointId) {
+  return wsJson(wsConfig, `/api/run-checkpoints/${encodeURIComponent(checkpointId)}/fork`, {
+    method: 'POST',
+    body: {},
+    timeoutMs: 8000,
+  });
+}

@@ -1,13 +1,9 @@
 {
   "name": "rho-plugin-lineex.clab",
-  "version": "1.0.3",
-  "description": "Best-in-class Rho plugin bridging Rimagination/clab A2A, multi-agent collaboration patterns, knowledge gateway, and local workspace inspection.",
+  "version": "4.0.0",
+  "description": "Native multi-agent execution engine plugin for Rho: built-in ACP v1 stdio orchestrator (10 collaboration modes), autonomous 4-phase deep research, Zotero MCP knowledge base & verbatim evidence verification, persistent MemStore, and run checkpoint forking.",
   "type": "module",
   "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/Rimagination/clab"
-  },
   "engines": {
     "node": ">=20"
   },

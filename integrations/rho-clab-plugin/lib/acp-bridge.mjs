@@ -32,7 +32,10 @@ import {
 import {
   fetchWorkspaceAgents,
   fetchWorkspaceKnowledgeQuery,
+  fetchWorkspaceMetrics,
+  fetchWorkspaceTaskBoard,
   probeWorkspace,
+  verifyWorkspaceEvidence,
 } from './workspace.mjs';
 import {
   probeA2ANode,
@@ -43,20 +46,35 @@ import {
 } from './a2a.mjs';
 import { buildPlanPrompt, buildTeamJobs } from './protocols.mjs';
 import { canDispatch, planWorkspaceTurn, savedTeam } from './dispatch.mjs';
+import { discoverLocalAcpAgents, runLocalAcpTurn, sanitizeLocalAgentsForDisplay } from './local-acp.mjs';
+import { runStandaloneTeam } from './standalone-orchestrator.mjs';
+import { getStandaloneKbStatus, queryStandaloneKb, verifyStandaloneEvidence } from './standalone-kb.mjs';
+import { getStandaloneMetrics } from './standalone-memstore.mjs';
+import { getStandaloneTaskBoard } from './standalone-workspace.mjs';
+import { startStandaloneDeepResearch } from './standalone-research.mjs';
+import { probeZoteroMcp, queryZoteroKnowledge, resolveZoteroMcpUrl, verifyZoteroEvidence } from './zotero-mcp.mjs';
+import { configPath, readRawConfigFile, sanitizeConfigForDisplay } from './config.mjs';
 
 export const CLAB_ACP_VERSION = createRequire(import.meta.url)('../package.json').version;
 const MAX_STORED_SESSIONS = 64;
 
+export const CLAB_ENGINE_OPTIONS = Object.freeze([
+  { value: 'standalone', name: 'Native ACP Engine (内置执行引擎)', description: 'Rho 原生多智能体执行引擎，直连本机 Codex / Antigravity / DeepSeek Harness / Gemini ACP CLI' },
+  { value: 'auto', name: 'Auto (默认内置)', description: '优先使用内置多智能体执行引擎（支持可选外部工作区兼容）' },
+  { value: 'clab', name: 'External Bridge (可选外部节点)', description: '可选：通过自定义外部工作区节点转发执行' },
+]);
+
 export const CLAB_MODE_OPTIONS = Object.freeze([
   { value: 'direct', name: 'Auto / Direct', description: '单 Agent 直接对话；多 Agent 团队自动智能分派（dispatch）' },
-  { value: 'broadcast', name: 'Compare (Broadcast)', description: '并行多方案对比：团队成员独立作答并横向对比' },
-  { value: 'blind-review', name: 'Blind Review', description: '独立盲审：隔离原稿输入，多厂商独立评审' },
-  { value: 'review', name: '3-Lens Review', description: '三维度评审：事实核查 / 结构逻辑 / 语言表达' },
-  { value: 'ai-cross', name: 'Cross-Check', description: '跨厂商交叉复核：核验结论、公式与代码真伪' },
+  { value: 'discussion', name: 'Discussion', description: '自由讨论：成员先独立思考，再针对彼此论据提问与回应，由协调人归纳共识与分歧' },
   { value: 'debate', name: 'Debate', description: '正反辩论与收敛：多轮质询暴露方案风险' },
   { value: 'relay', name: 'Relay', description: '接力协作：按顺序分工交接推进复杂任务' },
   { value: 'leader', name: 'Leader', description: '主控汇总：由主控拆解任务、调度执行并汇总' },
   { value: 'supervisor', name: 'Supervisor', description: '督导协作：主控拆解与定验收标准 → 成员执行 → 验收返工 → 汇总' },
+  { value: 'broadcast', name: 'Compare (Broadcast)', description: '并行多方案对比：团队成员独立作答并横向对比' },
+  { value: 'blind-review', name: 'Blind Review', description: '独立盲审：隔离原稿输入，多厂商独立评审' },
+  { value: 'review', name: '3-Lens Review', description: '三维度评审：事实核查 / 结构逻辑 / 语言表达' },
+  { value: 'ai-cross', name: 'Cross-Check', description: '跨厂商交叉复核：核验结论、公式与代码真伪' },
 ]);
 
 export const CLAB_PERMISSION_OPTIONS = Object.freeze([
@@ -66,7 +84,7 @@ export const CLAB_PERMISSION_OPTIONS = Object.freeze([
 ]);
 
 export const CLAB_EFFORT_OPTIONS = Object.freeze([
-  { value: 'auto', name: 'Auto', description: '跟随 Clab / Agent 默认思考深度' },
+  { value: 'auto', name: 'Auto', description: '跟随成员默认思考深度' },
   { value: 'low', name: 'Low', description: '快速响应，轻量思考' },
   { value: 'medium', name: 'Medium', description: '速度与深度平衡' },
   { value: 'high', name: 'High', description: '复杂任务深度推理' },
@@ -74,22 +92,26 @@ export const CLAB_EFFORT_OPTIONS = Object.freeze([
 ]);
 
 export const CLAB_SLASH_COMMANDS = Object.freeze([
-  { name: 'team', description: '直接拉起多智能体团队相互沟通辩论（Clab debate）', input: { hint: '输入需要多智能体相互沟通讨论的问题' } },
-  { name: 'compare', description: '多 Agent 并行方案对比（Clab broadcast）', input: { hint: '输入要对比的问题或方案' } },
-  { name: 'blind-review', description: '跨厂商独立盲审（Clab blind-review）', input: { hint: '粘贴待审文稿或说明待审文件' } },
-  { name: 'review', description: '三维度深度评审：事实 / 结构 / 语言（Clab review）', input: { hint: '输入待评审内容' } },
-  { name: 'cross-check', description: '跨厂商交叉复核关键结论或代码（Clab ai-cross）', input: { hint: '输入待核验的结论或文件' } },
-  { name: 'debate', description: '多 Agent 正反辩论与收敛（Clab debate）', input: { hint: '输入需要权衡的技术/研究决策' } },
-  { name: 'relay', description: '多 Agent 接力协作（Clab relay）', input: { hint: '输入需分步接力的任务' } },
-  { name: 'leader', description: '主控带队拆解与汇总（Clab leader）', input: { hint: '输入复杂任务目标' } },
-  { name: 'supervisor', description: '督导模式：拆解、验收、返工与汇总（Clab supervisor）', input: { hint: '输入需要严格验收的复杂任务' } },
-  { name: 'kb', description: '检索 Clab 本地知识库（论文证据 / 会话 / 记忆）', input: { hint: '输入检索关键词' } },
-  { name: 'agents', description: '查看当前 Clab 本机就绪 Agent 名册', input: { hint: '' } },
-  { name: 'status', description: '检查 Clab 本地工作区与 A2A 节点连通状态', input: { hint: '' } },
+  { name: 'team', description: '直接拉起多智能体团队自由讨论与互评（discussion）', input: { hint: '输入需要多智能体相互沟通讨论的问题' } },
+  { name: 'discussion', description: '多 Agent 自由讨论：先独立思考，再互相提问回应并归纳共识', input: { hint: '输入开放式研究/架构讨论议题' } },
+  { name: 'debate', description: '多 Agent 正反辩论与主审收敛（debate）', input: { hint: '输入需要权衡的技术/研究决策' } },
+  { name: 'relay', description: '多 Agent 顺序接力协作（relay）', input: { hint: '输入需分步接力的任务' } },
+  { name: 'leader', description: '主控带队拆解与汇总（leader）', input: { hint: '输入复杂任务目标' } },
+  { name: 'supervisor', description: '督导模式：拆解、独立验收、返工与汇总（supervisor）', input: { hint: '输入需要严格验收的复杂任务' } },
+  { name: 'compare', description: '多 Agent 并行方案对比（broadcast）', input: { hint: '输入要对比的问题或方案' } },
+  { name: 'blind-review', description: '跨厂商独立盲审（blind-review）', input: { hint: '粘贴待审文稿或说明待审文件' } },
+  { name: 'review', description: '三维度深度评审：事实 / 结构 / 语言（review）', input: { hint: '输入待评审内容' } },
+  { name: 'cross-check', description: '跨厂商交叉复核关键结论或代码（ai-cross）', input: { hint: '输入待核验的结论或文件' } },
+  { name: 'kb', description: '检索 Zotero MCP 文献库、团队会话与长期记忆', input: { hint: '输入检索关键词' } },
+  { name: 'verify', description: '通过 Zotero MCP 核验论文论断与逐字引文证据', input: { hint: '输入待核验的论文论断或引文' } },
+  { name: 'board', description: '查看多智能体任务看板与运行耗时/Token 指标', input: { hint: '' } },
+  { name: 'agents', description: '查看本机已就绪的 ACP 执行成员名册', input: { hint: '' } },
+  { name: 'status', description: '检查内置多智能体执行引擎与 Zotero MCP 状态', input: { hint: '' } },
 ]);
 
 const SLASH_TO_MODE = new Map([
-  ['team', 'debate'],
+  ['team', 'discussion'],
+  ['discussion', 'discussion'],
   ['compare', 'broadcast'],
   ['broadcast', 'broadcast'],
   ['blind-review', 'blind-review'],
@@ -176,7 +198,7 @@ export function parseSlashDirective(rawText) {
   if (!m) return { command: null, modeOverride: null, body: text };
   const cmd = m[1].toLowerCase();
   const body = (m[2] ?? '').trim();
-  if (cmd === 'kb' || cmd === 'knowledge' || cmd === 'agents' || cmd === 'status') {
+  if (cmd === 'kb' || cmd === 'knowledge' || cmd === 'agents' || cmd === 'status' || cmd === 'board' || cmd === 'verify') {
     return { command: cmd === 'knowledge' ? 'kb' : cmd, modeOverride: null, body };
   }
   if (SLASH_TO_MODE.has(cmd)) {
@@ -206,31 +228,56 @@ export function detectTeamIntent(rawText) {
   if (/(?:盲审|blind[-\s]?review)/i.test(text)) return 'blind-review';
   if (/(?:交叉复核|cross[-\s]?check|ai-cross)/i.test(text)) return 'ai-cross';
   if (/(?:并行对比|多方案对比|compare|broadcast)/i.test(text)) return 'broadcast';
-  return 'debate';
+  if (/(?:辩论|正反|反驳|辩题|debate)/i.test(text)) return 'debate';
+  return 'discussion';
 }
 
 /**
- * Fetches live agent roster from Clab Workspace API (if running), falling back gracefully
- * to local config + curated built-in catalog so `session/new` NEVER fails even offline.
+ * Fetches live agent roster from Clab Workspace API (if running) AND/OR discovers
+ * locally installed ACP CLIs for Standalone Built-in Engine so `session/new` & teams
+ * work seamlessly even without Clab Desktop running.
  */
 export async function discoverClabRoster(options = {}) {
-  const wsConfig = options.wsConfig ?? (await loadOptionalWorkspaceConfig().catch(() => null));
-  if (wsConfig?.workspaceUrl) {
+  const wantEngine = ['auto', 'standalone', 'clab'].includes(options.engine) ? options.engine : 'auto';
+  const wsConfig = wantEngine === 'standalone'
+    ? null
+    : (options.wsConfig ?? (await loadOptionalWorkspaceConfig().catch(() => null)));
+
+  if (wantEngine !== 'standalone' && wsConfig?.workspaceUrl) {
     try {
       const live = await fetchWorkspaceAgents(wsConfig);
       const ready = live.agents.filter(a => a.availability === 'ready');
       const cfg = ready.length ? null : await loadConfig().catch(() => null);
       return {
         live: true,
+        engine: 'clab',
         wsConfig,
         readyAgents: ready,
         allAgents: live.agents,
+        standaloneAgents: [],
         configuredIds: cfg ? [...new Set([cfg.agentId, ...(cfg.defaultAgents ?? [])])] : [],
       };
     } catch {
-      // Fall through to local config / catalog fallback.
+      // Fall through to standalone local ACP discovery.
     }
   }
+
+  if (wantEngine !== 'clab') {
+    const local = await discoverLocalAcpAgents().catch(() => ({ agents: [], readyCount: 0 }));
+    if (local.agents.length > 0) {
+      const sanitized = sanitizeLocalAgentsForDisplay(local.agents);
+      return {
+        live: false,
+        standaloneLive: true,
+        engine: 'standalone',
+        wsConfig,
+        readyAgents: sanitized,
+        allAgents: sanitized,
+        standaloneAgents: local.agents,
+      };
+    }
+  }
+
   let configuredIds = ['codex', 'deepseek-harness', 'antigravity'];
   try {
     const cfg = await loadConfig();
@@ -254,9 +301,12 @@ export async function discoverClabRoster(options = {}) {
   });
   return {
     live: false,
+    standaloneLive: false,
+    engine: 'offline',
     wsConfig,
     readyAgents: agents,
     allAgents: agents,
+    standaloneAgents: [],
   };
 }
 
@@ -346,12 +396,15 @@ export function buildConfigOptions(roster, current = {}) {
   const validEfforts = new Set(CLAB_EFFORT_OPTIONS.map(o => o.value));
   const currentEffort = current.reasoning_effort && validEfforts.has(current.reasoning_effort) ? current.reasoning_effort : 'auto';
 
+  const validEngines = new Set(CLAB_ENGINE_OPTIONS.map(o => o.value));
+  const currentEngine = current.engine && validEngines.has(current.engine) ? current.engine : 'auto';
+
   return [
     {
       id: 'model',
       name: 'Agent / Team',
       category: 'model',
-      description: '选择由 Clab 调度的单个 Agent、多智能体团队，或本地知识库',
+      description: '选择调度的单个 Agent、多智能体团队，或本地知识库',
       type: 'select',
       currentValue: currentModel,
       options: groupedModels,
@@ -360,7 +413,7 @@ export function buildConfigOptions(roster, current = {}) {
       id: 'reasoning_effort',
       name: 'Reasoning effort',
       category: 'thought_level',
-      description: '传递给 Clab 底层 Agent 的思考深度档位',
+      description: '传递给底层 Agent 的思考深度档位',
       type: 'select',
       currentValue: currentEffort,
       options: [...CLAB_EFFORT_OPTIONS],
@@ -369,7 +422,7 @@ export function buildConfigOptions(roster, current = {}) {
       id: 'mode',
       name: 'Mode',
       category: 'mode',
-      description: 'Clab 协作编排模式（单聊、并行对比、盲审、三维度评审、跨厂商复核、辩论、接力、主控）',
+      description: '多智能体协作编排模式（自由讨论、辩论、接力、主控、督导、并行对比、盲审、三维度评审、跨厂商复核）',
       type: 'select',
       currentValue: currentMode,
       options: [...CLAB_MODE_OPTIONS],
@@ -377,10 +430,18 @@ export function buildConfigOptions(roster, current = {}) {
     {
       id: 'permission',
       name: 'Permission',
-      description: 'Clab 执行权限档位（默认询问 / 只读规划 / 自动编辑）',
+      description: '执行权限档位（默认询问 / 只读规划 / 自动编辑）',
       type: 'select',
       currentValue: currentPerm,
       options: [...CLAB_PERMISSION_OPTIONS],
+    },
+    {
+      id: 'engine',
+      name: 'Engine',
+      description: '执行引擎：Auto（自动双引擎）/ Standalone（内置独立引擎，免开 Clab.exe）/ Clab Desktop',
+      type: 'select',
+      currentValue: currentEngine,
+      options: [...CLAB_ENGINE_OPTIONS],
     },
   ];
 }
@@ -454,27 +515,130 @@ function formatKnowledgeMarkdown(result) {
 }
 
 export async function formatLiveStatusReport() {
-  const [wsConfig, localClab] = await Promise.all([
+  const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+  const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+  const zUrl = resolveZoteroMcpUrl(dispCfg.zoteroMcpUrl);
+  const [wsConfig, localClab, localAcp, kbStatus, zProbe] = await Promise.all([
     loadOptionalWorkspaceConfig().catch(() => null),
     detectLocalClab().catch(() => ({ found: false })),
+    discoverLocalAcpAgents().catch(() => ({ agents: [], readyCount: 0 })),
+    getStandaloneKbStatus().catch(() => ({ counts: { paper: 0, chunks: 0, session: 0, memory: 0 } })),
+    probeZoteroMcp(zUrl, { timeoutMs: 2500 }).catch(() => ({ configured: Boolean(zUrl), reachable: false, url: zUrl })),
   ]);
   const [wsProbe, a2aProbe] = await Promise.all([
     wsConfig?.workspaceUrl ? probeWorkspace(wsConfig).catch(e => ({ reachable: false, error: e.message })) : Promise.resolve(null),
     loadConfig().then(cfg => probeA2ANode(cfg)).catch(() => null),
   ]);
-  const lines = ['### Clab 连接状态', ''];
-  lines.push(`- **本地工作区 API**：${wsProbe?.reachable ? `在线（${wsProbe.url}，鉴权 ${wsProbe.authStatus}，延迟 ${wsProbe.latencyMs}ms）` : `未连接${wsProbe?.error ? `（${wsProbe.error}）` : ''}`}`);
-  lines.push(`- **A2A v1.0 节点**：${a2aProbe?.reachable ? `在线（${a2aProbe.baseUrl}，节点 ${a2aProbe.node || '-'}，鉴权 ${a2aProbe.authStatus}，延迟 ${a2aProbe.latencyMs}ms）` : '未连接'}`);
-  if (localClab?.found) {
-    lines.push(`- **Clab 数据目录**：\`${localClab.dataDir}\`（PID ${localClab.harnessPid ?? '-'}，工作区端口 ${localClab.harnessPort ?? '-'}）`);
+  const lines = [`### Rho 原生多智能体执行引擎状态（v${CLAB_ACP_VERSION}）`, ''];
+  lines.push(`- **内置 ACP v1 执行引擎**：${localAcp.readyCount > 0 ? `就绪（${localAcp.readyCount} 个本机 ACP 成员：${localAcp.agents.map(a => `${a.name}${a.defaultModel ? `/${a.defaultModel}` : ''}`).join('、')}）` : '未发现本机 ACP CLI'}`);
+  lines.push(`- **Zotero MCP 文献知识库**：${zProbe?.reachable ? `在线（${zProbe.url} · ${zProbe.serverName} ${zProbe.serverVersion || ''} · 全文缓存 \`${zProbe.cachedItems}\` 篇 · 语义向量 \`${zProbe.totalVectors}\` 条 · ${zProbe.latencyMs}ms）` : `未连接（${zProbe?.url || '未配置'}，离线时自动回退本地项目文档库）`}`);
+  lines.push(`- **本地会话与长期记忆**：离线文档 \`${kbStatus.counts?.paper ?? 0}\` 篇 · 团队会话 \`${kbStatus.counts?.session ?? 0}\` · 记忆 \`${kbStatus.counts?.memory ?? 0}\``);
+  return lines.join('\n');
+}
+
+export async function formatLiveBoardReport(options = {}) {
+  const wantStandalone = options.engine === 'standalone';
+  const wsConfig = wantStandalone ? null : await loadOptionalWorkspaceConfig().catch(() => null);
+  if (wsConfig?.workspaceUrl) {
+    try {
+      const [board, metrics] = await Promise.all([
+        fetchWorkspaceTaskBoard(wsConfig).catch(() => null),
+        fetchWorkspaceMetrics(wsConfig).catch(() => null),
+      ]);
+      if (board || metrics) {
+        const lines = ['### Clab 跨项目任务看板与运行指标', ''];
+        if (board) {
+          const tasks = Array.isArray(board.tasks) ? board.tasks : [];
+          const projects = Array.isArray(board.projects) ? board.projects : [];
+          lines.push(`- **任务看板**：${projects.length} 个项目 · 当前任务 ${tasks.length} 项 · 并发上限 \`${board.limit ?? '-'}\``);
+          for (const tk of tasks.slice(0, 6)) {
+            lines.push(`  - \`${tk.status || 'active'}\` **${tk.title || tk.id}** (${tk.projectName || tk.projectId || '-'})`);
+          }
+        }
+        if (metrics?.overview) {
+          const ov = metrics.overview;
+          const rate = typeof ov.tasks?.successRate === 'number' ? `${(ov.tasks.successRate * 100).toFixed(1)}%` : '-';
+          lines.push(`- **会话与任务**：共 ${ov.sessions?.total ?? 0} 会话（单聊 ${ov.sessions?.direct ?? 0} / 群聊 ${ov.sessions?.group ?? 0}）· 运行 ${ov.tasks?.runsTotal ?? 0} 次（成功率 ${rate}）`);
+        }
+        const channels = Array.isArray(metrics?.usage?.channels) ? metrics.usage.channels : [];
+        if (channels.length > 0) {
+          lines.push('', '#### 渠道实测速度（近活跃模型）');
+          for (const ch of channels.slice(0, 6)) {
+            const ttft = typeof ch.firstTextMs === 'number' ? `${(ch.firstTextMs / 1000).toFixed(1)}s` : '-';
+            const tps = typeof ch.tokensPerSecond === 'number' ? `${ch.tokensPerSecond.toFixed(1)} tok/s` : '-';
+            lines.push(`- **${ch.model || ch.id}**（${ch.provider || 'custom'}）：调用 ${ch.calls ?? 0} 次 · 首字 ${ttft} · 速度 ${tps}${ch.rateLimited ? ` · 限流 ${ch.rateLimited}` : ''}`);
+          }
+        }
+        return lines.join('\n');
+      }
+    } catch {}
+  }
+
+  // Native standalone task board & metrics (100% independent of Clab.exe!)
+  const [board, metrics] = await Promise.all([
+    getStandaloneTaskBoard({ projectRoot: options.cwd || null }),
+    getStandaloneMetrics(),
+  ]);
+  const lines = ['### 多智能体任务看板与执行指标', ''];
+  lines.push(`- **任务看板**：共 ${board.counts.total} 项（运行中 \`${board.counts.running}\` · 已完成 \`${board.counts.completed}\` · 失败/中断 \`${board.counts.failed + board.counts.stopped}\`）`);
+  for (const it of (board.items || []).slice(0, 8)) {
+    lines.push(`  - \`${it.status}\` [${it.kind}${it.mode ? `:${it.mode}` : ''}] **${it.title}**（${(it.agents || []).join(', ') || '-'}）`);
+  }
+  const s = metrics.summary;
+  lines.push(`- **本地运行指标**：累计 \`${s.totalTurns}\` 轮 · 成功率 \`${(s.successRate * 100).toFixed(1)}%\` · 总 Token \`${s.totalTokens}\` · 平均耗时 \`${(s.avgDurationMs / 1000).toFixed(1)}s\``);
+  for (const a of (metrics.byAgent || []).slice(0, 6)) {
+    lines.push(`  - **${displayNameForAgent(a.agentId)}** (\`${a.lastModel || '-'}\`)：${a.turns} 轮 · 成功率 ${(a.successRate * 100).toFixed(0)}% · 均耗 ${(a.avgDurationMs / 1000).toFixed(1)}s`);
+  }
+  return lines.join('\n');
+}
+
+export async function formatLiveEvidenceVerifyReport(claimText, options = {}) {
+  const wantStandalone = options.engine === 'standalone';
+  const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+  const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+  const zUrl = resolveZoteroMcpUrl(dispCfg.zoteroMcpUrl);
+  const wsConfig = wantStandalone ? null : await loadOptionalWorkspaceConfig().catch(() => null);
+  let res = null;
+  if (wsConfig?.workspaceUrl) {
+    res = await verifyWorkspaceEvidence(wsConfig, [{ claim: claimText }]).catch(() => null);
+  }
+  if (!res && zUrl) {
+    res = await verifyZoteroEvidence([{ claim: claimText }], { url: zUrl }).catch(() => null);
+  }
+  if (!res) {
+    res = await verifyStandaloneEvidence([{ claim: claimText }], { projectRoot: options.cwd || null });
+  }
+  const items = Array.isArray(res?.results) ? res.results : [];
+  if (items.length === 0) return 'Zotero MCP 与本地证据库均未返回匹配结果（请确认 Zotero 已运行并开启 MCP 插件）。';
+  const engineNote = res.engine === 'zotero-mcp'
+    ? `（Zotero MCP · ${res.zoteroUrl}）`
+    : res.engine === 'standalone-kb'
+      ? `（内置独立证据库 · 已索引 ${res.indexedSpanCount ?? 0} 片段）`
+      : '（Clab 论文证据库）';
+  const lines = [`### 论文与文档证据核验 ${engineNote}`, ''];
+  for (const r of items) {
+    const verdict = r.verdict || r.status || (r.quoteFound || r.quoteMatched ? 'verified' : 'unverified');
+    lines.push(`- **论断**：${r.claim || claimText}`);
+    lines.push(`- **判定**：\`${verdict}\`${typeof r.coverage === 'number' ? ` · 匹配度 ${(r.coverage * 100).toFixed(0)}%` : ''}`);
+    const hits = Array.isArray(r.matches) ? r.matches : (Array.isArray(r.hits) ? r.hits : []);
+    if (hits.length === 0) {
+      lines.push('  - 暂未在 Zotero 文库或本地知识库中找到直接支撑段落。');
+    } else {
+      for (const h of hits.slice(0, 3)) {
+        const cite = h.citation || h.title || h.paperTitle || h.spanId || '段落';
+        const loc = h.location ? ` (${h.location})` : '';
+        const link = h.zoteroLink ? ` · [打开 Zotero](${h.zoteroLink})` : '';
+        lines.push(`  - **${cite}**${loc} \`${h.spanId || ''}\`${link}：> ${String(h.excerpt || h.text || h.snippet || '').replace(/\s+/g, ' ').slice(0, 260)}`);
+      }
+    }
   }
   return lines.join('\n');
 }
 
 export async function formatLiveRosterReport() {
-  const roster = await discoverClabRoster();
+  const roster = await discoverClabRoster({ engine: 'standalone' });
   const lines = [
-    `### Clab Agent 名册（${roster.live ? `实时探测 · ${roster.readyAgents.length} 个就绪` : '离线缓存目录'}）`,
+    `### 本机 ACP 执行成员名册（${roster.readyAgents.length} 个就绪）`,
     '',
   ];
   for (const a of roster.readyAgents) {
@@ -652,22 +816,26 @@ export async function streamClabWorkspaceTurn({
     run.headerEmitted = true;
     const label = displayNameForAgent(run.agentId);
     const roundSuffix = run.round > 1 ? ` · 第 ${run.round} 轮` : '';
+    const phaseSuffix = run.phase && !['work', 'direct'].includes(run.phase) ? ` · ${run.phase}` : '';
     const prefix = printedAnyText ? '\n\n---\n\n' : '';
-    emitText(`${prefix}### ${label}${run.model ? ` · \`${run.model}\`` : ''}${roundSuffix}\n\n`, `hdr-${run.runId}`);
+    emitText(`${prefix}### ${label}${run.model ? ` · \`${run.model}\`` : ''}${roundSuffix}${phaseSuffix}\n\n`, `hdr-${run.runId}`);
   };
 
-  const ensureRun = (runId, agentId, model) => {
+  const ensureRun = (runId, agentId, model, meta = {}) => {
     if (!runId) return null;
     let run = runState.get(runId);
     if (!run) {
       const aid = agentId || 'agent';
-      const round = (agentRounds.get(aid) || 0) + 1;
-      agentRounds.set(aid, round);
+      const round = Number.isInteger(meta.round) && meta.round > 0
+        ? meta.round
+        : (agentRounds.get(aid) || 0) + 1;
+      agentRounds.set(aid, Math.max(agentRounds.get(aid) || 0, round));
       run = {
         runId,
         agentId: aid,
         model: model || '',
         round,
+        phase: typeof meta.phase === 'string' ? meta.phase : '',
         headerEmitted: false,
         finished: false,
         bufferedUpdates: [],
@@ -682,8 +850,9 @@ export async function streamClabWorkspaceTurn({
           queuedRunIds.push(runId);
         }
       }
-    } else if (model && !run.model) {
-      run.model = model;
+    } else {
+      if (model && !run.model) run.model = model;
+      if (typeof meta.phase === 'string' && meta.phase && !run.phase) run.phase = meta.phase;
     }
     return run;
   };
@@ -742,8 +911,18 @@ export async function streamClabWorkspaceTurn({
         onSessionId?.(clabSessionId);
       }
       if (frame.runId) {
-        ensureRun(frame.runId, frame.agentId || 'agent', frame.modelEffective || frame.model || '');
+        ensureRun(frame.runId, frame.agentId || 'agent', frame.modelEffective || frame.model || '', {
+          phase: frame.phase,
+          round: frame.round,
+        });
       }
+      return;
+    }
+
+    if (type === 'group_review' && typeof frame.agentId === 'string') {
+      const noteText = `${displayNameForAgent(frame.agentId)} 正在执行独立验收审查`;
+      if (isGroup && streamingRunId) pendingNotes.push(noteText);
+      else emitNote(noteText);
       return;
     }
 
@@ -948,6 +1127,7 @@ export async function runA2AFallbackTurn({ target, userText, cwd, signal, onUpda
       'blind-review': 'blind-review',
       review: 'review',
       'ai-cross': 'cross-check',
+      discussion: 'debate',
       debate: 'debate',
       relay: 'compare',
       leader: 'compare',
@@ -1018,8 +1198,21 @@ export async function executeClabPrompt({
     onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-agents', content: { type: 'text', text } });
     return { stopReason: 'end_turn' };
   }
+  if (directive.command === 'board') {
+    const text = await formatLiveBoardReport({ engine: session.config.engine, cwd: session.cwd });
+    onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-board', content: { type: 'text', text } });
+    return { stopReason: 'end_turn' };
+  }
+  if (directive.command === 'verify') {
+    const text = directive.body
+      ? await formatLiveEvidenceVerifyReport(directive.body, { engine: session.config.engine, cwd: session.cwd })
+      : '请输入需要核验的论文论断或引文，例如：`/verify 森林更新速率随海拔升高而下降`';
+    onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-verify', content: { type: 'text', text } });
+    return { stopReason: 'end_turn' };
+  }
 
-  const roster = await discoverClabRoster();
+  const wantEngine = session.config.engine || 'auto';
+  const roster = await discoverClabRoster({ engine: wantEngine });
   const wsConfig = roster.wsConfig;
   const effectiveText = directive.body || userText;
 
@@ -1028,17 +1221,26 @@ export async function executeClabPrompt({
       onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-kb-hint', content: { type: 'text', text: '请输入要检索的关键词，例如：`/kb 临床试验 敏感性分析`' } });
       return { stopReason: 'end_turn' };
     }
-    let result;
-    if (wsConfig?.workspaceUrl) {
-      try {
-        result = await fetchWorkspaceKnowledgeQuery(wsConfig, { query: effectiveText, scope: 'all', kbScope: 'workspace', limit: 8 });
-      } catch {
-        const cfg = await loadConfig();
-        result = await queryKnowledgeViaA2A(cfg, { query: effectiveText, scope: 'all', limit: 8 });
+    const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+    const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+    const zUrl = resolveZoteroMcpUrl(dispCfg.zoteroMcpUrl);
+    let result = null;
+    if (wantEngine !== 'standalone' && wsConfig?.workspaceUrl) {
+      result = await fetchWorkspaceKnowledgeQuery(wsConfig, { query: effectiveText, scope: 'all', kbScope: 'workspace', limit: 8 }).catch(() => null);
+    }
+    if (!result && zUrl) {
+      const zRes = await queryZoteroKnowledge({ url: zUrl, query: effectiveText, scope: 'all', limit: 8 }).catch(() => null);
+      if (zRes) {
+        const localRes = await queryStandaloneKb({ query: effectiveText, scope: 'all', limit: 4, projectRoot: session.cwd, autoBootstrap: false }).catch(() => ({ hits: [] }));
+        const extra = (localRes.hits || []).filter(h => h.source !== 'paper');
+        result = { ...zRes, hits: [...(zRes.hits || []), ...extra].slice(0, 8) };
       }
-    } else {
-      const cfg = await loadConfig();
-      result = await queryKnowledgeViaA2A(cfg, { query: effectiveText, scope: 'all', limit: 8 });
+    }
+    if (!result && wantEngine !== 'standalone') {
+      result = await loadConfig().then(cfg => queryKnowledgeViaA2A(cfg, { query: effectiveText, scope: 'all', limit: 8 })).catch(() => null);
+    }
+    if (!result) {
+      result = await queryStandaloneKb({ query: effectiveText, scope: 'all', limit: 8, projectRoot: session.cwd });
     }
     onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-kb', content: { type: 'text', text: formatKnowledgeMarkdown(result) } });
     return { stopReason: 'end_turn' };
@@ -1151,6 +1353,135 @@ export async function executeClabPrompt({
       },
     });
     return { stopReason: res.stopReason };
+  }
+
+  // Standalone Built-in Native ACP Orchestration Engine (works even when Clab Desktop is closed!)
+  if (roster.standaloneLive && roster.standaloneAgents?.length > 0 && (wantEngine === 'standalone' || !roster.live)) {
+    const byId = new Map(roster.standaloneAgents.map(a => [a.id, a]));
+    const permissionMode = session.config.permission || 'default';
+    const reasoningEffort = session.config.reasoning_effort || 'auto';
+
+    // Single-agent fast path for GraphSynthesizer or direct mode
+    if (isInternalGraphSynthesizer || target.kind === 'direct') {
+      const chosenId = isInternalGraphSynthesizer
+        ? (byId.has('codex') ? 'codex' : roster.standaloneAgents[0].id)
+        : (target.agentIds.find(id => byId.has(id)) || roster.standaloneAgents[0].id);
+      const agent = byId.get(chosenId);
+      const res = await runLocalAcpTurn({
+        agent,
+        cwd: session.cwd,
+        prompt: systemPrompt ? `${systemPrompt}\n\n${effectiveText}` : effectiveText,
+        permissionMode: isInternalGraphSynthesizer ? 'plan' : permissionMode,
+        reasoningEffort,
+        signal,
+        onTextDelta: (delta, msgId) =>
+          onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: msgId || `sa-${agent.id}`, content: { type: 'text', text: delta } }),
+        onToolEvent: u => onUpdate(u),
+        onPermission: requestPermission,
+      });
+      if (res.tokens > 0) {
+        onUpdate({
+          sessionUpdate: 'usage_update',
+          used: res.tokens,
+          size: Math.max(res.tokens * 2, 128000),
+          ...(typeof res.cost === 'number' ? { cost: { amount: res.cost, currency: 'USD' } } : {}),
+        });
+      }
+      return { stopReason: signal.aborted ? 'cancelled' : (res.stopReason || 'end_turn') };
+    }
+
+    // Multi-agent Standalone Team Orchestration (with clean per-runId non-interleaving streaming)
+    const teamAgents = target.agentIds.map(id => byId.get(id)).filter(Boolean);
+    const chosenAgents = teamAgents.length >= 2 ? teamAgents : roster.standaloneAgents.slice(0, 4);
+    const runState = new Map();
+    const agentRounds = new Map();
+    const queuedRunIds = [];
+    const pendingNotes = [];
+    let streamingRunId = null;
+    let printedAnyText = false;
+
+    const emitText = (text, messageId) => {
+      if (!text) return;
+      printedAnyText = true;
+      onUpdate({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text } });
+    };
+    const emitNote = text => {
+      if (!text) return;
+      emitText(`${printedAnyText ? '\n\n' : ''}> **Rho Team**：${text}\n\n`, `sa-note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
+    };
+    const flushNotes = () => { while (pendingNotes.length > 0) emitNote(pendingNotes.shift()); };
+    const emitHeader = run => {
+      if (!run || run.headerEmitted) return;
+      run.headerEmitted = true;
+      const label = displayNameForAgent(run.agentId);
+      const roundTag = run.round > 1 ? ` · 第 ${run.round} 轮` : '';
+      const phaseTag = run.phase && !['work', 'direct'].includes(run.phase) ? ` · ${run.phase}` : '';
+      emitText(`${printedAnyText ? '\n\n---\n\n' : ''}### ${label}${run.model ? ` · \`${run.model}\`` : ''}${roundTag}${phaseTag}\n\n`, `hdr-${run.runId}`);
+    };
+    const advance = (forceAll = false) => {
+      streamingRunId = null;
+      flushNotes();
+      while (queuedRunIds.length > 0) {
+        const nextId = queuedRunIds.shift();
+        const nextRun = runState.get(nextId);
+        if (!nextRun) continue;
+        streamingRunId = nextId;
+        emitHeader(nextRun);
+        for (const u of nextRun.buffered) {
+          if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) printedAnyText = true;
+          onUpdate(u);
+        }
+        nextRun.buffered.length = 0;
+        if (nextRun.finished || forceAll) { streamingRunId = null; flushNotes(); continue; }
+        break;
+      }
+    };
+
+    const result = await runStandaloneTeam({
+      agents: chosenAgents,
+      orchestration: target.orchestration || 'discussion',
+      prompt: effectiveText,
+      cwd: session.cwd,
+      permissionMode,
+      readOnlyGuard: permissionMode === 'plan',
+      reasoningEffort,
+      sessionId: session.groupClabSessionId?.startsWith('rho-team-') ? session.groupClabSessionId : null,
+      systemPrompt,
+      signal,
+      onPermission: requestPermission,
+      onFrame: frame => {
+        if (frame.type === 'group_init' && frame.sessionId) {
+          session.groupClabSessionId = frame.sessionId;
+          session.groupClabAgentIds = chosenAgents.map(a => a.id);
+        } else if (frame.type === 'group_note' && frame.text) {
+          if (streamingRunId) pendingNotes.push(frame.text);
+          else emitNote(frame.text);
+        } else if (frame.type === 'run_start' && frame.runId) {
+          const aid = frame.agentId || 'agent';
+          const round = Number.isInteger(frame.round) ? frame.round : (agentRounds.get(aid) || 0) + 1;
+          agentRounds.set(aid, Math.max(agentRounds.get(aid) || 0, round));
+          const r = { runId: frame.runId, agentId: aid, model: frame.modelEffective || frame.model || '', round, phase: frame.phase || '', headerEmitted: false, finished: false, buffered: [] };
+          runState.set(frame.runId, r);
+          if (!streamingRunId) { flushNotes(); streamingRunId = frame.runId; emitHeader(r); }
+          else if (streamingRunId !== frame.runId) queuedRunIds.push(frame.runId);
+        } else if (frame.type === 'block_open' && frame.block?.type === 'text' && frame.block.text) {
+          const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.block.id, content: { type: 'text', text: frame.block.text } };
+          if (!frame.runId || frame.runId === streamingRunId) { emitHeader(runState.get(frame.runId)); printedAnyText = true; onUpdate(u); }
+          else runState.get(frame.runId)?.buffered.push(u);
+        } else if (frame.type === 'block_delta' && frame.channel === 'text' && frame.delta) {
+          const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.blockId, content: { type: 'text', text: frame.delta } };
+          if (!frame.runId || frame.runId === streamingRunId) { emitHeader(runState.get(frame.runId)); printedAnyText = true; onUpdate(u); }
+          else runState.get(frame.runId)?.buffered.push(u);
+        } else if ((frame.type === 'run_end' || frame.type === 'turn_done') && frame.runId) {
+          const r = runState.get(frame.runId);
+          if (r) r.finished = true;
+          if (frame.runId === streamingRunId) advance(false);
+        }
+      },
+    });
+    advance(true);
+    if (result?.sessionId) session.groupClabSessionId = result.sessionId;
+    return { stopReason: signal.aborted ? 'cancelled' : 'end_turn' };
   }
 
   // Fallback to A2A v1.0 when Clab Desktop Workspace API is offline/unavailable.

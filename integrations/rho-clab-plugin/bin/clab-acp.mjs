@@ -83,7 +83,7 @@ async function handleRequest(msg) {
     if (method === 'initialize') {
       sendResult(id, {
         protocolVersion: 1,
-        agentInfo: { name: 'Clab', title: 'Clab', version: CLAB_ACP_VERSION },
+        agentInfo: { name: 'Clab', title: '多智能体执行引擎', version: CLAB_ACP_VERSION },
         agentCapabilities: {
           loadSession: true,
           sessionCapabilities: { close: {}, delete: {} },
@@ -131,7 +131,7 @@ async function handleRequest(msg) {
       const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : (cached?.cwd || process.cwd());
       // A moved Rho project must never resume a Clab session bound to another folder.
       const stored = cached?.cwd && path.relative(cached.cwd, cwd) === '' ? cached : null;
-      const roster = await discoverClabRoster();
+      const roster = await discoverClabRoster({ engine: stored?.config?.engine || 'auto' });
       const configOptions = buildConfigOptions(roster, stored?.config ?? {});
       const config = Object.fromEntries(configOptions.map(o => [o.id, o.currentValue]));
       const session = {
@@ -167,7 +167,7 @@ async function handleRequest(msg) {
         return;
       }
       session.config[params.configId] = params.value;
-      const roster = await discoverClabRoster();
+      const roster = await discoverClabRoster({ engine: session.config.engine || 'auto' });
       session.configOptions = buildConfigOptions(roster, session.config);
       await saveStoredSession(session.sessionId, {
         cwd: session.cwd,

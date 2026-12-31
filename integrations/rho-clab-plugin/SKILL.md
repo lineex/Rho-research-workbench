@@ -1,100 +1,26 @@
-# Clab 智能协作与自动启用指南（`lineex.clab`）
+# Rho 原生多智能体执行引擎（v4.0）
 
-本 Skill 已由 Rho 在新建智能体对话时**自动注入**。当 `lineex.clab` 处于启用状态时，你无需等待用户手工打开插件页面，即可通过 Rho 内置 MCP 工具 `rho_call` 自动调用 Clab 协作网络。
+本插件是面向 Rho 的**原生多智能体执行引擎与科研协作工作台**。它直接在插件内嵌入零依赖 ACP v1 多智能体调度核心、10 种实时互评编排协议、自主 4 阶段深度研究流水线、持久化长期记忆（MemStore）与运行检查点分叉，并通过本机 **Zotero MCP (`http://127.0.0.1:23120/mcp`)** 直接连接你的个人文献知识库与逐字证据核验底座。
 
-## 1. 何时自动启用（任务分诊）
+## 执行引擎核心特性
+- **原生本地 ACP v1 调度**：自动发现并直连本机已安装的 ACP CLI（`Codex`、`Antigravity`、`DeepSeek Harness`、`Gemini`、`Claude ACP`、`OpenCode`、`Kimi`、`Qoder` 等），支持流式输出、空闲/总时长双看门狗、无人值守只读放行与写操作拦截、Windows 进程树干净回收。
+- **Zotero MCP 文献知识库**：直连 `http://127.0.0.1:23120/mcp`，自动协同毫秒级全文库检索、1024 维语义向量检索、PDF 高亮/批注检索、收藏夹过滤、引文/BibTeX 导出与笔记回写；Zotero 未打开时平滑回退至插件本地项目文档库。
 
-把 Clab 作为**复杂任务、独立盲审、多方案对比、跨厂商复核与本地知识查证**的只读协作外脑，而不是简单问答的必经中转：
+## 任务分诊路由表（18 项完整工具）
 
-- **留在 Rho 本地直接完成（不委派）**：单一事实问答、简短解释、单文件局部修改、或明确的一步操作。
-- **自动触发单 Agent 只读委派（`submit-plan`）**：满足以下至少两项时自动考虑调用：
-  1. 涉及多个文件/模块的架构、依赖或重构分析；
-  2. 需要 3 个以上相互依赖步骤的规划或排障；
-  3. 需要系统性只读代码/方法学缺陷审计（`focus: "audit"` / `"explain"` / `"verify"`）。
-- **拉起多智能体团队进行真实相互沟通（`team-chat` — 首选！）**：
-  当用户希望**拉起一个多智能体 team 相互沟通、互相辩论、接力互评或主控督导协作**（而不是各自孤立作答）时，**直接调用 `operation: "team-chat"`**（走 Clab Desktop 真实群聊编排引擎 `/api/group-chat`，成员互相看到彼此发言、共享黑板、支持多轮追问）：
-  - 正反两轮互辩 + 中立裁判收敛 → `action: "start", mode: "debate"`（默认；自动选本机全部就绪跨厂商 Agent，无需手工填未就绪成员）
-  - 顺序接力互评（第 1 棒 → handoff 给第 2 棒深化批判 → 第 3 棒定稿）→ `action: "start", mode: "relay"`
-  - 主控拆解分工 → 成员执行 → 主控整合汇总 → `action: "start", mode: "leader"`
-  - 督导拆解定验收标准 → 执行 → 验收不通过打回返工 → 汇总 → `action: "start", mode: "supervisor"`
-  - 轮询团队最新发言与黑板 → `action: "poll", teamRunId: "<返回的teamRunId>", waitMs: 12000`
-  - 向同一个团队继续追问（或 `@某成员`）→ `action: "send", sessionId: "<返回的sessionId>", prompt: "..."`
-  - 中止团队运行 → `action: "stop", teamRunId: "<teamRunId>"`
-- **自动触发多 Agent 独立并行盲审/对比（`delegate-team`）**：
-  - 需横向比较多种方案 → `mode: "compare"`（2–4 位 Agent）
-  - 审阅论文手稿、研究计划、统计报告且要求隔离独立客观 → `mode: "blind-review"`（隔离输入 + 厂商独立性核查）
-  - 按事实/结构/语言/复现分维度深审 → `mode: "review"`
-  - 核验关键结论、数据口径或代码方案真伪 → `mode: "cross-check"`（输出 `pass | issues | unverified`）
-  - 仅需一次性多视角对照（不互相看见）→ `mode: "debate"`
-  - 可拆成 2–4 个低耦合子模块并行调研 → `mode: "split"`（传 `assignments`）
-- **自动检索 Clab 知识库（`knowledge-query`）**：涉及用户在 Clab 中沉淀的论文证据（带引文与 revision）、会话知识或长期记忆。
-- **用户显式点名时立即执行**：只要用户提到“用 Clab / 拉起多智能体 team / 让多个 Agent 互相沟通/讨论/辩论 / 盲审 / 跨厂商复核 / 查 Clab 知识库”，跳过门槛直接执行（涉及“相互沟通 / 讨论 / 辩论 / 接力 / 督导”优先用 `team-chat`）。
+| 用户需求 | 首选工具调用 | 说明 |
+| --- | --- | --- |
+| **拉起多智能体团队实时相互沟通** | `team-chat(action="start", mode="discussion"\|"debate"\|"relay"\|"leader"\|"supervisor"\|"broadcast"\|"blind-review"\|"review"\|"ai-cross"\|"dispatch", prompt=...)` | 后台非阻塞多轮互评，支持 `poll` / `steer`（运行中实时引导） / `send`（原会话追问与 `@成员名` 定向回复） / `recovery`（断点续跑） / `stop` |
+| **自主 4 阶段深度研究** | `deep-research(action="start", prompt=...)` | 规划（自动检索 Zotero MCP）→ 跨厂商并行取证 → 独立审阅与缺口补查 → 溯源综合报告；支持 `stop` / 断点 `resume` |
+| **单 Agent 只读深度规划 / 审计** | `submit-plan(prompt=..., focus="plan"\|"audit"\|"explain"\|"verify")` | 严格锁定只读 `plan` 模式；用 `wait-task` 轮询产出 |
+| **并行多专家只读盲审 / 对比 / 复核** | `delegate-team(mode="blind-review"\|"review"\|"cross-check"\|"debate"\|"compare"\|"split", ...)` | 隔离输入 + 注入围栏 + 自动核查厂商独立性；用 `wait-batch` 对比结果 |
+| **检索 Zotero 文献、全文、批注与团队记忆** | `knowledge-query(query=..., scope="all"\|"paper"\|"session"\|"memory", collection?, yearRange?)` | 返回带 `zotero:<itemKey>` 定位与 `zotero://` 跳转链接的证据片段 |
+| **Zotero 收藏夹、详情、引文导出与笔记回写** | `kb-manage(action="zotero-status"\|"zotero-collections"\|"zotero-item"\|"zotero-annotations"\|"zotero-cite"\|"zotero-write-note")` | 同时支持离线项目文档索引（`index-project` / `import-file` / `add-note` / `list-docs` / `remove-doc`） |
+| **论文论断与逐字引文证据核验** | `evidence-verify(claims=[{ claim, quote?, spanIds? }])` | 诚实判定 `verified` / `partial` / `quote_mismatch` / `unverified` 并返回原文出处 |
+| **共享黑板、长期记忆治理与检查点分叉** | `blackboard-manage(action="pin"\|"archive"\|"resolve"\|"memstore-consolidate"\|"memstore-reflect"\|"checkpoint-fork")` | 归档黑板至 MemStore、去重整合、生成反思、从 `rho-cp-*` 分叉新会话 |
+| **全局 13 类只读观测与体检** | `workspace-inspect(kind="sessions"\|"session"\|"blackboard"\|"timeline"\|"knowledge-status"\|"library"\|"memstore"\|"research"\|"task-board"\|"attention"\|"metrics"\|"runtimes"\|"verify-commands")` | 查看团队会话、本机 ACP 运行时体检、执行指标、任务看板与项目验证命令 |
 
-## 2. 零猜测 MCP 调用方式（`rho_call`）
-
-Rho 已为本会话预授权并预热 `extension.describe`、`extension.content`、`extension.call`、`extension.read`。
-
-- **一步直调（首选）**：若本手册上方标题已附带 `Current expectedDigest`，直接把它填入 `extension.call` 的 `expectedDigest` 字段即可（无需先调 `extension.describe`）。若遇到 digest 过期提示，再调一次 `extension.describe({ pluginId: "lineex.clab" })` 刷新。
-- **获取/刷新插件摘要（备用）**：
-```json
-rho_call({
-  "operation": "extension.describe",
-  "input": { "pluginId": "lineex.clab" }
-})
-```
-
-### 探活与协作调用（`extension.call`）
-首次在本会话决定委派前，先发一次轻量只读探活（不写持久回执）：
-```json
-rho_call({
-  "operation": "extension.call",
-  "input": {
-    "pluginId": "lineex.clab",
-    "expectedDigest": "<标题中提供的64位digest>",
-    "operation": "status",
-    "input": { "probe": true },
-    "changeId": "clab-status-1"
-  }
-})
-```
-
-- **自动发现本机 Clab 工作区**：当本机 Clab Desktop 正在运行时，插件会自动从本机 `harness-token.json` 发现最新工作区端口（零配置、不暴露令牌），可直接驱动 `list-agents`、`knowledge-query`、`workspace-inspect` 与 `deep-research`。
-- **离线静默回退（重要）**：若 `status` 返回 `configured: false` 或 `a2a.reachable: false`（或 `authStatus: "unauthorized"`），**不要中断或卡住用户任务**：若 `workspace.reachable: true` 仍可使用知识库检索与工作区检查；其余任务直接在当前 Rho 会话完成，仅在末尾用一句话提示“Clab A2A 尚未连接/已离线，可在 Plugins → Clab 多智能体工作台一键同步本机配置”。若为用户显式点名调用 Clab，则明确告知原因与配置路径。
-- **在线自动委派示例**：
-  - **拉起多智能体团队相互沟通（首选）**：
-    ```json
-    rho_call({
-      "operation": "extension.call",
-      "input": {
-        "pluginId": "lineex.clab",
-        "expectedDigest": "<标题中提供的64位digest>",
-        "operation": "team-chat",
-        "input": {
-          "action": "start",
-          "mode": "debate",
-          "prompt": "请各位成员围绕该研究/架构方案展开两轮互评辩论并收敛共识"
-        },
-        "changeId": "clab-team-start-1"
-      }
-    })
-    ```
-  - 轮询团队最新发言与黑板：`operation: "team-chat"`, `input: { "action": "poll", "teamRunId": "<返回的teamRunId>", "waitMs": 12000 }`
-  - 向同一团队发送追问：`operation: "team-chat"`, `input: { "action": "send", "sessionId": "<返回的sessionId>", "prompt": "请针对第二点分歧继续深入讨论" }`
-  - 停止团队讨论：`operation: "team-chat"`, `input: { "action": "stop", "teamRunId": "<teamRunId>" }`
-  - 列出近期团队会话：`operation: "team-chat"`, `input: { "action": "list", "limit": 10 }`
-  - 单 Agent 只读规划：`operation: "submit-plan"`, `input: { "prompt": "...", "focus": "plan", "agentId": "codex", "contextFiles": ["src/main.R"] }`
-  - 多 Agent 独立盲审：`operation: "delegate-team"`, `input: { "mode": "blind-review", "prompt": "...", "material": "...", "agents": ["codex", "claude"] }`
-  - 并行轮询批次：`operation: "wait-batch"`, `input: { "batchId": "<返回的batchId>", "timeoutMs": 12000 }`
-  - 轮询单个任务：`operation: "wait-task"`, `input: { "taskId": "<返回的taskId>", "timeoutMs": 12000 }`
-  - 中止不需要的任务：`operation: "cancel-task"`, `input: { "batchId": "<batchId>" }` 或 `{ "taskId": "<taskId>" }`
-  - 检索 Clab 知识库：`operation: "knowledge-query"`, `input: { "query": "...", "scope": "all", "limit": 8 }`
-  - 查看 Agent 名册：`operation: "list-agents"`, `input: {}`
-  - 检查工作区/深度研究（需 `workspace.reachable: true`）：`workspace-inspect`（`sessions` / `session` / `blackboard` / `knowledge-status` / `attention` / `research`）与 `deep-research`（`start` / `stop` / `resume`）。
-
-## 3. 安全与诚实边界（硬性约束）
-
-1. **只读 `plan` 锁定**：`submit-plan`、`delegate-team` 与 `deep-research` 恒定以只读 `plan` 模式运行，绝不请求写入或命令执行权限。
-2. **令牌零暴露**：禁止向用户索取、或在对话/参数/日志中打印 Bearer token 或 `x-clab-token`。
-3. **禁止重复提交**：提交返回 `taskId` / `batchId` 后，超时未完成只能继续调用 `wait-task` / `task-status` / `wait-batch` 或 `cancel-task`，绝不得重复提交同一任务；`extension.call` 对写操作保持稳定 `changeId`。
-4. **诚实标注来源与独立性**：向用户汇报时明确区分哪些结论来自 Clab（及具体 Agent/模型）、哪些已在 Rho 本地独立验证；不得把只读计划称为已执行/已测试；若返回 `independence.warning`（同厂或未核实厂商），必须如实披露。
-5. 需要更详细的 6 种模式模板、跨厂商选人策略与 Studio 视图挂载方法时，可通过 `extension.content(pluginId="lineex.clab", expectedDigest="<digest>", kind="skill", entryId="clab-collaboration-patterns")` 按需读取第二份手册。
+## 严格执行纪律
+1. **防重复提交**：已发起的 `team-chat` / `submit-plan` / `delegate-team` / `deep-research` 必须使用对应轮询接口跟踪，绝不超时重发。
+2. **安全与只读边界**：规划、盲审、复核、深度研究锁定只读 `plan` 模式，无人值守下自动拒绝写文件与破坏性命令。
+3. **证据诚实性**：`evidence-verify` 与研究报告必须区分 Zotero 原文已核实片段与待核实推断，绝不编造 `itemKey`、DOI 或引文。

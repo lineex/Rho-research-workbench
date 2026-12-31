@@ -223,7 +223,7 @@ function startMockA2AServer({ token = 'mock-token-for-test-1234', failAgent = nu
   return { server, submitted, canceled, tasks };
 }
 
-test('all 15 operations pass check dry-run mode without disk or network side effects', async () => {
+test('all 18 operations pass check dry-run mode without disk or network side effects', async () => {
   const ctx = { check: true, projectRoot: 'D:\\demo' };
   assert.equal((await run('status', {}, ctx)).dryRun, true);
   assert.equal((await run('sync-local-clab', {}, ctx)).dryRun, true);
@@ -234,13 +234,16 @@ test('all 15 operations pass check dry-run mode without disk or network side eff
     permissionMode: 'plan',
   });
   assert.equal((await run('delegate-team', { mode: 'blind-review', prompt: 'review', agents: ['codex', 'claude'] }, ctx)).dryRun, true);
-  assert.equal((await run('team-chat', { action: 'start', mode: 'debate', prompt: 'debate topic' }, ctx)).dryRun, true);
+  assert.equal((await run('team-chat', { action: 'start', mode: 'discussion', prompt: 'discuss topic' }, ctx)).dryRun, true);
+  assert.equal((await run('evidence-verify', { claims: [{ claim: 'sample claim' }] }, ctx)).dryRun, true);
+  assert.equal((await run('blackboard-manage', { action: 'pin', sessionId: 's1', kind: 'decision', text: 'use Cox' }, ctx)).dryRun, true);
   assert.equal((await run('task-status', { taskId: 't1' }, ctx)).state, 'working');
   assert.equal((await run('wait-task', { taskId: 't1', timeoutMs: 1000 }, ctx)).state, 'working');
   assert.equal((await run('wait-batch', { batchId: 'b1' }, ctx)).dryRun, true);
   assert.equal((await run('list-tasks', {}, ctx)).dryRun, true);
   assert.equal((await run('cancel-task', { taskId: 't1' }, ctx)).canceled, true);
   assert.equal((await run('knowledge-query', { query: 'test' }, ctx)).dryRun, true);
+  assert.equal((await run('kb-manage', { action: 'status' }, ctx)).dryRun, true);
   assert.equal((await run('list-agents', {}, ctx)).dryRun, true);
   assert.equal((await run('workspace-inspect', { kind: 'sessions' }, ctx)).dryRun, true);
   assert.equal((await run('deep-research', { action: 'start', prompt: 'topic' }, ctx)).permissionMode, 'plan');

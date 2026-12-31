@@ -66,13 +66,28 @@ test('parseSlashDirective parses collaboration, kb, agents, and status directive
   });
   assert.deepEqual(parseSlashDirective('/team 讨论架构方案'), {
     command: 'team',
-    modeOverride: 'debate',
+    modeOverride: 'discussion',
     body: '讨论架构方案',
+  });
+  assert.deepEqual(parseSlashDirective('/discussion 自由讨论临床试验设计'), {
+    command: 'discussion',
+    modeOverride: 'discussion',
+    body: '自由讨论临床试验设计',
   });
   assert.deepEqual(parseSlashDirective('/supervisor 拆解并验收'), {
     command: 'supervisor',
     modeOverride: 'supervisor',
     body: '拆解并验收',
+  });
+  assert.deepEqual(parseSlashDirective('/board'), {
+    command: 'board',
+    modeOverride: null,
+    body: '',
+  });
+  assert.deepEqual(parseSlashDirective('/verify Cox 回归要求比例风险假设'), {
+    command: 'verify',
+    modeOverride: null,
+    body: 'Cox 回归要求比例风险假设',
   });
   assert.deepEqual(parseSlashDirective('普通问题'), {
     command: null,
@@ -82,11 +97,13 @@ test('parseSlashDirective parses collaboration, kb, agents, and status directive
 });
 
 test('detectTeamIntent escalates natural-language multi-agent team requests without false positives', () => {
-  assert.equal(detectTeamIntent('请直接拉起一个多智能体的team进行相互沟通，讨论方法学方案'), 'debate');
-  assert.equal(detectTeamIntent('让多个智能体互相讨论一下这个统计模型'), 'debate');
+  assert.equal(detectTeamIntent('请直接拉起一个多智能体的team进行相互沟通，讨论方法学方案'), 'discussion');
+  assert.equal(detectTeamIntent('让多个智能体互相讨论一下这个统计模型'), 'discussion');
+  assert.equal(detectTeamIntent('让多个智能体互相辩论一下这个统计模型'), 'debate');
   assert.equal(detectTeamIntent('组建一个多智能体团队接力互评这份报告'), 'relay');
   assert.equal(detectTeamIntent('启动多智能体团队督导验收这项重构'), 'supervisor');
   assert.equal(detectTeamIntent('Launch a multi-agent team to debate this design'), 'debate');
+  assert.equal(detectTeamIntent('Launch a multi-agent team to discuss this design'), 'discussion');
   assert.equal(detectTeamIntent('帮我解释一下线性回归的假设'), null);
   assert.equal(detectTeamIntent('Synthesize the causal Inquiry Web for project X'), null);
 });
@@ -197,7 +214,7 @@ test('natural-language auto-team escalation, group-to-single continuity, and Gra
     requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
   });
   assert.equal(calls[0].endpoint, '/api/group-chat');
-  assert.equal(calls[0].body.orchestration, 'debate');
+  assert.equal(calls[0].body.orchestration, 'discussion');
   assert.deepEqual(calls[0].body.agentIds, ['codex', 'deepseek-harness', 'antigravity']);
   assert.equal(session.groupClabSessionId, 'auto-team-sess-1');
 

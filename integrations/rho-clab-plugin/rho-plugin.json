@@ -1,14 +1,14 @@
 {
   "apiVersion": 1,
   "id": "lineex.clab",
-  "title": "Clab 多智能体工作台 / Clab Workbench",
-  "description": "面向 Rho 的完整 Clab 协作桥接插件：支持 A2A 只读委派、多 Agent 协作（对比/盲审/三维度评审/跨厂商复核/辩论/分工）、统一知识检索，以及可选本机工作区检查与深度研究。",
+  "title": "多智能体执行引擎 / Multi-Agent Engine",
+  "description": "面向 Rho 的原生多智能体执行引擎插件（v4.0）：内置零依赖 ACP v1 调度内核，直连本机 Codex / Antigravity / DeepSeek Harness / Gemini 等 CLI 开展 10 种多轮互评协作（自由讨论、正反辩论、顺序接力、主控分工、督导验收返工、独立盲审、分维度评审、跨厂商复核与动态分派）、自主 4 阶段深度研究、Zotero MCP 文献知识库与逐字证据核验、持久化长期记忆治理及运行检查点分叉。",
   "host": "host.mjs",
   "operations": [
     {
       "id": "status",
-      "title": "检查 Clab 连接状态",
-      "description": "检查本地配置摘要、自动探测本机 Clab 安装目录，并探测 A2A 节点（Agent Card / 鉴权 / 延迟）及可选本地工作区状态；绝不返回令牌。",
+      "title": "检查多智能体执行引擎与知识库状态",
+      "description": "检查内置多智能体执行引擎状态、本机已发现的 ACP CLI 成员与模型、Zotero MCP 文献知识库连通性及本地记忆库统计；绝不返回任何凭据或令牌。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -17,12 +17,12 @@
           "profile": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._-]{1,64}$",
-            "description": "可选连接配置档名称。"
+            "description": "可选配置档名称。"
           },
           "probe": {
             "type": "boolean",
             "default": true,
-            "description": "是否主动执行网络健康与 Agent Card 探测。"
+            "description": "是否主动探测 Zotero MCP 与远端可选节点状态。"
           }
         },
         "additionalProperties": false,
@@ -31,8 +31,8 @@
     },
     {
       "id": "sync-local-clab",
-      "title": "同步本机 Clab A2A 配置",
-      "description": "在主机进程内直接读取本机 Clab 的 a2a.json 并写入 Rho 插件配置文件（0600 权限）；令牌只在本地磁盘流转，绝不返回到界面或对话。",
+      "title": "导入可选外部节点配置（高级）",
+      "description": "可选高级迁移工具：仅在需要桥接外部自定义节点时从本地磁盘同步连接配置（0600 权限，不经过界面或对话）；默认原生执行引擎无需调用。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -41,17 +41,17 @@
           "clabDataDir": {
             "type": "string",
             "maxLength": 512,
-            "description": "可选自定义 Clab 数据目录路径。"
+            "description": "可选自定义外部数据目录路径。"
           },
           "agentId": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._-]{1,120}$",
-            "description": "同步后默认使用的 Clab Agent ID。"
+            "description": "同步后默认使用的 Agent ID。"
           },
           "workspaceUrl": {
             "type": "string",
             "maxLength": 256,
-            "description": "可选 Clab 本地工作区地址（如 http://127.0.0.1:3000）。"
+            "description": "可选外部工作区地址。"
           }
         },
         "additionalProperties": false,
@@ -60,8 +60,8 @@
     },
     {
       "id": "update-settings",
-      "title": "更新非密钥协作偏好",
-      "description": "更新默认 Agent、默认协作团队、模型、配置档或本地工作区地址等非密钥设置；拒绝接受任何令牌字段。",
+      "title": "更新执行引擎与知识库偏好",
+      "description": "更新默认单聊 Agent、默认协作团队、模型覆盖、Zotero MCP 端点及轮询时长等非密钥设置；严格拒绝接收任何令牌或密钥字段。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -103,16 +103,26 @@
             "type": "integer",
             "minimum": 1000,
             "maximum": 20000
+          },
+          "executionEngine": {
+            "type": "string",
+            "enum": ["auto", "standalone", "clab"],
+            "description": "执行模式（默认 standalone 原生内置 ACP 引擎）。"
+          },
+          "zoteroMcpUrl": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Zotero MCP 服务器端点（默认 http://127.0.0.1:23120/mcp；填 disabled 可禁用）。"
           }
         },
         "additionalProperties": false,
-        "examples": [{ "agentId": "codex", "defaultAgents": ["codex", "claude"] }]
+        "examples": [{ "agentId": "codex", "defaultAgents": ["codex", "deepseek-harness", "antigravity"], "zoteroMcpUrl": "http://127.0.0.1:23120/mcp" }]
       }
     },
     {
       "id": "submit-plan",
-      "title": "委派单 Agent 只读任务",
-      "description": "将当前问题、可选关注文件和 Rho 项目路径提交给指定 Clab Agent；强制锁定 permissionMode: plan，不授权写入或命令执行。",
+      "title": "委派单 Agent 只读规划任务",
+      "description": "将当前问题、可选关注文件和 Rho 项目路径交由指定本机 ACP Agent 在严格只读 plan 模式下规划、审计、梳理或核验，不授权写入或破坏性命令。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -122,7 +132,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 16000,
-            "description": "需要 Clab 只读分析、审查或规划的问题。"
+            "description": "需要只读分析、审查或规划的问题。"
           },
           "title": {
             "type": "string",
@@ -131,7 +141,7 @@
           "agentId": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._-]{1,120}$",
-            "description": "可选覆盖默认 Agent ID（如 codex / claude / gemini / workbuddy）。"
+            "description": "可选覆盖默认 Agent ID（如 codex / deepseek-harness / antigravity / gemini）。"
           },
           "model": {
             "type": "string",
@@ -154,6 +164,11 @@
             },
             "description": "可选项目相对文件路径列表，提示 Agent 重点阅读。"
           },
+          "engine": {
+            "type": "string",
+            "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
           "profile": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._-]{1,64}$"
@@ -166,8 +181,8 @@
     },
     {
       "id": "delegate-team",
-      "title": "发起多 Agent 只读协作",
-      "description": "按 Clab 协作模式向 2–4 位 Agent 并行派发只读（plan 模式）协作批次：支持多方案对比、独立盲审、三维度评审、跨厂商交叉验证、多视角辩论与并行分工，并自动检查厂商独立性。",
+      "title": "发起多 Agent 并行只读协作批次",
+      "description": "通过内置执行引擎向 2–4 位本机 ACP Agent 并行派发只读（plan 模式）隔离任务：支持多方案对比、独立盲审、分维度评审、跨厂商交叉验证、多视角辩论与并行分工，并自动核查厂商独立性。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -176,7 +191,7 @@
           "mode": {
             "type": "string",
             "enum": ["compare", "blind-review", "review", "cross-check", "debate", "split"],
-            "description": "协作模式：compare(多方案对比) / blind-review(独立盲审) / review(三维度评审) / cross-check(跨厂商复核) / debate(多视角辩论) / split(并行分工)。"
+            "description": "协作模式：compare(多方案对比) / blind-review(独立盲审) / review(分维度评审) / cross-check(跨厂商复核) / debate(多视角辩论) / split(并行分工)。"
           },
           "prompt": {
             "type": "string",
@@ -206,12 +221,12 @@
                 }
               ]
             },
-            "description": "参与成员列表（1–4 位）；缺省沿用配置中的 defaultAgents。"
+            "description": "参与成员列表（1–4 位）；缺省自动选取本机就绪的跨厂商 ACP 成员。"
           },
           "material": {
             "type": "string",
             "maxLength": 40000,
-            "description": "待审阅原稿或待复核的候选产出文本（用于 blind-review / review / cross-check 等模式）。"
+            "description": "待审阅原稿或待复核的候选产出文本（自动加防注入围栏）。"
           },
           "criteria": {
             "type": "string",
@@ -240,6 +255,11 @@
             "maxItems": 12,
             "items": { "type": "string", "minLength": 1, "maxLength": 240 }
           },
+          "engine": {
+            "type": "string",
+            "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
           "profile": {
             "type": "string",
             "pattern": "^[a-zA-Z0-9._-]{1,64}$"
@@ -251,7 +271,7 @@
           {
             "mode": "blind-review",
             "prompt": "独立审阅研究方法设计与统计口径。",
-            "agents": ["codex", "claude"]
+            "agents": ["codex", "deepseek-harness"]
           }
         ]
       }
@@ -259,7 +279,7 @@
     {
       "id": "task-status",
       "title": "读取单个委派任务状态",
-      "description": "查询指定 Clab A2A 任务当前状态；进入终态后返回最终可见产物文本与元数据。",
+      "description": "查询指定任务当前状态；进入终态后返回最终产出文本、耗时与 Token 元数据。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -270,13 +290,13 @@
         },
         "required": ["taskId"],
         "additionalProperties": false,
-        "examples": [{ "taskId": "a2a-task-id" }]
+        "examples": [{ "taskId": "local-plan-12345678" }]
       }
     },
     {
       "id": "wait-task",
       "title": "轮询等待单个任务结果",
-      "description": "在有界时长（最长 20 秒）内轮询单个 Clab A2A 任务；未完成时如实返回当前状态，绝不重复提交任务。",
+      "description": "在有界时长（最长 20 秒）内轮询单个执行任务；未完成时如实返回当前状态，绝不重复提交任务。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -288,13 +308,13 @@
         },
         "required": ["taskId"],
         "additionalProperties": false,
-        "examples": [{ "taskId": "a2a-task-id", "timeoutMs": 12000 }]
+        "examples": [{ "taskId": "local-plan-12345678", "timeoutMs": 12000 }]
       }
     },
     {
       "id": "wait-batch",
       "title": "并行轮询多 Agent 协作批次",
-      "description": "在有界时长（最长 20 秒）内并行轮询一个协作批次或一组 taskId，返回各成员状态、厂商独立性提示与已完成的对比结果。",
+      "description": "在有界时长（最长 20 秒）内并行轮询一个协作批次或一组 taskId，返回各成员状态、厂商独立性提示与并排对比结果。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -316,8 +336,8 @@
     },
     {
       "id": "list-tasks",
-      "title": "查看协作批次与节点任务列表",
-      "description": "读取本地协作批次台账及 Clab A2A 节点任务列表（tasks/list），支持按状态筛选。",
+      "title": "查看协作批次与任务台账",
+      "description": "读取本地协作批次台账及执行任务列表，支持按运行状态筛选。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -340,8 +360,8 @@
     },
     {
       "id": "cancel-task",
-      "title": "取消运行中的 Clab 任务",
-      "description": "向 Clab A2A 节点发送 CancelTask，中止指定 taskId 或整个协作批次中仍在执行的任务。",
+      "title": "取消运行中的执行任务",
+      "description": "干净中止指定 taskId 或整个协作批次中仍在执行的后台进程树。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -352,13 +372,13 @@
           "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
         },
         "additionalProperties": false,
-        "examples": [{ "taskId": "a2a-task-id" }]
+        "examples": [{ "taskId": "local-plan-12345678" }]
       }
     },
     {
       "id": "knowledge-query",
-      "title": "检索 Clab 统一知识库",
-      "description": "只读检索 Clab 的论文证据（带引文与版本 revision）、会话知识库和已激活记忆；优先走本地工作区结构化网关，自动回退至 A2A knowledge_query。",
+      "title": "检索 Zotero MCP 与本地统一知识库",
+      "description": "只读联合检索 Zotero MCP 文献全文库・语义向量・PDF 批注、多智能体历史会话与长期记忆库；支持按收藏夹与年份区间过滤，Zotero 离线时自动回退至插件本地文档库。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -378,9 +398,12 @@
           "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 8 },
           "revision": { "type": "integer", "minimum": 1, "maximum": 1000000 },
           "sessionId": { "type": "string", "maxLength": 120 },
+          "collection": { "type": "string", "maxLength": 64, "description": "可选 Zotero 收藏夹 key（限定检索范围）。" },
+          "yearRange": { "type": "string", "maxLength": 32, "description": "可选年份区间（如 2020-2025）。" },
+          "semantic": { "type": "boolean", "default": true, "description": "是否启用 Zotero MCP 语义向量检索。" },
           "transport": {
             "type": "string",
-            "enum": ["auto", "workspace-api", "a2a"],
+            "enum": ["auto", "zotero-mcp", "standalone", "workspace-api", "a2a"],
             "default": "auto"
           },
           "timeoutMs": { "type": "integer", "minimum": 1000, "maximum": 20000, "default": 15000 },
@@ -388,13 +411,78 @@
         },
         "required": ["query"],
         "additionalProperties": false,
-        "examples": [{ "query": "shrub invasion diversity", "scope": "all", "limit": 8 }]
+        "examples": [{ "query": "sepsis mortality prediction calibration", "scope": "all", "limit": 8 }]
+      }
+    },
+    {
+      "id": "kb-manage",
+      "title": "Zotero MCP 与本地知识库管理",
+      "description": "操作本机 Zotero MCP 文献库（zotero-status / zotero-collections / zotero-item / zotero-annotations / zotero-cite / zotero-write-note）以及离线项目文档索引（index-project / import-file / add-note / list-docs / remove-doc / status）。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "status",
+              "list-docs",
+              "index-project",
+              "import-file",
+              "add-note",
+              "remove-doc",
+              "zotero-status",
+              "zotero-collections",
+              "zotero-item",
+              "zotero-annotations",
+              "zotero-cite",
+              "zotero-write-note"
+            ]
+          },
+          "filePath": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "directory": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "title": { "type": "string", "maxLength": 180 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 40000 },
+          "citation": { "type": "string", "maxLength": 220 },
+          "tags": {
+            "type": "array",
+            "maxItems": 12,
+            "items": { "type": "string", "maxLength": 48 }
+          },
+          "docId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "itemKey": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "itemKeys": {
+            "type": "array",
+            "maxItems": 30,
+            "items": { "type": "string", "minLength": 1, "maxLength": 64 }
+          },
+          "collection": { "type": "string", "maxLength": 64 },
+          "recursive": { "type": "boolean", "default": false },
+          "format": {
+            "type": "string",
+            "enum": ["bibliography", "citation", "bibtex", "biblatex", "csljson", "cslyaml"],
+            "default": "bibliography"
+          },
+          "style": { "type": "string", "maxLength": 180 },
+          "query": { "type": "string", "maxLength": 500 },
+          "maxFiles": { "type": "integer", "minimum": 1, "maximum": 120, "default": 50 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 80, "default": 30 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["action"],
+        "additionalProperties": false,
+        "examples": [
+          { "action": "zotero-status" },
+          { "action": "zotero-collections" },
+          { "action": "zotero-item", "itemKey": "IPBE6ZUA" }
+        ]
       }
     },
     {
       "id": "list-agents",
-      "title": "查看 Clab Agent 名册",
-      "description": "读取 Clab Agent 列表、厂商归属与模型规模；若配置了本地工作区 API，则返回实时在线可用状态（ready / needs-auth / not-installed）。",
+      "title": "查看本机 ACP 执行成员名册",
+      "description": "自动探测并返回本机已就绪的 ACP CLI 成员（Codex / Antigravity / DeepSeek Harness / Gemini / Claude ACP / OpenCode / Kimi 等）、默认模型、厂商归属与权限能力。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -408,8 +496,8 @@
     },
     {
       "id": "workspace-inspect",
-      "title": "检查 Clab 本地工作区",
-      "description": "只读检查 Clab 本地工作区的会话列表、单会话记录、群聊任务黑板、知识库版本快照、待处理事项或深度研究进度（需配置 workspaceUrl）。",
+      "title": "工作区与执行引擎全量只读观测",
+      "description": "只读检查多智能体团队会话（sessions / session）、共享任务黑板（blackboard）、成员通信时间线与检查点（timeline）、Zotero MCP 知识库与文献视图（knowledge-status / library）、长期记忆（memstore）、深度研究进度（research）、任务看板（task-board）、待处理提醒（attention）、执行耗时与 Token 指标（metrics）、本机 ACP 运行时体检（runtimes）及项目验证命令（verify-commands）。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -417,23 +505,48 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["sessions", "session", "blackboard", "knowledge-status", "attention", "research"]
+            "enum": [
+              "sessions",
+              "session",
+              "blackboard",
+              "knowledge-status",
+              "attention",
+              "research",
+              "task-board",
+              "metrics",
+              "library",
+              "memstore",
+              "timeline",
+              "runtimes",
+              "verify-commands"
+            ]
           },
           "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "query": { "type": "string", "maxLength": 500 },
+          "paperId": { "type": "string", "maxLength": 120 },
+          "collection": { "type": "string", "maxLength": 64 },
+          "status": { "type": "string", "maxLength": 40 },
+          "scope": { "type": "string", "maxLength": 40 },
+          "type": { "type": "string", "maxLength": 40 },
+          "intent": { "type": "string", "maxLength": 40 },
           "projectOnly": { "type": "boolean", "default": true },
           "withHistory": { "type": "boolean", "default": false },
-          "limit": { "type": "integer", "minimum": 1, "maximum": 40, "default": 15 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 15 },
           "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
         },
         "required": ["kind"],
         "additionalProperties": false,
-        "examples": [{ "kind": "sessions", "projectOnly": true, "limit": 15 }]
+        "examples": [
+          { "kind": "runtimes" },
+          { "kind": "task-board" },
+          { "kind": "library", "query": "survival analysis" }
+        ]
       }
     },
     {
       "id": "deep-research",
-      "title": "启动或控制 Clab 深度研究",
-      "description": "通过 Clab 本地工作区启动、停止或继续后台独立运行的只读深度研究群任务（orchestration: research, permissionMode: plan）；进度请用 workspace-inspect(kind=research) 查询。",
+      "title": "启动或控制自主 4 阶段深度研究",
+      "description": "由内置多智能体引擎在后台独立执行 4 阶段只读深度研究（规划并检索 Zotero MCP → 跨厂商并行取证 → 独立审阅与缺口补查 → 引文综合报告）；进度用 workspace-inspect(kind=research) 查询，支持 stop 与断点 resume。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -452,6 +565,11 @@
             "maxItems": 6,
             "items": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" }
           },
+          "engine": {
+            "type": "string",
+            "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
           "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
         },
         "required": ["action"],
@@ -459,16 +577,16 @@
         "examples": [
           {
             "action": "start",
-            "prompt": "系统调研该研究问题的代表性文献与证据缺口。",
-            "agents": ["codex", "claude"]
+            "prompt": "系统调研临床预测模型外部验证中的校准评估方法与代表性证据缺口。",
+            "agents": ["codex", "deepseek-harness"]
           }
         ]
       }
     },
     {
       "id": "team-chat",
-      "title": "拉起多智能体团队相互沟通（实时群聊编排）",
-      "description": "直接通过 Clab 本地多智能体群聊编排引擎拉起 2–4 位就绪 Agent 组成真实互评团队（支持 debate 正反多轮辩论与裁判收敛、relay 顺序接力互评、leader 主控分工汇总、supervisor 督导验收返工、broadcast 并行对比、dispatch 智能分派），支持轮询每轮发言、查看共享黑板、向同一团队继续追问（send）与中止（stop）。",
+      "title": "拉起多智能体团队实时相互沟通",
+      "description": "由内置原生 ACP 执行引擎直接拉起 2–4 位本机就绪 Agent 组成真实互评团队（支持 discussion 自由讨论、debate 正反辩论、relay 顺序接力、leader 主控分工、supervisor 督导验收返工、broadcast 并行对比、blind-review 独立盲审、review 分维度评审、ai-cross 跨厂商复核与 dispatch 动态分派），支持轮询每轮发言与时间线（poll）、运行中实时引导（steer）、原会话追问与 @成员名 定向回复（send）、断点续跑（recovery）与进程树中止（stop）。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -476,20 +594,26 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["start", "send", "poll", "stop", "list"],
-            "description": "操作类型：start(拉起新团队) / send(向已有团队追问或@成员) / poll(轮询最新互评发言与黑板) / stop(中止运行中团队) / list(列出近期团队会话)。"
+            "enum": ["start", "send", "poll", "steer", "recovery", "stop", "list"],
+            "description": "操作类型：start(拉起新团队) / send(原会话追问或@成员名定向回复) / poll(轮询发言、黑板与检查点) / steer(运行中实时引导) / recovery(检查或恢复中断断点) / stop(中止团队) / list(列出近期团队会话)。"
           },
           "prompt": {
             "type": "string",
             "minLength": 1,
             "maxLength": 16000,
-            "description": "团队讨论议题、任务或追问内容（start / send 必填）。"
+            "description": "团队讨论议题、追问内容（支持 @成员名），或运行中 steer 引导词（1–1500 字）。"
           },
           "mode": {
             "type": "string",
-            "enum": ["debate", "relay", "leader", "supervisor", "broadcast", "dispatch"],
-            "default": "debate",
-            "description": "团队互评编排模式：debate(正反两轮互辩+裁判收敛，默认) / relay(顺序接力互评) / leader(主控拆解分工与汇总) / supervisor(督导分工+验收+返工+汇总) / broadcast(并行对比) / dispatch(主控分派汇总)。"
+            "enum": ["discussion", "debate", "relay", "leader", "supervisor", "broadcast", "blind-review", "review", "ai-cross", "dispatch"],
+            "default": "discussion",
+            "description": "编排模式：discussion(自由讨论，默认) / debate(正反互辩+主审收敛) / relay(顺序接力) / leader(主控分工汇总) / supervisor(督导分工+独立验收+返工+汇总) / broadcast(并行方案对比) / blind-review(跨厂商独立盲审) / review(事实/结构/语言分维度评审) / ai-cross(跨厂商复核) / dispatch(智能动态分派)。"
+          },
+          "engine": {
+            "type": "string",
+            "enum": ["auto", "standalone", "clab"],
+            "default": "auto",
+            "description": "执行模式（默认原生内置 ACP 执行引擎）。"
           },
           "agents": {
             "type": "array",
@@ -508,26 +632,52 @@
                 }
               ]
             },
-            "description": "可选指定 2–4 位参与成员；省略时自动选取本机 Clab 全部已就绪的跨厂商 Agent。"
+            "description": "可选指定 2–4 位本机 ACP 成员；省略时自动选取本机就绪的跨厂商成员。"
+          },
+          "maxTurns": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "可选限制 discussion / debate 最大发言轮数（1–20）。"
           },
           "teamRunId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "description": "由 start / send 返回的团队运行 ID（poll / stop / send 使用）。"
+            "description": "由 start / send 返回的团队运行 ID（poll / steer / recovery / stop / send 使用）。"
           },
           "sessionId": {
             "type": "string",
             "minLength": 1,
             "maxLength": 120,
-            "description": "Clab 群聊会话 ID（send 追问或 poll 查库使用）。"
+            "description": "多智能体群聊会话 ID（send / steer / recovery / poll 使用）。"
+          },
+          "roundId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "taskId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "ticket": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "confirm": {
+            "type": "boolean",
+            "default": false,
+            "description": "recovery 动作中设为 true 以确认从断点续跑；false 仅检查可恢复状态。"
           },
           "title": { "type": "string", "maxLength": 120 },
           "permission": {
             "type": "string",
             "enum": ["default", "plan", "acceptEdits"],
             "default": "default",
-            "description": "团队权限档位：default(默认推荐，自动保护非只读写入) / plan(只读约束) / acceptEdits(自动编辑)。"
+            "description": "权限档位：default(默认，自动拦截写操作) / plan(严格只读约束) / acceptEdits(允许编辑，非 Git 目录自动转顺序接力)。"
           },
           "reasoningEffort": {
             "type": "string",
@@ -538,8 +688,7 @@
             "type": "integer",
             "minimum": 500,
             "maximum": 15000,
-            "default": 8000,
-            "description": "本次调用最多等待新进展的毫秒数（500–15000）。"
+            "default": 8000
           },
           "limit": { "type": "integer", "minimum": 1, "maximum": 40, "default": 15 },
           "allProjects": { "type": "boolean", "default": false },
@@ -550,9 +699,80 @@
         "examples": [
           {
             "action": "start",
-            "mode": "debate",
-            "prompt": "请各位成员围绕当前研究方案的核心假设展开两轮辩论，最后由裁判收敛共识与风险。"
+            "mode": "discussion",
+            "prompt": "请各位成员先独立思考，再针对彼此的论据提问与回应，最后归纳共识与未决分歧。"
           }
+        ]
+      }
+    },
+    {
+      "id": "evidence-verify",
+      "title": "论文引文与论断证据核验（只读）",
+      "description": "通过 Zotero MCP 文献库与本地知识库，逐条核验文稿主张（claim）与逐字引文（quote）是否存在于原始文献段落中，诚实返回 verified / partial / quote_mismatch / unverified 判定与出处定位。",
+      "effect": "read",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "claims": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "items": {
+              "type": "object",
+              "properties": {
+                "claim": { "type": "string", "minLength": 1, "maxLength": 2000 },
+                "quote": { "type": "string", "maxLength": 2000 },
+                "spanIds": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": { "type": "string", "maxLength": 120 }
+                }
+              },
+              "required": ["claim"],
+              "additionalProperties": false
+            }
+          },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["claims"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "claims": [
+              { "claim": "Cox regression assumes proportional hazards.", "quote": "proportional hazards" }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "blackboard-manage",
+      "title": "共享黑板、长期记忆与检查点治理",
+      "description": "操作团队会话共享任务黑板（钉住决策/未决/备注 pin、归档到长期记忆 archive、裁决黑板冲突 resolve）、触发长期记忆库去重整合与反思（memstore-consolidate / memstore-reflect）或从任意运行检查点分叉新会话（checkpoint-fork）。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["pin", "archive", "resolve", "memstore-consolidate", "memstore-reflect", "checkpoint-fork"]
+          },
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "kind": {
+            "type": "string",
+            "enum": ["decision", "question", "note"]
+          },
+          "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "version": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "checkpointId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["action"],
+        "additionalProperties": false,
+        "examples": [
+          { "action": "pin", "sessionId": "rho-team-xxxx", "kind": "decision", "text": "主分析采用分层 Cox 模型" }
         ]
       }
     }
@@ -560,19 +780,19 @@
   "skills": [
     {
       "id": "clab-routing",
-      "title": "Clab 智能协作与任务分诊",
+      "title": "多智能体执行引擎智能协作与分诊",
       "file": "SKILL.md"
     },
     {
       "id": "clab-collaboration-patterns",
-      "title": "Clab 多 Agent 协作模式与深度研究手册",
+      "title": "多智能体协作模式、深度研究与 Zotero 证据手册",
       "file": "skills/collaboration-patterns.md"
     }
   ],
   "views": [
     {
       "id": "workbench",
-      "title": "Clab 多智能体工作台 / Clab Workbench",
+      "title": "多智能体执行引擎工作台 / Multi-Agent Workbench",
       "file": "view.html"
     }
   ]

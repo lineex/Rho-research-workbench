@@ -22,9 +22,17 @@ export const CLAB_BUILTIN_AGENTS = Object.freeze([
   { id: 'kimicode', name: 'Kimi', vendor: 'Moonshot', kind: 'http', capabilities: ['chat', 'plan'] },
   { id: 'kimicli', name: 'Kimi Code CLI', vendor: 'Moonshot', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
   { id: 'doubao', name: '豆包', vendor: 'ByteDance', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
-  { id: 'zcode', name: 'ZCode', vendor: 'Multi-model', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'zcode', name: 'ZCode', vendor: 'Zhipu', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
   { id: 'pi', name: 'Pi', vendor: 'Multi-model', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
   { id: 'hermes', name: 'Hermes', vendor: 'Nous', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'deveco', name: 'DevEco Code', vendor: 'Huawei', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'grok-build', name: 'Grok Build', vendor: 'xAI', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'devin-cli', name: 'Devin CLI', vendor: 'Cognition', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'codebuddy-code', name: 'CodeBuddy Code', vendor: 'Tencent', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'mimo-code', name: 'MiMo Code', vendor: 'Xiaomi', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'minimax-code', name: 'MiniMax Code', vendor: 'MiniMax', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'glm-acp-agent', name: 'GLM Agent', vendor: 'Zhipu', kind: 'acp', capabilities: ['chat', 'code', 'plan'] },
+  { id: 'muse-code', name: 'Muse Code', vendor: 'Meta', kind: 'cli', capabilities: ['chat', 'code', 'plan'] },
   { id: 'github-copilot', name: 'GitHub Copilot CLI', vendor: 'GitHub', kind: 'acp', capabilities: ['chat', 'code', 'plan'] },
 ]);
 

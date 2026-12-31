@@ -18,6 +18,8 @@ import {
   loadOptionalWorkspaceConfig,
   redactSecrets,
 } from '../lib/config.mjs';
+import { discoverLocalAcpAgents } from '../lib/local-acp.mjs';
+import { runStandaloneTeam } from '../lib/standalone-orchestrator.mjs';
 
 const stateFile = process.argv[2];
 if (!stateFile) process.exit(2);
@@ -42,10 +44,11 @@ async function main() {
   const requestBody = state.requestBody;
   if (!requestBody) throw new Error('Missing requestBody in team-run state.');
 
-  const wsConfig = await loadOptionalWorkspaceConfig();
-  const workspaceUrl = state.workspaceUrl || wsConfig?.workspaceUrl;
-  const workspaceToken = wsConfig?.workspaceToken || null;
-  if (!workspaceUrl) throw new Error('Unable to resolve local Clab workspace URL.');
+  const isStandalone = state.engine === 'standalone';
+  const wsConfig = isStandalone ? null : await loadOptionalWorkspaceConfig();
+  const workspaceUrl = isStandalone ? null : (state.workspaceUrl || wsConfig?.workspaceUrl);
+  const workspaceToken = isStandalone ? null : (wsConfig?.workspaceToken || null);
+  if (!isStandalone && !workspaceUrl) throw new Error('Unable to resolve local Clab workspace URL.');
 
   state.runnerPid = process.pid;
   state.status = 'running';
@@ -80,15 +83,18 @@ async function main() {
 
   const stopOnSignal = async () => {
     ac.abort();
-    for (const runId of activeRuns) {
-      await fetch(`${workspaceUrl}/api/runs/${encodeURIComponent(runId)}/stop`, {
-        method: 'POST',
-        headers: workspaceToken ? { 'x-clab-token': workspaceToken } : {},
-        signal: AbortSignal.timeout(2500),
-      }).catch(() => {});
+    if (!isStandalone && workspaceUrl) {
+      for (const runId of activeRuns) {
+        await fetch(`${workspaceUrl}/api/runs/${encodeURIComponent(runId)}/stop`, {
+          method: 'POST',
+          headers: workspaceToken ? { 'x-clab-token': workspaceToken } : {},
+          signal: AbortSignal.timeout(2500),
+        }).catch(() => {});
+      }
     }
     state.status = 'stopped';
     state.activeRunIds = [];
+    state.guidanceAvailable = false;
     state.endedAt = new Date().toISOString();
     await persist(state).catch(() => {});
     process.exit(0);
@@ -96,39 +102,7 @@ async function main() {
   process.on('SIGTERM', () => void stopOnSignal());
   process.on('SIGINT', () => void stopOnSignal());
 
-  let res;
-  try {
-    res = await fetch(`${workspaceUrl}/api/group-chat`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(requestBody),
-      signal: ac.signal,
-    });
-  } catch (err) {
-    clearTimeout(maxTimer);
-    state.status = 'failed';
-    state.error = redactSecrets(`连接 Clab 群聊失败：${err instanceof Error ? err.message : String(err)}`, [workspaceToken]);
-    state.endedAt = new Date().toISOString();
-    await persist(state);
-    return;
-  }
-
-  if (!res.ok || !res.body) {
-    clearTimeout(maxTimer);
-    const errText = await res.text().catch(() => '');
-    let detail = errText.slice(0, 300);
-    try {
-      const parsed = JSON.parse(errText);
-      if (parsed?.error) detail = parsed.error;
-    } catch {}
-    state.status = 'failed';
-    state.error = redactSecrets(`Clab 群聊返回 HTTP ${res.status}：${detail}`, [workspaceToken]);
-    state.endedAt = new Date().toISOString();
-    await persist(state);
-    return;
-  }
-
-  const ensureTurn = (runId, agentId, model) => {
+  const ensureTurn = (runId, agentId, model, meta = {}) => {
     const key = runId || `${agentId}-${state.turns.length}`;
     let turn = turnByRunId.get(key);
     if (!turn) {
@@ -140,7 +114,8 @@ async function main() {
         displayName: displayNameForAgent(agentId || 'unknown'),
         vendor: resolveAgentVendor(agentId || 'unknown', model),
         model: model || null,
-        round: count,
+        round: Number.isInteger(meta.round) && meta.round > 0 ? meta.round : count,
+        phase: typeof meta.phase === 'string' && meta.phase ? meta.phase : null,
         status: 'running',
         text: '',
         tools: [],
@@ -151,18 +126,16 @@ async function main() {
       turnByRunId.set(key, turn);
       state.turns.push(turn);
       dirty = true;
-    } else if (model && !turn.model) {
-      turn.model = model;
-      dirty = true;
+    } else {
+      if (model && !turn.model) { turn.model = model; dirty = true; }
+      if (typeof meta.phase === 'string' && meta.phase && !turn.phase) { turn.phase = meta.phase; dirty = true; }
     }
     return turn;
   };
 
   const handlePermission = async frame => {
     const requestId = typeof frame.requestId === 'string' ? frame.requestId : '';
-    if (!requestId) return;
-    // In unattended plugin team discussion mode: allow strictly read-only tools, deny mutating writes cleanly
-    // so the team never deadlocks waiting on a hidden modal.
+    if (!requestId || !workspaceUrl) return;
     const tool = String(frame.toolName || '').toLowerCase();
     const isReadOnlyTool = /^(read|glob|grep|ls|list|search|find|websearch|webfetch|view|cat)/.test(tool);
     const allow = !state.readOnlyGuard && isReadOnlyTool;
@@ -186,6 +159,51 @@ async function main() {
         state.sessionId = frame.sessionId;
         dirty = true;
       }
+      if (typeof frame.roundId === 'string' && frame.roundId) {
+        state.roundId = frame.roundId;
+        dirty = true;
+      }
+      return;
+    }
+
+    if (type === 'group_stage' && typeof frame.stage === 'string') {
+      state.stage = frame.stage;
+      dirty = true;
+      return;
+    }
+
+    if (type === 'group_guidance') {
+      state.roundId = typeof frame.roundId === 'string' && frame.roundId ? frame.roundId : state.roundId ?? null;
+      state.guidanceAvailable = Boolean(frame.roundId);
+      dirty = true;
+      return;
+    }
+
+    if (type === 'group_progress') {
+      if (typeof frame.roundId === 'string' && frame.roundId) state.roundId = frame.roundId;
+      if (!Array.isArray(state.progress)) state.progress = [];
+      const key = frame.taskId || frame.id || `${frame.agentId || 'step'}-${frame.name || ''}`;
+      const entry = {
+        key,
+        taskId: frame.taskId ?? frame.id ?? null,
+        agentId: frame.agentId ?? null,
+        name: frame.name ?? null,
+        mode: frame.mode ?? null,
+        status: frame.status ?? frame.state ?? 'running',
+        canCancel: Boolean(frame.canCancel),
+        canSteer: Boolean(frame.canSteer),
+        updatedAt: new Date().toISOString(),
+      };
+      const idx = state.progress.findIndex(p => p.key === key);
+      if (idx >= 0) state.progress[idx] = entry;
+      else state.progress.push(entry);
+      dirty = true;
+      return;
+    }
+
+    if (type === 'group_review' && typeof frame.agentId === 'string') {
+      state.notes.push(`${displayNameForAgent(frame.agentId)} 正在执行独立验收审查`);
+      dirty = true;
       return;
     }
 
@@ -198,7 +216,10 @@ async function main() {
     if (type === 'run_start') {
       if (typeof frame.sessionId === 'string' && frame.sessionId) state.sessionId = frame.sessionId;
       if (typeof frame.runId === 'string' && frame.runId) activeRuns.add(frame.runId);
-      ensureTurn(frame.runId, frame.agentId, frame.modelEffective || frame.model || null);
+      ensureTurn(frame.runId, frame.agentId, frame.modelEffective || frame.model || null, {
+        phase: frame.phase,
+        round: frame.round,
+      });
       dirty = true;
       return;
     }
@@ -255,6 +276,90 @@ async function main() {
     }
   };
 
+  // Standalone Built-in Native ACP Orchestration Engine (ZERO external Clab.exe needed!)
+  if (isStandalone) {
+    try {
+      const discovered = await discoverLocalAcpAgents();
+      const byId = new Map(discovered.agents.map(a => [a.id, a]));
+      const chosenAgents = (Array.isArray(state.members) ? state.members : [])
+        .map(id => byId.get(id))
+        .filter(Boolean);
+      const finalAgents = chosenAgents.length > 0 ? chosenAgents : discovered.agents.slice(0, 4);
+      if (finalAgents.length === 0) {
+        throw new Error('内置独立多智能体引擎未发现本机可用的 ACP CLI（Codex / Antigravity / DeepSeek Harness / Gemini）。');
+      }
+      await runStandaloneTeam({
+        agents: finalAgents,
+        orchestration: state.orchestration || 'discussion',
+        prompt: requestBody.message,
+        title: state.title,
+        cwd: state.projectRoot || process.cwd(),
+        permissionMode: state.permissionMode || 'default',
+        readOnlyGuard: Boolean(state.readOnlyGuard),
+        reasoningEffort: requestBody.reasoningEffort || 'auto',
+        maxTurns: requestBody.maxTurns ?? null,
+        sessionId: state.sessionId || requestBody.sessionId || null,
+        teamRunId: state.teamRunId,
+        signal: ac.signal,
+        onFrame: frame => {
+          handleFrame(frame);
+          void flush(false);
+        },
+      });
+      for (const turn of state.turns) {
+        if (turn.status === 'running') {
+          turn.status = 'completed';
+          turn.endedAt = new Date().toISOString();
+        }
+      }
+      state.status = state.error && state.turns.every(t => !t.text) ? 'failed' : 'completed';
+    } catch (err) {
+      state.status = ac.signal.aborted ? 'stopped' : 'failed';
+      if (!ac.signal.aborted) {
+        state.error = err instanceof Error ? err.message : String(err);
+      }
+    } finally {
+      clearTimeout(maxTimer);
+      state.activeRunIds = [];
+      state.guidanceAvailable = false;
+      state.endedAt = new Date().toISOString();
+      await flush(true);
+    }
+    return;
+  }
+
+  let res;
+  try {
+    res = await fetch(`${workspaceUrl}/api/group-chat`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(requestBody),
+      signal: ac.signal,
+    });
+  } catch (err) {
+    clearTimeout(maxTimer);
+    state.status = 'failed';
+    state.error = redactSecrets(`连接 Clab 群聊失败：${err instanceof Error ? err.message : String(err)}`, [workspaceToken]);
+    state.endedAt = new Date().toISOString();
+    await persist(state);
+    return;
+  }
+
+  if (!res.ok || !res.body) {
+    clearTimeout(maxTimer);
+    const errText = await res.text().catch(() => '');
+    let detail = errText.slice(0, 300);
+    try {
+      const parsed = JSON.parse(errText);
+      if (parsed?.error) detail = parsed.error;
+    } catch {}
+    state.status = 'failed';
+    state.error = redactSecrets(`Clab 群聊返回 HTTP ${res.status}：${detail}`, [workspaceToken]);
+    state.endedAt = new Date().toISOString();
+    await persist(state);
+    return;
+  }
+
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -303,6 +408,7 @@ async function main() {
   } finally {
     clearTimeout(maxTimer);
     state.activeRunIds = [];
+    state.guidanceAvailable = false;
     state.endedAt = new Date().toISOString();
     await flush(true);
   }

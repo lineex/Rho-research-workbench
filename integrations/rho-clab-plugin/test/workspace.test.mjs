@@ -156,6 +156,136 @@ test('workspace API bridge authenticates via local harness-token.json without ex
       res.end(JSON.stringify(researchState));
       return;
     }
+    if (url.pathname === '/api/task-board') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ projects: [{ id: 'p1', name: 'demo' }], tasks: [{ id: 't1', status: 'running' }], limit: 2 }));
+      return;
+    }
+    if (url.pathname === '/api/metrics/overview') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ sessions: { total: 10, direct: 4, group: 6 }, tasks: { runsTotal: 20, runsFinished: 18, successRate: 0.9 } }));
+      return;
+    }
+    if (url.pathname === '/api/metrics/usage') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ channels: [{ id: 'c1', model: 'gpt-5.4', calls: 12, tokensPerSecond: 120 }] }));
+      return;
+    }
+    if (url.pathname === '/api/metrics/quotas') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ quotas: [] }));
+      return;
+    }
+    if (url.pathname === '/api/library/stats') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ total: 5, papers: 3 }));
+      return;
+    }
+    if (url.pathname === '/api/library/kg/stats') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ nodes: 14, edges: 22 }));
+      return;
+    }
+    if (url.pathname === '/api/library/papers') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ papers: [{ id: 'paper-1', title: 'Survival Analysis Review' }] }));
+      return;
+    }
+    if (url.pathname === '/api/library/evidence/search' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ hits: [{ spanId: 'sp-1', text: 'Proportional hazards holds.' }] }));
+      return;
+    }
+    if (url.pathname === '/api/library/evidence/verify' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ results: body.claims.map(c => ({ claim: c.claim, quoteFound: true, hits: [{ spanId: 'sp-1' }] })) }));
+      return;
+    }
+    if (url.pathname === '/api/library/kg/search') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ nodes: [{ id: 'n1', label: 'Cox model' }] }));
+      return;
+    }
+    if (url.pathname === '/api/memstore/summary') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ total: 4, pendingEvidence: 1 }));
+      return;
+    }
+    if (url.pathname === '/api/memstore') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ memories: [{ id: 'mem-1', claim: 'Use REML' }] }));
+      return;
+    }
+    if (url.pathname === '/api/memstore/conflicts') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ conflicts: [] }));
+      return;
+    }
+    if (url.pathname === '/api/memstore/context') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ injection: 'Injected project memory' }));
+      return;
+    }
+    if (url.pathname === '/api/memstore/consolidate' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, summary: { dedupedCandidates: 1 } }));
+      return;
+    }
+    if (url.pathname === '/api/blackboard/pin' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, state: { decisions: [body.text] } }));
+      return;
+    }
+    if (url.pathname === '/api/blackboard/resolve' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ state: { version: body.version, resolved: true } }));
+      return;
+    }
+    if (url.pathname === '/api/agent-messages/timeline') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ events: [{ id: 'tm-1' }] }));
+      return;
+    }
+    if (url.pathname === '/api/sessions/sess-proj/task-highlights') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ highlights: [{ id: 'hl-1' }] }));
+      return;
+    }
+    if (url.pathname === '/api/run-checkpoints') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ checkpoints: [{ id: 'cp-1' }] }));
+      return;
+    }
+    if (url.pathname === '/api/run-checkpoints/cp-1/fork' && req.method === 'POST') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ sessionId: 'forked-sess-1' }));
+      return;
+    }
+    if (url.pathname === '/api/group-chat/recovery') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(null));
+      return;
+    }
+    if (url.pathname === '/api/agent-runtimes') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ runtimes: [{ id: 'cursor', phase: 'idle' }] }));
+      return;
+    }
+    if (url.pathname === '/api/agents/custom-acp') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ agents: [] }));
+      return;
+    }
+    if (url.pathname === '/api/schedules') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ tasks: [], timeZone: 'Asia/Shanghai' }));
+      return;
+    }
+    if (url.pathname === '/api/verify/commands') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ commands: [{ id: 'npm-test', label: 'npm test' }] }));
+      return;
+    }
 
     res.writeHead(404);
     res.end();
@@ -240,6 +370,48 @@ test('workspace API bridge authenticates via local harness-token.json without ex
 
   const resumed = await run('deep-research', { action: 'resume', sessionId: 'sess-research' }, { check: false });
   assert.equal(resumed.research.active, true);
+
+  // 4b. Clab 0.2.4.1 workspace intelligence, evidence-verify, and blackboard/memstore/checkpoint governance
+  const board = await run('workspace-inspect', { kind: 'task-board' }, { check: false });
+  assert.equal(board.limit, 2);
+  assert.equal(board.tasks.length, 1);
+
+  const metrics = await run('workspace-inspect', { kind: 'metrics' }, { check: false });
+  assert.equal(metrics.overview.sessions.total, 10);
+  assert.equal(metrics.usage.channels[0].model, 'gpt-5.4');
+
+  const lib = await run('workspace-inspect', { kind: 'library', query: 'Cox' }, { check: false });
+  assert.equal(lib.kgStats.nodes, 14);
+  assert.equal(lib.evidence.hits.length, 1);
+  assert.equal(lib.kgNodes[0].label, 'Cox model');
+
+  const mem = await run('workspace-inspect', { kind: 'memstore', query: 'REML' }, { check: false, projectRoot });
+  assert.equal(mem.summary.total, 4);
+  assert.equal(mem.memories[0].id, 'mem-1');
+  assert.equal(mem.context, 'Injected project memory');
+
+  const tl = await run('workspace-inspect', { kind: 'timeline', sessionId: 'sess-proj' }, { check: false });
+  assert.equal(tl.timeline.events.length, 1);
+  assert.equal(tl.checkpoints[0].id, 'cp-1');
+
+  const rt = await run('workspace-inspect', { kind: 'runtimes' }, { check: false });
+  assert.equal(rt.runtimes[0].id, 'cursor');
+  assert.equal(rt.timeZone, 'Asia/Shanghai');
+
+  const vc = await run('workspace-inspect', { kind: 'verify-commands' }, { check: false, projectRoot });
+  assert.equal(vc.commands.commands[0].id, 'npm-test');
+
+  const ev = await run('evidence-verify', { claims: [{ claim: 'Proportional hazards holds.', quote: 'Proportional hazards' }] }, { check: false });
+  assert.equal(ev.results[0].quoteFound, true);
+
+  const pinned = await run('blackboard-manage', { action: 'pin', sessionId: 'sess-proj', kind: 'decision', text: 'Lock Cox model' }, { check: false });
+  assert.equal(pinned.ok, true);
+  const resolved = await run('blackboard-manage', { action: 'resolve', sessionId: 'sess-proj', version: 2 }, { check: false });
+  assert.equal(resolved.state.resolved, true);
+  const cons = await run('blackboard-manage', { action: 'memstore-consolidate' }, { check: false });
+  assert.equal(cons.ok, true);
+  const forked = await run('blackboard-manage', { action: 'checkpoint-fork', checkpointId: 'cp-1' }, { check: false });
+  assert.equal(forked.sessionId, 'forked-sess-1');
 
   // 5. graceful fallback when workspace server goes down
   await closeServer();

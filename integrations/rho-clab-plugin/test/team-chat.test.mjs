@@ -106,6 +106,7 @@ test('team-chat end-to-end: detached runner drives multi-round debate, auto-deni
   const secretToken = 'team_chat_secret_token_never_leak_9876543210';
   const receivedGroupReqs = [];
   const receivedPermResponses = [];
+  const receivedAdjusts = [];
   const stoppedRuns = [];
 
   const server = http.createServer(async (req, res) => {
@@ -172,14 +173,44 @@ test('team-chat end-to-end: detached runner drives multi-round debate, auto-deni
       }));
       return;
     }
+    if (url.pathname === '/api/group-chat/adjust' && req.method === 'POST') {
+      receivedAdjusts.push(body);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    if (url.pathname === '/api/group-chat/recovery') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ticket: 'rec-ticket-1', issue: null, pendingCount: 1 }));
+      return;
+    }
+    if (url.pathname === '/api/agent-messages/timeline') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ events: [{ id: 'ev-1', from: 'codex', to: 'deepseek-harness', kind: 'question' }] }));
+      return;
+    }
+    if (url.pathname === '/api/sessions/clab-team-sess-1/task-highlights') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ highlights: [{ id: 'h1', summary: 'Agreed on nested CV.' }] }));
+      return;
+    }
+    if (url.pathname === '/api/run-checkpoints') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ checkpoints: [{ id: 'cp-1', label: 'Round 1' }] }));
+      return;
+    }
     if (url.pathname === '/api/group-chat' && req.method === 'POST') {
       receivedGroupReqs.push(body);
-      const isFollowup = Boolean(body.sessionId);
+      const isFollowup = Boolean(body.sessionId && !body.teamRecovery);
+      const isRecovery = Boolean(body.teamRecovery);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       const write = ev => res.write(`data: ${JSON.stringify(ev)}\n\n`);
-      write({ type: 'group_init', sessionId: body.sessionId || 'clab-team-sess-1', orchestration: body.orchestration, members: body.agentIds });
-      write({ type: 'group_note', text: isFollowup ? '收到团队追问，继续互评' : '多轮辩论第 1 轮开始' });
-      write({ type: 'run_start', runId: isFollowup ? 'f-r1' : 'r1', sessionId: 'clab-team-sess-1', agentId: 'codex', modelEffective: 'gpt-5.4' });
+      write({ type: 'group_stage', stage: 'checking' });
+      write({ type: 'group_init', sessionId: body.sessionId || 'clab-team-sess-1', roundId: 'round-0241-1', orchestration: body.orchestration || 'discussion', members: body.agentIds || ['codex', 'deepseek-harness'] });
+      write({ type: 'group_guidance', roundId: 'round-0241-1' });
+      write({ type: 'group_progress', roundId: 'round-0241-1', taskId: 'step-1', agentId: 'codex', name: 'Codex', mode: body.orchestration || 'discussion', status: 'running', canSteer: true });
+      write({ type: 'group_note', text: isRecovery ? '已恢复中断轮次' : isFollowup ? '收到团队追问，继续互评' : '多轮讨论第 1 轮开始' });
+      write({ type: 'run_start', runId: isFollowup ? 'f-r1' : isRecovery ? 'rec-r1' : 'r1', sessionId: 'clab-team-sess-1', agentId: 'codex', modelEffective: 'gpt-5.4', phase: 'debate', round: 1 });
       write({ type: 'permission_request', requestId: 'perm-write-1', toolName: 'Write', input: { path: 'evil.txt' } });
       write({ type: 'block_open', runId: isFollowup ? 'f-r1' : 'r1', block: { id: 'b1', type: 'text', text: isFollowup ? 'Codex follow-up: agree with hybrid.' : 'Codex R1: Interpretable baseline first.' } });
       write({ type: 'turn_done', runId: isFollowup ? 'f-r1' : 'r1', agentId: 'codex' });
@@ -242,11 +273,43 @@ test('team-chat end-to-end: detached runner drives multi-round debate, auto-deni
   const rawStateFile = await readFile(teamRunStatePath(started.teamRunId), 'utf8');
   assert.equal(rawStateFile.includes(secretToken), false);
 
-  // 2. Poll completed run
+  // 2. Poll completed run (includes Clab 0.2.4.1 timeline, highlights, roundId, progress, recovery)
   const polled = await run('team-chat', { action: 'poll', teamRunId: started.teamRunId, waitMs: 1000 }, { check: false, projectRoot });
   assert.equal(polled.status, 'completed');
   assert.equal(polled.turns.length, 3);
+  assert.equal(polled.roundId, 'round-0241-1');
+  assert.equal(polled.turns[0].phase, 'debate');
+  assert.equal(polled.progress.length, 1);
+  assert.equal(polled.timeline?.events?.length, 1);
+  assert.equal(polled.highlights?.highlights?.length, 1);
   assert.equal(polled.blackboard?.version, 2);
+
+  // 2b. Steer mid-flight (POST /api/group-chat/adjust) & recovery check/resume (0.2.4.1)
+  const steered = await run(
+    'team-chat',
+    { action: 'steer', teamRunId: started.teamRunId, prompt: '补充校准曲线评估' },
+    { check: false, projectRoot },
+  );
+  assert.equal(steered.accepted, true);
+  assert.equal(receivedAdjusts.length, 1);
+  assert.equal(receivedAdjusts[0].roundId, 'round-0241-1');
+  assert.equal(receivedAdjusts[0].action, 'steer');
+
+  const recPreview = await run(
+    'team-chat',
+    { action: 'recovery', sessionId: started.sessionId, confirm: false },
+    { check: false, projectRoot },
+  );
+  assert.equal(recPreview.recoverable, true);
+  assert.equal(recPreview.recovery.ticket, 'rec-ticket-1');
+
+  const recResumed = await run(
+    'team-chat',
+    { action: 'recovery', sessionId: started.sessionId, confirm: true, waitMs: 3000 },
+    { check: false, projectRoot },
+  );
+  assert.equal(recResumed.status, 'completed');
+  assert.equal(receivedGroupReqs.some(r => r.teamRecovery?.ticket === 'rec-ticket-1' && r.teamRecovery?.confirm === true), true);
 
   // 3. Send follow-up into same team sessionId
   const followup = await run(
@@ -259,9 +322,9 @@ test('team-chat end-to-end: detached runner drives multi-round debate, auto-deni
   assert.equal(receivedGroupReqs[1].sessionId, 'clab-team-sess-1');
   assert.match(followup.transcript, /DeepSeek follow-up/);
 
-  // 4. List runs returns both runs
+  // 4. List runs returns start + recovery + followup runs
   const listed = await run('team-chat', { action: 'list', limit: 10 }, { check: false, projectRoot });
-  assert.equal(listed.teams.length, 2);
+  assert.equal(listed.teams.length, 3);
 
   // 5. Stop marks run stopped cleanly
   const stopped = await run('team-chat', { action: 'stop', teamRunId: followup.teamRunId }, { check: false, projectRoot });

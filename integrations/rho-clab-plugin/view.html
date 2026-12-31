@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Clab 多智能体工作台 / Clab Workbench</title>
+<title>Rho 多智能体执行引擎 / Multi-Agent Engine</title>
 <style>
 :root {
   color-scheme: light;
@@ -489,12 +489,11 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 <body>
 <header class="topbar">
   <div class="brand">
-    <div class="logo" aria-hidden="true">CL</div>
+    <div class="logo" aria-hidden="true">MA</div>
     <div class="title-wrap">
-      <h1 id="app-title">Clab 多智能体工作台</h1>
+      <h1 id="app-title">多智能体执行引擎</h1>
       <div class="title-sub" id="status-pills">
-        <span class="pill"><span class="dot"></span><span id="pill-a2a-text">检测中…</span></span>
-        <span class="pill"><span class="dot"></span><span id="pill-ws-text">工作区</span></span>
+        <span class="pill"><span class="dot"></span><span>检测中…</span></span>
         <span class="pill ok">只读 plan 锁定</span>
       </div>
     </div>
@@ -509,10 +508,10 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 
 <nav class="tabs" role="tablist" id="tabs"></nav>
 <div id="flash" class="banner" role="status" hidden></div>
-<main id="main" aria-live="polite"><div class="empty">正在连接 Clab 插件主机…</div></main>
+<main id="main" aria-live="polite"><div class="empty">正在初始化多智能体执行引擎…</div></main>
 
 <footer class="foot">
-  <span id="foot-left">lineex.clab v1.0.3 · 令牌保存在本机配置中，不在面板显示</span>
+  <span id="foot-left">v4.0.0 · 本地 ACP 原生执行引擎 · 凭据绝不暴露</span>
   <span id="foot-right"></span>
 </footer>
 
@@ -523,51 +522,33 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 
   const I18N = {
     zh: {
-      appTitle: 'Clab 多智能体工作台',
+      appTitle: '多智能体执行引擎',
       roBadge: '只读 plan 锁定',
-      footer: '令牌保存在本机配置中，不在面板显示',
+      footer: '原生本地 ACP v1 执行引擎 · 凭据与密钥绝不在界面显示',
       titleHint: '用简短的名称标记任务',
-      modelHint: '留空使用 Clab 默认模型',
+      modelHint: '留空使用成员默认模型',
       promptHint: '描述研究问题、任务或审阅重点…',
       teamPromptHint: '输入希望多智能体团队相互沟通、辩论、接力或督导推进的问题…',
-      teamFollowupHint: '在当前团队群聊中继续追问（支持 @成员名 指向某位成员）…',
+      teamFollowupHint: '在当前团队群聊中继续追问（支持 @成员名 定向回复）…',
       materialHint: '粘贴稿件片段、统计摘要或候选方案…',
       criteriaHint: '列出具体的核验标准…',
-      refresh: '刷新探测',
+      refresh: '刷新体检',
       refreshing: '探测中…',
       tabs: {
-        overview: '连接与配置',
+        overview: '引擎与配置',
         collaborate: '多 Agent 协作',
         tasks: '任务与对比',
-        knowledge: '知识检索',
-        workspace: '工作区与研究',
+        knowledge: '知识与证据',
+        workspace: '研究与记忆',
       },
-      a2aOnline: 'A2A 在线',
-      a2aAuthErr: 'A2A 令牌无效',
-      a2aOffline: 'A2A 未连接',
-      wsOnline: '工作区在线',
-      wsOffline: '工作区未配置',
-      wsDown: '工作区不可达',
-      a2aCard: 'Clab A2A 协作节点',
-      wsCard: 'Clab 本地工作区（可选）',
-      syncLocalTitle: '检测到本机 Clab 安装',
-      syncLocalDesc: '可直接在本机主机进程内同步 a2a.json 令牌与地址到 Rho 配置（令牌绝不经过界面或对话）。',
-      syncBtn: '一键同步本机 Clab A2A',
-      syncing: '同步中…',
-      syncOk: '已同步本机 Clab A2A 配置。',
-      settingsTitle: '协作偏好（非密钥设置）',
+      settingsTitle: '执行引擎与知识库偏好',
       defaultAgent: '默认单聊 Agent',
-      defaultModel: '默认模型（可选）',
-      workspaceUrl: '本地工作区地址（可选，如 http://127.0.0.1:3000）',
-      clabDataDir: 'Clab 数据目录（可选覆盖）',
+      defaultModel: '默认模型覆盖（可选）',
       timeoutMs: '默认轮询时长（ms，1000–20000）',
       defaultTeam: '默认多 Agent 协作团队（点击增删）',
       saveSettings: '保存偏好',
       saving: '保存中…',
-      savedOk: '非密钥偏好已保存。',
-      manualSetup: '手动配置路径与模板',
-      copyTemplate: '复制模板',
-      copyPath: '复制路径',
+      savedOk: '偏好设置已保存。',
       copied: '已复制到剪贴板',
       modes: {
         'team-chat': '实时团队互评',
@@ -580,9 +561,9 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         split: '并行分工',
       },
       modeHints: {
-        'team-chat': '直接拉起 Clab 多智能体团队进行真实相互沟通：成员互相阅读彼此发言、多轮质询/接力/督导、共享黑板并支持原会话连续追问（需本机 Clab Desktop 在线）。',
-        plan: '将问题与项目路径交由一位 Clab Agent 在只读 plan 模式下规划、审计或核验。',
-        compare: '向 2–4 位 Agent 并行派发同一任务，各交一份独立完整方案便于横向比较。',
+        'team-chat': '由内置 ACP 执行引擎拉起本机多智能体开展真实多轮互评：成员互相阅读彼此发言、质询与修正立场、共享任务黑板，并支持运行中实时引导与 @成员名 追问。',
+        plan: '将问题与项目路径交由一位本机 ACP Agent 在严格只读 plan 模式下规划、审计或核验。',
+        compare: '向 2–4 位本机 ACP Agent 并行派发同一任务，各交一份独立完整方案便于横向比较。',
         'blind-review': '隔离输入 + 注入围栏，由不同厂商成员独立盲审原稿并核查厂商独立性。',
         review: '自动分配「事实与证据 / 结构与论证 / 语言与规范 / 复现边界」分维度并行评审。',
         'cross-check': '将候选产出交由异厂成员只读复核，返回 pass / issues / unverified 判定与证据缺口。',
@@ -591,19 +572,46 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       },
       teamOrchLabel: '团队沟通编排',
       teamOrchs: {
-        debate: 'Debate · 多轮正反互辩 + 裁判收敛（推荐）',
+        discussion: 'Discussion · 自由讨论：独立思考 → 相互提问回应 → 归纳共识（推荐）',
+        debate: 'Debate · 多轮正反互辩 + 主审收敛',
         relay: 'Relay · 顺序接力互评（逐棒深化）',
         leader: 'Leader · 主控拆解分工 + 汇总',
-        supervisor: 'Supervisor · 督导拆解 + 验收返工 + 汇总',
+        supervisor: 'Supervisor · 督导拆解 + 独立验收返工 + 汇总',
         broadcast: 'Broadcast · 并行独立作答对比',
-        dispatch: 'Dispatch · 智能动态分派',
+        'blind-review': 'Blind Review · 跨厂商独立盲审',
+        review: 'Review · 事实/结构/语言分维度并行评审',
+        'ai-cross': 'Cross-Check · 跨厂商交叉复核',
+        dispatch: 'Dispatch · 智能动态分派（@点名直答 / 复杂议题拉群）',
       },
+      teamSteerHint: '运行中实时引导（无需中止团队，1–1500 字）…',
+      teamSteerBtn: '实时引导',
+      teamSteering: '引导中…',
+      teamRecoverBtn: '从断点续跑',
+      evVerifyTitle: '论文引文与论断逐字证据核验（Zotero MCP · 只读）',
+      evClaimPlaceholder: '输入待核验的论文论断或统计结论…',
+      evQuotePlaceholder: '可选：粘贴需逐字比对的原文引句…',
+      evVerifyBtn: '核验论断证据',
+      evVerifying: '核验中…',
+      kbManageTitle: 'Zotero MCP 文献知识库',
+      kbIndexProjBtn: '索引当前项目文档',
+      kbImportFileBtn: '导入文件/PDF',
+      kbAddNoteBtn: '保存研究笔记',
+      wsBoardTitle: '任务看板与执行指标',
+      wsMemstoreTitle: '长期记忆治理（MemStore）',
+      wsConsolidateBtn: '整理去重',
+      wsReflectBtn: '生成反思',
+      wsPinBtn: '钉住决策到黑板',
+      wsRuntimesTitle: '本机 ACP 运行时体检与项目验证命令',
+      wsForkBtn: '从此检查点分叉',
+      wsArchiveBtn: '归档黑板到记忆',
       teamPermLabel: '权限档位',
       teamPerms: {
         default: 'default · 推荐（完整团队互评，自动拦截写操作）',
-        plan: 'plan · 只读规划约束（自动兼容非 plan 成员）',
+        plan: 'plan · 严格只读规划约束',
         acceptEdits: 'acceptEdits · 允许编辑（非 Git 目录自动接力）',
       },
+      standaloneReadyPill: '执行引擎就绪',
+      teamNoCliWarn: '暂未探测到本机已安装的 ACP CLI，请先在系统中配置 Codex / Antigravity / DeepSeek Harness / Gemini CLI。',
       selectReadyBtn: '选中全部就绪成员',
       teamLaunchBtn: '拉起多智能体团队相互沟通',
       teamLaunching: '正在拉起团队…',
@@ -614,7 +622,6 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       teamSending: '发送中…',
       teamRecentTitle: '近期团队会话',
       teamEmpty: '发起团队沟通后，这里会实时展示各 Agent 互相回应的每一轮发言与共享黑板。',
-      teamWsOfflineWarn: '当前未检测到本机 Clab Desktop 工作区在线，请先启动 Clab Desktop 再拉起实时团队沟通。',
       focuses: { plan: '规划拆解', audit: '缺陷审计', explain: '架构梳理', verify: '核验查证' },
       selectAgents: '选择参与成员',
       taskTitle: '任务标题（可选）',
@@ -628,78 +635,58 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       addSubtask: '+ 新增子任务',
       remove: '移除',
       batchesTitle: '协作批次与任务',
-      nodeTasksTitle: 'Clab A2A 节点台账',
+      nodeTasksTitle: '本地执行任务台账',
       pollBatch: '轮询更新',
       polling: '轮询中…',
       cancelRunning: '取消运行中',
       copyAll: '复制 Markdown',
       copyOne: '复制',
-      noBatches: '暂无委派批次。可在「多 Agent 协作」页发起，或让 Rho Agent 自动委派。',
+      noBatches: '暂无委派批次。可在「多 Agent 协作」页发起，或直接让 Agent 自动编排。',
       noSelection: '点击左侧任意批次查看各成员状态与并排结果。',
-      kbTitle: 'Clab 统一知识网关（只读）',
+      kbTitle: 'Zotero MCP 与本地统一知识检索（只读）',
       kbPlaceholder: '输入研究关键词、术语或需要核查的论断…',
       kbSearch: '检索知识库',
       kbSearching: '检索中…',
-      kbScopes: { all: '全部', paper: '论文证据', session: '会话知识', memory: '项目记忆' },
-      wsNeedTitle: '尚未连接 Clab 本地工作区服务',
-      wsNeedDesc: 'A2A 节点已可独立运行单/多 Agent 协作、任务轮询、取消与知识检索。如需浏览实时 Agent 在线状态、项目会话、群黑板及后台深度研究，请在「连接与配置」填入本地工作区地址（如 http://127.0.0.1:3000）。',
-      agentsRoster: 'Clab Agent 名册',
-      sessionsTitle: 'Clab 会话与群黑板',
+      kbScopes: { all: '全部', paper: 'Zotero 论文', session: '团队会话', memory: '长期记忆' },
+      agentsRoster: '本机 ACP 执行成员名册',
+      sessionsTitle: '多智能体团队会话与共享黑板',
       projectOnly: '仅显示当前 Rho 项目',
-      deepResearchTitle: '后台深度研究（只读 plan 模式）',
+      deepResearchTitle: '自主 4 阶段深度研究（只读 plan 模式）',
       drStart: '启动深度研究',
       drPoll: '刷新研究进度',
-      drStop: '停止队列',
-      drResume: '继续队列',
+      drStop: '停止研究',
+      drResume: '断点续跑',
       independentOk: '跨厂商独立性通过',
       independentWarn: '厂商独立性提示',
     },
     en: {
-      appTitle: 'Clab Multi-Agent Workbench',
+      appTitle: 'Multi-Agent Execution Engine',
       roBadge: 'Read-only plan lock',
-      footer: 'Tokens are stored in local settings and not shown in the panel',
+      footer: 'Native local ACP v1 execution engine · credentials never leave local disk',
       titleHint: 'Short label for task ledger',
-      modelHint: 'Leave blank for Clab default',
+      modelHint: 'Leave blank for agent default model',
       promptHint: 'Describe the research problem, question, or review focus…',
       teamPromptHint: 'Describe the topic for the multi-agent team to discuss, debate, relay, or supervise…',
       teamFollowupHint: 'Send a follow-up into this active team session (supports @member)…',
       materialHint: 'Paste manuscript excerpt, statistical summary, or candidate plan…',
       criteriaHint: 'Explicit verification criteria…',
-      refresh: 'Probe',
+      refresh: 'Refresh',
       refreshing: 'Probing…',
       tabs: {
-        overview: 'Connection',
+        overview: 'Engine',
         collaborate: 'Collaborate',
         tasks: 'Tasks & Compare',
         knowledge: 'Knowledge',
-        workspace: 'Workspace & Research',
+        workspace: 'Research & Memory',
       },
-      a2aOnline: 'A2A online',
-      a2aAuthErr: 'A2A auth failed',
-      a2aOffline: 'A2A offline',
-      wsOnline: 'Workspace online',
-      wsOffline: 'Workspace optional',
-      wsDown: 'Workspace offline',
-      a2aCard: 'Clab A2A Node',
-      wsCard: 'Clab Local Workspace (Optional)',
-      syncLocalTitle: 'Local Clab installation detected',
-      syncLocalDesc: 'Sync a2a.json directly on disk inside the local host worker. Tokens never enter the UI or chat.',
-      syncBtn: 'Sync Local Clab A2A',
-      syncing: 'Syncing…',
-      syncOk: 'Synced local Clab A2A configuration.',
-      settingsTitle: 'Collaboration Preferences (Non-Secret)',
+      settingsTitle: 'Execution Engine & Knowledge Preferences',
       defaultAgent: 'Default single Agent',
-      defaultModel: 'Default model (optional)',
-      workspaceUrl: 'Local Workspace URL (optional, e.g. http://127.0.0.1:3000)',
-      clabDataDir: 'Clab data directory override (optional)',
+      defaultModel: 'Default model override (optional)',
       timeoutMs: 'Default poll window (ms, 1000–20000)',
       defaultTeam: 'Default collaboration team (click to toggle)',
       saveSettings: 'Save preferences',
       saving: 'Saving…',
       savedOk: 'Preferences saved.',
-      manualSetup: 'Local config file & template',
-      copyTemplate: 'Copy template',
-      copyPath: 'Copy path',
       copied: 'Copied to clipboard',
       modes: {
         'team-chat': 'Live Team Chat',
@@ -712,9 +699,9 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         split: 'Parallel Split',
       },
       modeHints: {
-        'team-chat': 'Launch a live interactive Clab multi-agent team where members actually read and respond to each other (debate, relay, leader, supervisor, broadcast) with shared blackboard and follow-up turns.',
-        plan: 'Delegate analysis, audit, architecture review or verification to one Clab agent in strict plan mode.',
-        compare: 'Send the same task in parallel to 2–4 agents for independent side-by-side proposals.',
+        'team-chat': 'Orchestrate local ACP agents in real multi-round peer discussion (discussion, debate, relay, leader, supervisor, review, cross-check, dispatch) with shared blackboard, live mid-flight steering, and @member follow-ups.',
+        plan: 'Delegate analysis, audit, architecture review or verification to one local ACP agent in strict plan mode.',
+        compare: 'Send the same task in parallel to 2–4 local ACP agents for independent side-by-side proposals.',
         'blind-review': 'Isolated neutral peer review with prompt-injection fencing and vendor-independence checks.',
         review: 'Parallel specialized review across Facts & Evidence, Structure & Logic, Language, and Reproducibility.',
         'cross-check': 'Cross-vendor read-only verification returning structured pass / issues / unverified verdicts.',
@@ -723,19 +710,46 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       },
       teamOrchLabel: 'Team orchestration',
       teamOrchs: {
-        debate: 'Debate · Multi-round mutual rebuttal + judge (Recommended)',
+        discussion: 'Discussion · Independent thinking → mutual Q&A → consensus (Recommended)',
+        debate: 'Debate · Multi-round mutual rebuttal + judge',
         relay: 'Relay · Sequential handoff & refinement',
         leader: 'Leader · Split, delegate & merge',
         supervisor: 'Supervisor · Split, verify, rework & merge',
         broadcast: 'Broadcast · Parallel side-by-side replies',
-        dispatch: 'Dispatch · Dynamic routing',
+        'blind-review': 'Blind Review · Isolated cross-vendor peer review',
+        review: 'Review · Facts / Structure / Language parallel lenses',
+        'ai-cross': 'Cross-Check · Independent cross-vendor verification',
+        dispatch: 'Dispatch · Smart routing (@mention direct / complex auto-team)',
       },
+      teamSteerHint: 'Steer active team mid-flight without stopping (1–1500 chars)…',
+      teamSteerBtn: 'Steer Live',
+      teamSteering: 'Steering…',
+      teamRecoverBtn: 'Resume from Checkpoint',
+      evVerifyTitle: 'Paper Claim & Verbatim Quote Verification (Zotero MCP)',
+      evClaimPlaceholder: 'Enter a manuscript claim or empirical statement to verify…',
+      evQuotePlaceholder: 'Optional verbatim quote to verify against Zotero fulltext spans…',
+      evVerifyBtn: 'Verify Claim',
+      evVerifying: 'Verifying…',
+      kbManageTitle: 'Zotero MCP Knowledge Base',
+      kbIndexProjBtn: 'Index Current Project',
+      kbImportFileBtn: 'Import File / PDF',
+      kbAddNoteBtn: 'Save Note',
+      wsBoardTitle: 'Task Board & Execution Metrics',
+      wsMemstoreTitle: 'Memory Governance (MemStore)',
+      wsConsolidateBtn: 'Consolidate',
+      wsReflectBtn: 'Reflect',
+      wsPinBtn: 'Pin Decision',
+      wsRuntimesTitle: 'Local ACP Runtimes & Project Verify Commands',
+      wsForkBtn: 'Fork Checkpoint',
+      wsArchiveBtn: 'Archive to Memory',
       teamPermLabel: 'Permission mode',
       teamPerms: {
         default: 'default · Recommended (full team, writes auto-blocked)',
-        plan: 'plan · Read-only guard (keeps non-plan members compatible)',
+        plan: 'plan · Strict read-only guard',
         acceptEdits: 'acceptEdits · Allow edits (serial relay outside Git)',
       },
+      standaloneReadyPill: 'Engine ready',
+      teamNoCliWarn: 'No local ACP CLI detected yet. Install Codex / Antigravity / DeepSeek Harness / Gemini CLI to run multi-agent teams.',
       selectReadyBtn: 'Select all ready',
       teamLaunchBtn: 'Launch Multi-Agent Team Chat',
       teamLaunching: 'Launching team…',
@@ -746,7 +760,6 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       teamSending: 'Sending…',
       teamRecentTitle: 'Recent Team Runs',
       teamEmpty: 'Start a live team chat to watch multiple agents read and respond to each other turn by turn.',
-      teamWsOfflineWarn: 'Local Clab Desktop Workspace API is offline. Start Clab Desktop to launch live interactive team chat.',
       focuses: { plan: 'Plan', audit: 'Audit', explain: 'Explain', verify: 'Verify' },
       selectAgents: 'Select agents',
       taskTitle: 'Title (optional)',
@@ -760,29 +773,27 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       addSubtask: '+ Add sub-task',
       remove: 'Remove',
       batchesTitle: 'Collaboration Batches',
-      nodeTasksTitle: 'Clab A2A Node Ledger',
+      nodeTasksTitle: 'Local Task Ledger',
       pollBatch: 'Poll Updates',
       polling: 'Polling…',
       cancelRunning: 'Cancel Running',
       copyAll: 'Copy Markdown',
       copyOne: 'Copy',
-      noBatches: 'No delegation batches yet. Launch one in Collaborate or let your Rho Agent delegate.',
+      noBatches: 'No delegation batches yet. Launch one in Collaborate or ask your Rho agent.',
       noSelection: 'Select a batch to inspect statuses and compare outputs side by side.',
-      kbTitle: 'Clab Unified Knowledge Gateway (Read-Only)',
-      kbPlaceholder: 'Search papers, citations, session KB, or project memories…',
+      kbTitle: 'Zotero MCP & Unified Knowledge Search (Read-Only)',
+      kbPlaceholder: 'Search Zotero papers, fulltext, annotations, team sessions, or memories…',
       kbSearch: 'Search Knowledge',
       kbSearching: 'Searching…',
-      kbScopes: { all: 'All', paper: 'Papers', session: 'Sessions', memory: 'Memories' },
-      wsNeedTitle: 'Local Clab Workspace API not connected',
-      wsNeedDesc: 'A2A already powers single/multi-agent delegation, batch polling, cancellation and knowledge search. Add your local Clab workspaceUrl (e.g. http://127.0.0.1:3000) in Connection to unlock live agent status, sessions, group blackboards and Deep Research.',
-      agentsRoster: 'Clab Agent Roster',
-      sessionsTitle: 'Clab Sessions & Blackboards',
+      kbScopes: { all: 'All', paper: 'Zotero Papers', session: 'Team Sessions', memory: 'Memories' },
+      agentsRoster: 'Local ACP Agent Roster',
+      sessionsTitle: 'Multi-Agent Sessions & Blackboards',
       projectOnly: 'Current Rho project only',
-      deepResearchTitle: 'Detached Deep Research (Read-Only Plan Mode)',
+      deepResearchTitle: 'Autonomous 4-Phase Deep Research (Read-Only Plan)',
       drStart: 'Start Deep Research',
       drPoll: 'Refresh Progress',
-      drStop: 'Stop Queue',
-      drResume: 'Resume Queue',
+      drStop: 'Stop Research',
+      drResume: 'Resume',
       independentOk: 'Cross-vendor independent',
       independentWarn: 'Vendor independence notice',
     },
@@ -810,16 +821,32 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     activeTeamRunId: saved.activeTeamRunId || '',
     teamPollTimer: null,
     kbResult: null,
+    kbDocs: null,
+    zoteroCollections: [],
+    zoteroSelectedCollection: '',
+    zoteroYearRange: '',
+    zoteroItemDetail: null,
+    evVerifyResult: null,
     wsSessions: null,
+    wsBoard: null,
+    wsMetrics: null,
+    wsMemstore: null,
+    wsRuntimes: null,
+    wsVerifyCmds: null,
+    wsAttention: null,
     wsProjectOnly: saved.wsProjectOnly !== false,
     wsSessionDetail: null,
     researchSessionId: saved.researchSessionId || '',
     researchState: null,
     draft: {
       mode: saved.draft?.mode || 'team-chat',
-      teamOrch: saved.draft?.teamOrch || 'debate',
+      teamOrch: saved.draft?.teamOrch || 'discussion',
       teamPerm: saved.draft?.teamPerm || 'default',
+      teamEngine: saved.draft?.teamEngine || 'auto',
       teamFollowup: saved.draft?.teamFollowup || '',
+      teamSteer: saved.draft?.teamSteer || '',
+      evClaim: saved.draft?.evClaim || '',
+      evQuote: saved.draft?.evQuote || '',
       focus: saved.draft?.focus || 'plan',
       agents: Array.isArray(saved.draft?.agents) ? saved.draft.agents : ['codex', 'deepseek-harness', 'antigravity'],
       title: saved.draft?.title || '',
@@ -1015,6 +1042,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       workspaceUrl: cfg.workspaceUrl || '',
       clabDataDir: cfg.clabDataDir || '',
       defaultTimeoutMs: cfg.defaultTimeoutMs || 12000,
+      executionEngine: cfg.executionEngine || 'auto',
+      zoteroMcpUrl: cfg.zoteroMcpUrl ?? 'http://127.0.0.1:23120/mcp',
     };
     if (!saved.draft?.agents) {
       const liveReady = readyAgentIds();
@@ -1061,7 +1090,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       syncSettingsDraftFromStatus();
       if (state.tab === 'collaborate' && state.draft.mode === 'team-chat') await loadTeamRuns();
       if (state.tab === 'tasks') await loadTasks(false);
-      if (state.tab === 'workspace' && state.statusData?.workspace?.reachable) await loadWorkspaceSessions();
+      if (state.tab === 'knowledge') await loadKbDocs();
+      if (state.tab === 'workspace') await loadWorkspaceSessions();
     } catch (err) {
       showFlash(err.message, 'err');
     } finally {
@@ -1083,16 +1113,41 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     }
   }
 
+  async function loadKbDocs() {
+    try {
+      const [st, cols] = await Promise.all([
+        callOp('kb-manage', { action: 'status' }).catch(() => null),
+        callOp('kb-manage', { action: 'zotero-collections', limit: 30 }).catch(() => null),
+      ]);
+      if (st) state.kbDocs = st;
+      if (Array.isArray(cols?.collections)) state.zoteroCollections = cols.collections;
+    } catch {}
+  }
+
   async function loadWorkspaceSessions() {
-    if (!state.statusData?.workspace?.reachable) return;
     const profileArg = state.profile ? { profile: state.profile } : {};
     try {
-      state.wsSessions = await callOp('workspace-inspect', {
-        ...profileArg,
-        kind: 'sessions',
-        projectOnly: state.wsProjectOnly,
-        limit: 20,
-      });
+      const [sessionsVal, boardVal, metricsVal, memstoreVal, runtimesVal, verifyVal, attentionVal] = await Promise.all([
+        callOp('workspace-inspect', {
+          ...profileArg,
+          kind: 'sessions',
+          projectOnly: state.wsProjectOnly,
+          limit: 20,
+        }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'task-board' }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'metrics' }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'memstore', limit: 20 }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'runtimes' }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'verify-commands' }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'attention' }).catch(() => null),
+      ]);
+      if (sessionsVal) state.wsSessions = sessionsVal;
+      if (boardVal) state.wsBoard = boardVal;
+      if (metricsVal) state.wsMetrics = metricsVal;
+      if (memstoreVal) state.wsMemstore = memstoreVal;
+      if (runtimesVal) state.wsRuntimes = runtimesVal;
+      if (verifyVal) state.wsVerifyCmds = verifyVal;
+      if (attentionVal) state.wsAttention = attentionVal;
     } catch (err) {
       showFlash(err.message, 'err');
     }
@@ -1100,7 +1155,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 
   function renderChrome() {
     $('#app-title').textContent = t('appTitle');
-    $('#foot-left').textContent = `lineex.clab v1.0.3 · ${t('footer')}`;
+    $('#foot-left').textContent = `v4.0.0 · ${t('footer')}`;
     $('#lang-zh').className = `btn-compact${state.lang === 'zh' ? ' btn-brand' : ''}`;
     $('#lang-en').className = `btn-compact${state.lang === 'en' ? ' btn-brand' : ''}`;
     const btnRef = $('#btn-refresh');
@@ -1108,19 +1163,17 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     btnRef.textContent = state.busy === 'refresh' ? t('refreshing') : t('refresh');
 
     const s = state.statusData;
-    const a2aOk = s?.a2a?.reachable && s?.a2a?.authStatus !== 'unauthorized';
-    const a2aAuthBad = s?.a2a?.reachable && s?.a2a?.authStatus === 'unauthorized';
-    const wsOk = s?.workspace?.reachable && s?.workspace?.authStatus !== 'unauthorized';
-    const wsCfg = s?.workspace?.configured;
+    const standaloneOk = Boolean(s?.standalone?.ready);
+    const zOk = Boolean(s?.zoteroMcp?.reachable);
 
     $('#status-pills').innerHTML = `
-      <span class="pill ${a2aOk ? 'ok' : a2aAuthBad ? 'err' : ''}">
-        <span class="dot ${a2aOk ? 'ok' : a2aAuthBad ? 'err' : ''}"></span>
-        ${esc(a2aOk ? `${t('a2aOnline')} · ${s.a2a.latencyMs ?? 0}ms` : a2aAuthBad ? t('a2aAuthErr') : t('a2aOffline'))}
+      <span class="pill ${standaloneOk ? 'ok' : 'warn'}">
+        <span class="dot ${standaloneOk ? 'ok' : 'warn'}"></span>
+        ${esc(t('standaloneReadyPill'))}${standaloneOk ? ` · ${s.standalone.readyCount} ACP` : ''}
       </span>
-      <span class="pill ${wsOk ? 'ok' : wsCfg ? 'warn' : ''}">
-        <span class="dot ${wsOk ? 'ok' : wsCfg ? 'warn' : ''}"></span>
-        ${esc(wsOk ? t('wsOnline') : wsCfg ? t('wsDown') : t('wsOffline'))}
+      <span class="pill ${zOk ? 'ok' : ''}">
+        <span class="dot ${zOk ? 'ok' : ''}"></span>
+        ${zOk ? `Zotero MCP · ${s.zoteroMcp.cachedItems || 0}` : 'Zotero MCP'}
       </span>
       <span class="pill ok">${esc(t('roBadge'))}</span>
     `;
@@ -1164,7 +1217,10 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         } else if (state.tab === 'tasks' && !state.batchesData) {
           await loadTasks(true);
           render();
-        } else if (state.tab === 'workspace' && state.statusData?.workspace?.reachable && !state.wsSessions) {
+        } else if (state.tab === 'knowledge' && !state.kbDocs) {
+          await loadKbDocs();
+          render();
+        } else if (state.tab === 'workspace' && !state.wsSessions) {
           await loadWorkspaceSessions();
           render();
         }
@@ -1177,67 +1233,47 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
   function renderOverview() {
     const s = state.statusData;
     if (!s) return `<div class="empty">${esc(t('refreshing'))}</div>`;
-    const cfg = s.config || {};
-    const a2a = s.a2a || {};
-    const ws = s.workspace || {};
-    const local = s.localClab || {};
-    const sd = state.settingsDraft || { agentId: 'codex', defaultModel: '', defaultAgents: ['codex', 'deepseek-harness', 'antigravity'], workspaceUrl: '', clabDataDir: '', defaultTimeoutMs: 12000 };
+    const sd = state.settingsDraft || { agentId: 'codex', defaultModel: '', defaultAgents: ['codex', 'deepseek-harness', 'antigravity'], defaultTimeoutMs: 12000, zoteroMcpUrl: 'http://127.0.0.1:23120/mcp' };
     const agents = pickerAgents([sd.agentId, ...(sd.defaultAgents || [])]);
-    const templateJson = JSON.stringify({
-      baseUrl: local.a2aBaseUrl || 'http://127.0.0.1:43110',
-      agentId: sd.agentId || 'codex',
-      defaultAgents: sd.defaultAgents?.length ? sd.defaultAgents : ['codex', 'deepseek-harness', 'antigravity'],
-      token: '替换为 Clab A2A 配对令牌',
-      ...(sd.workspaceUrl ? { workspaceUrl: sd.workspaceUrl } : {}),
-    }, null, 2);
-
-    const a2aSkills = (a2a.card?.skills || []).map(sk => `<span class="pill">${esc(sk.id)}</span>`).join('');
-    const syncBanner = local.found ? `
-      <div class="banner ${local.a2aEnabled ? 'ok' : 'warn'}">
-        <div>
-          <strong>${esc(t('syncLocalTitle'))}</strong> · <code>${esc(local.dataDir)}</code>
-          <div class="muted">${esc(t('syncLocalDesc'))}${local.a2aEnabled ? '' : ' (Clab a2a.json enabled=false)'}</div>
-        </div>
-        <button type="button" class="btn-brand" id="btn-sync-local" ${state.busy ? 'disabled' : ''}>${esc(state.busy === 'sync' ? t('syncing') : t('syncBtn'))}</button>
-      </div>
-    ` : '';
+    const standaloneInfo = s.standalone || {};
+    const localAgents = standaloneInfo.agents || [];
+    const zInfo = s.zoteroMcp || {};
 
     return `
-      ${syncBanner}
       <div class="grid-2">
         <section class="card">
           <div class="card-head">
-            <h2>${esc(t('a2aCard'))}</h2>
-            <span class="pill ${a2a.reachable && a2a.authStatus !== 'unauthorized' ? 'ok' : a2a.authStatus === 'unauthorized' ? 'err' : ''}">
-              <span class="dot ${a2a.reachable && a2a.authStatus !== 'unauthorized' ? 'ok' : a2a.authStatus === 'unauthorized' ? 'err' : ''}"></span>
-              ${esc(a2a.reachable ? (a2a.authStatus === 'unauthorized' ? '401' : `${a2a.latencyMs ?? 0} ms`) : t('a2aOffline'))}
+            <h2>${state.lang === 'zh' ? '内置多智能体执行引擎（ACP v1）' : 'Built-in Multi-Agent Execution Engine (ACP v1)'}</h2>
+            <span class="pill ${standaloneInfo.ready ? 'ok' : 'warn'}">
+              <span class="dot ${standaloneInfo.ready ? 'ok' : 'warn'}"></span>
+              ${standaloneInfo.ready ? `${standaloneInfo.readyCount} ACP Ready` : 'No Local CLI'}
             </span>
           </div>
           <dl class="kv">
-            <dt>Endpoint</dt><dd><code>${esc(cfg.baseUrl || '—')}</code></dd>
-            <dt>Node</dt><dd>${esc(a2a.card?.name || a2a.node || '—')}</dd>
-            <dt>Auth</dt><dd>${esc(a2a.authStatus || '—')} ${cfg.hasToken ? '(token on disk)' : '(missing token)'}</dd>
-            <dt>Tasks</dt><dd>${a2a.totalTasks ?? '—'}</dd>
+            <dt>Protocol</dt><dd>Native JSON-RPC 2.0 ACP v1 stdio · Watchdog + Process-tree Isolation</dd>
+            <dt>Team Modes</dt><dd>10 Modes (Discussion, Debate, Relay, Leader, Supervisor, Broadcast, Blind-Review, Review, Cross-Check, Dispatch)</dd>
+            <dt>Local Memory</dt><dd>${standaloneInfo.kb ? `${standaloneInfo.kb.sessionCount ?? 0} sessions · ${standaloneInfo.kb.memoryCount ?? 0} memories` : 'Ready'}</dd>
           </dl>
-          ${a2aSkills ? `<div class="chips" style="margin-top:9px">${a2aSkills}</div>` : ''}
-          ${a2a.error ? `<p class="muted" style="color:var(--err);margin:8px 0 0">${esc(a2a.error)}</p>` : ''}
+          ${localAgents.length ? `
+            <div class="chips" style="margin-top:10px">
+              ${localAgents.map(a => `<span class="pill ok"><span class="dot ok"></span>${esc(a.name)} <small>${esc(a.vendor)}${a.defaultModel ? ` · ${a.defaultModel}` : ''}</small></span>`).join('')}
+            </div>
+          ` : `<p class="muted" style="margin:8px 0 0">${esc(t('teamNoCliWarn'))}</p>`}
         </section>
 
         <section class="card">
           <div class="card-head">
-            <h2>${esc(t('wsCard'))}</h2>
-            <span class="pill ${ws.reachable && ws.authStatus !== 'unauthorized' ? 'ok' : ws.configured ? 'warn' : ''}">
-              <span class="dot ${ws.reachable && ws.authStatus !== 'unauthorized' ? 'ok' : ws.configured ? 'warn' : ''}"></span>
-              ${esc(ws.reachable ? `${ws.latencyMs ?? 0} ms` : ws.configured ? t('wsDown') : t('wsOffline'))}
+            <h2>${state.lang === 'zh' ? 'Zotero MCP 文献知识库' : 'Zotero MCP Knowledge Base'}</h2>
+            <span class="pill ${zInfo.reachable ? 'ok' : 'warn'}">
+              <span class="dot ${zInfo.reachable ? 'ok' : 'warn'}"></span>
+              ${zInfo.reachable ? `${zInfo.latencyMs ?? 0} ms` : 'Offline'}
             </span>
           </div>
           <dl class="kv">
-            <dt>URL</dt><dd><code>${esc(ws.url || '—')}</code></dd>
-            <dt>Active Runs</dt><dd>${esc(ws.activeRuns ?? 0)}</dd>
-            <dt>Live Roster</dt><dd>${state.agentsData?.liveRoster ? `${state.agentsData.readyCount}/${state.agentsData.totalCount} ready` : 'Catalog fallback'}</dd>
-            <dt>Harness Key</dt><dd>${local.hasHarnessToken ? `Detected (PID ${local.harnessPid ?? '?'})` : (cfg.hasWorkspaceToken ? 'Configured on disk' : 'None (dev mode)')}</dd>
+            <dt>Endpoint</dt><dd><code>${esc(zInfo.url || sd.zoteroMcpUrl || 'http://127.0.0.1:23120/mcp')}</code></dd>
+            <dt>Server</dt><dd>${zInfo.reachable ? `${esc(zInfo.serverName || 'zotero-mcp')} ${esc(zInfo.serverVersion || '')}` : 'Start Zotero Desktop with MCP plugin'}</dd>
+            <dt>Fulltext / Vectors</dt><dd>${zInfo.reachable ? `${zInfo.cachedItems ?? 0} papers (${esc(zInfo.cachedContentSizeFormatted || '-')}) · ${zInfo.totalVectors ?? 0} vectors` : `Fallback: ${standaloneInfo.kb?.localDocCount ?? 0} offline docs`}</dd>
           </dl>
-          ${ws.error ? `<p class="muted" style="color:var(--err);margin:8px 0 0">${esc(ws.error)}</p>` : ''}
         </section>
       </div>
 
@@ -1255,19 +1291,15 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           </div>
           <div class="field">
             <label for="set-model">${esc(t('defaultModel'))}</label>
-            <input type="text" id="set-model" value="${esc(sd.defaultModel)}" placeholder="e.g. gpt-5.3-codex / claude-sonnet-4-5">
+            <input type="text" id="set-model" value="${esc(sd.defaultModel)}" placeholder="e.g. gpt-6.2-sol / gemini-4-neon">
           </div>
           <div class="field">
-            <label for="set-ws">${esc(t('workspaceUrl'))}</label>
-            <input type="url" id="set-ws" value="${esc(sd.workspaceUrl)}" placeholder="http://127.0.0.1:3000">
+            <label for="set-zotero-url">Zotero MCP Endpoint</label>
+            <input type="url" id="set-zotero-url" value="${esc(sd.zoteroMcpUrl ?? 'http://127.0.0.1:23120/mcp')}" placeholder="http://127.0.0.1:23120/mcp">
           </div>
           <div class="field">
             <label for="set-timeout">${esc(t('timeoutMs'))}</label>
             <input type="number" id="set-timeout" min="1000" max="20000" step="1000" value="${esc(sd.defaultTimeoutMs)}">
-          </div>
-          <div class="field wide">
-            <label for="set-datadir">${esc(t('clabDataDir'))}</label>
-            <input type="text" id="set-datadir" value="${esc(sd.clabDataDir)}" placeholder="${esc(local.dataDir || '%APPDATA%\\Clab')}">
           </div>
           <div class="field wide">
             <label>${esc(t('defaultTeam'))}</label>
@@ -1281,41 +1313,10 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           </div>
         </div>
       </section>
-
-      <section class="card" style="margin-top:12px">
-        <div class="card-head">
-          <h3>${esc(t('manualSetup'))}</h3>
-          <div class="toolbar">
-            <button type="button" class="btn-compact" id="btn-copy-path">${esc(t('copyPath'))}</button>
-            <button type="button" class="btn-compact" id="btn-copy-tpl">${esc(t('copyTemplate'))}</button>
-          </div>
-        </div>
-        <div class="mono-wrap">${esc(cfg.configPath || '')}</div>
-        <pre class="pre-box">${esc(templateJson)}</pre>
-      </section>
     `;
   }
 
   function bindOverviewEvents() {
-    $('#btn-sync-local')?.addEventListener('click', async () => {
-      state.busy = 'sync';
-      renderChrome();
-      try {
-        const res = await callOp('sync-local-clab', {
-          ...(state.settingsDraft?.clabDataDir ? { clabDataDir: state.settingsDraft.clabDataDir } : {}),
-          ...(state.settingsDraft?.agentId ? { agentId: state.settingsDraft.agentId } : {}),
-          ...(state.settingsDraft?.workspaceUrl ? { workspaceUrl: state.settingsDraft.workspaceUrl } : {}),
-        }, 'clab-sync-' + Date.now());
-        showFlash(res.warning || t('syncOk'), res.warning ? 'warn' : 'ok');
-        await loadAll(true);
-      } catch (err) {
-        showFlash(err.message, 'err');
-      } finally {
-        state.busy = '';
-        render();
-      }
-    });
-
     $('#set-team-chips')?.querySelectorAll('[data-team-agent]').forEach(btn => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.teamAgent;
@@ -1330,9 +1331,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     $('#btn-save-settings')?.addEventListener('click', async () => {
       state.settingsDraft.agentId = $('#set-agent').value;
       state.settingsDraft.defaultModel = $('#set-model').value.trim();
-      state.settingsDraft.workspaceUrl = $('#set-ws').value.trim();
-      state.settingsDraft.clabDataDir = $('#set-datadir').value.trim();
       state.settingsDraft.defaultTimeoutMs = Number($('#set-timeout').value) || 12000;
+      state.settingsDraft.zoteroMcpUrl = $('#set-zotero-url')?.value?.trim() ?? 'http://127.0.0.1:23120/mcp';
       state.busy = 'settings';
       renderChrome();
       try {
@@ -1341,10 +1341,10 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           agentId: state.settingsDraft.agentId,
           defaultModel: state.settingsDraft.defaultModel,
           defaultAgents: state.settingsDraft.defaultAgents,
-          workspaceUrl: state.settingsDraft.workspaceUrl,
-          clabDataDir: state.settingsDraft.clabDataDir,
+          zoteroMcpUrl: state.settingsDraft.zoteroMcpUrl,
           defaultTimeoutMs: state.settingsDraft.defaultTimeoutMs,
-        }, 'clab-settings-' + Date.now());
+          executionEngine: 'standalone',
+        }, 'engine-settings-' + Date.now());
         showFlash(t('savedOk'), 'ok');
         await loadAll(true);
       } catch (err) {
@@ -1353,18 +1353,6 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         state.busy = '';
         render();
       }
-    });
-
-    $('#btn-copy-path')?.addEventListener('click', () => copyText(state.statusData?.config?.configPath || ''));
-    $('#btn-copy-tpl')?.addEventListener('click', () => {
-      const sd = state.settingsDraft || {};
-      copyText(JSON.stringify({
-        baseUrl: state.statusData?.localClab?.a2aBaseUrl || 'http://127.0.0.1:43110',
-        agentId: sd.agentId || 'codex',
-        defaultAgents: sd.defaultAgents?.length ? sd.defaultAgents : ['codex', 'deepseek-harness', 'antigravity'],
-        token: '替换为 Clab A2A 配对令牌',
-        ...(sd.workspaceUrl ? { workspaceUrl: sd.workspaceUrl } : {}),
-      }, null, 2));
     });
   }
 
@@ -1415,6 +1403,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             </div>
           </div>
           <div class="toolbar">
+            ${run.engine ? `<span class="pill">${esc(run.engine)}</span>` : ''}
             <span class="pill ${stateBadgeClass(run.status)}">${esc(run.status)}</span>
             <button type="button" class="btn-compact" id="btn-team-poll" ${state.busy ? 'disabled' : ''}>${esc(state.busy === 'team-poll' ? t('polling') : t('teamPollBtn'))}</button>
             ${running ? `<button type="button" class="btn-compact btn-danger" id="btn-team-stop" ${state.busy ? 'disabled' : ''}>${esc(t('teamStopBtn'))}</button>` : ''}
@@ -1422,15 +1411,27 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           </div>
         </div>
         ${recentBar}
+        ${run.stage ? `<div class="chips" style="margin-bottom:8px"><span class="pill">stage: ${esc(run.stage)}</span>${run.roundId ? `<span class="pill">round: ${esc(String(run.roundId).slice(0, 12))}</span>` : ''}${run.guidanceAvailable ? '<span class="pill ok">guidance ready</span>' : ''}</div>` : ''}
+        ${Array.isArray(run.progress) && run.progress.length ? `
+          <div class="chips" style="margin-bottom:8px">
+            ${run.progress.slice(0, 8).map(p => `<span class="pill ${stateBadgeClass(p.status)}">${esc(p.name || p.agentId || p.taskId || 'step')} · ${esc(p.status)}</span>`).join('')}
+          </div>
+        ` : ''}
+        ${run.recovery && !run.recovery.issue && !running ? `
+          <div class="banner warn">
+            <span>检测到可恢复的中断分工轮次</span>
+            <button type="button" class="btn-brand btn-compact" id="btn-team-recover" ${state.busy ? 'disabled' : ''}>${esc(t('teamRecoverBtn'))}</button>
+          </div>
+        ` : ''}
         ${run.error ? `<div class="banner err">${esc(run.error)}</div>` : ''}
-        ${notes.length ? `<div class="banner" style="display:block">${notes.map(n => `<div><strong>Clab</strong>：${esc(n)}</div>`).join('')}</div>` : ''}
+        ${notes.length ? `<div class="banner" style="display:block">${notes.map(n => `<div><strong>Engine</strong>：${esc(n)}</div>`).join('')}</div>` : ''}
         ${turns.length ? `
           <div class="list">
             ${turns.map(turn => `
               <article class="hit-card">
                 <div class="hit-meta">
                   <strong>${esc(turn.displayName || turn.agentId)}</strong>
-                  <span class="muted">${esc(turn.vendor || '')}${turn.model ? ` · <code>${esc(turn.model)}</code>` : ''}${turn.round > 1 ? ` · Round ${turn.round}` : ''}</span>
+                  <span class="muted">${esc(turn.vendor || '')}${turn.model ? ` · <code>${esc(turn.model)}</code>` : ''}${turn.round > 1 ? ` · Round ${turn.round}` : ''}${turn.phase ? ` · ${esc(turn.phase)}` : ''}</span>
                   <span class="pill ${stateBadgeClass(turn.status)}">${esc(turn.status || 'done')}</span>
                 </div>
                 ${turn.error ? `<div class="muted" style="color:var(--err)">${esc(turn.error)}</div>` : ''}
@@ -1439,7 +1440,14 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             `).join('')}
           </div>
         ` : `<div class="empty">${running ? '团队已启动，等待首位成员发言…' : esc(t('teamEmpty'))}</div>`}
+        ${run.timeline ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Inter-Agent Communication Timeline</summary><pre class="pre-box">${esc(JSON.stringify(run.timeline, null, 2))}</pre></details>` : ''}
         ${run.blackboard ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Shared Blackboard (JSON)</summary><pre class="pre-box">${esc(JSON.stringify(run.blackboard, null, 2))}</pre></details>` : ''}
+        ${running && run.sessionId && run.roundId ? `
+          <div class="followup-row">
+            <textarea id="team-steer" rows="2" placeholder="${esc(t('teamSteerHint'))}">${esc(state.draft.teamSteer)}</textarea>
+            <button type="button" class="btn-brand" id="btn-team-steer" ${state.busy ? 'disabled' : ''}>${esc(state.busy === 'team-steer' ? t('teamSteering') : t('teamSteerBtn'))}</button>
+          </div>
+        ` : ''}
         ${run.sessionId ? `
           <div class="followup-row">
             <textarea id="team-followup" rows="2" placeholder="${esc(t('teamFollowupHint'))}">${esc(state.draft.teamFollowup)}</textarea>
@@ -1456,6 +1464,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     const modes = ['team-chat', 'plan', 'compare', 'blind-review', 'review', 'cross-check', 'debate', 'split'];
     const isTeamChat = d.mode === 'team-chat';
     const wsOk = state.statusData?.workspace?.reachable && state.statusData?.workspace?.authStatus !== 'unauthorized';
+    const standaloneOk = Boolean(state.statusData?.standalone?.ready);
     const showMaterial = !isTeamChat && d.mode !== 'plan' && d.mode !== 'split';
     const showCriteria = d.mode === 'cross-check';
     const showIndependence = d.mode === 'blind-review' || d.mode === 'cross-check';
@@ -1511,20 +1520,93 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       </div>
     `;
 
+    const kbInfo = state.kbDocs;
+    const zSt = kbInfo?.zoteroMcp || state.statusData?.zoteroMcp || {};
+    const kbDocsList = kbInfo?.docs || [];
+    const cols = state.zoteroCollections || [];
+    const kbManagerCard = `
+      <section class="card" style="margin-bottom:12px">
+        <div class="card-head">
+          <h2>Zotero MCP Knowledge Base (${esc(zSt.url || 'http://127.0.0.1:23120/mcp')})</h2>
+          <div class="toolbar">
+            <span class="pill ${zSt.reachable ? 'ok' : 'warn'}">
+              <span class="dot ${zSt.reachable ? 'ok' : 'warn'}"></span>
+              ${zSt.reachable ? `${zSt.cachedItems ?? 0} papers · ${zSt.totalVectors ?? 0} vectors` : 'Zotero MCP offline (local fallback active)'}
+            </span>
+            <button type="button" class="btn-compact" id="btn-zotero-refresh" ${state.busy ? 'disabled' : ''}>${esc(t('refresh'))}</button>
+          </div>
+        </div>
+        ${cols.length ? `
+          <div style="margin-bottom:8px">
+            <div class="muted" style="margin-bottom:4px">Zotero Collections filter (optional):</div>
+            <div class="chips" id="zotero-col-chips">
+              <button type="button" class="chip${!state.zoteroSelectedCollection ? ' selected' : ''}" data-zcol="">All Library</button>
+              ${cols.slice(0, 18).map(c => `<button type="button" class="chip${state.zoteroSelectedCollection === c.key ? ' selected' : ''}" data-zcol="${esc(c.key)}">${esc(c.name)}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <details>
+          <summary style="cursor:pointer;font-size:12px;color:var(--text-secondary)">Offline local project documents & notes fallback (${kbDocsList.length} docs)</summary>
+          <div style="margin-top:8px">
+            <div style="margin-bottom:8px;display:flex;justify-content:flex-end">
+              <button type="button" class="btn-brand btn-compact" id="btn-kb-index-proj" ${state.busy ? 'disabled' : ''}>${esc(t('kbIndexProjBtn'))}</button>
+            </div>
+            <div class="form-grid">
+              <div class="field wide">
+                <label for="kb-file-path">Import local PDF / Markdown / BibTeX / Text</label>
+                <div style="display:flex;gap:6px">
+                  <input type="text" id="kb-file-path" placeholder="e.g. docs/paper.pdf or references.bib" style="flex:1">
+                  <button type="button" class="btn-compact" id="btn-kb-import-file" ${state.busy ? 'disabled' : ''}>${esc(t('kbImportFileBtn'))}</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="kb-note-title">Quick note title</label>
+                <input type="text" id="kb-note-title" placeholder="Note / excerpt title">
+              </div>
+              <div class="field">
+                <label for="kb-note-cite">Citation / DOI / PMID</label>
+                <input type="text" id="kb-note-cite" placeholder="e.g. Van Calster et al. 2015">
+              </div>
+              <div class="field wide">
+                <textarea id="kb-note-text" rows="2" placeholder="Paste verifiable excerpt or research note…"></textarea>
+              </div>
+            </div>
+            <div style="margin-top:8px;display:flex;justify-content:flex-end">
+              <button type="button" class="btn-compact" id="btn-kb-add-note" ${state.busy ? 'disabled' : ''}>${esc(t('kbAddNoteBtn'))}</button>
+            </div>
+            ${kbDocsList.length ? `
+              <div class="list" style="margin-top:8px">
+                ${kbDocsList.slice(0, 15).map(doc => `
+                  <div class="list-row" style="cursor:default">
+                    <div style="min-width:0">
+                      <div><strong>${esc(doc.title)}</strong> <span class="muted">· ${doc.chunkCount} spans · ${esc(doc.kind)}</span></div>
+                      <div class="mono-wrap">${esc(doc.citation || doc.sourcePath || doc.id)}</div>
+                    </div>
+                    <button type="button" class="btn-compact btn-danger" data-kb-rm="${esc(doc.id)}">${esc(t('remove'))}</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </details>
+      </section>
+    `;
+
     return `
+      ${kbManagerCard}
       <section class="card">
         <div class="mode-bar" id="mode-bar">
           ${modes.map(m => `<button type="button" class="mode-btn${d.mode === m ? ' active' : ''}" data-mode="${m}">${esc(t('modes.' + m))}</button>`).join('')}
         </div>
         <p class="muted" style="margin:0 0 12px">${esc(t('modeHints.' + d.mode))}</p>
-        ${isTeamChat && state.statusData && !wsOk ? `<div class="banner warn">${esc(t('teamWsOfflineWarn'))}</div>` : ''}
+        ${isTeamChat && state.statusData && !standaloneOk ? `<div class="banner warn">${esc(t('teamNoCliWarn'))}</div>` : ''}
 
         <div class="form-grid">
           ${isTeamChat ? `
             <div class="field">
               <label for="team-orch">${esc(t('teamOrchLabel'))}</label>
               <select id="team-orch">
-                ${['debate', 'relay', 'leader', 'supervisor', 'broadcast', 'dispatch'].map(o => `<option value="${o}"${d.teamOrch === o ? ' selected' : ''}>${esc(t('teamOrchs.' + o))}</option>`).join('')}
+                ${['discussion', 'debate', 'relay', 'leader', 'supervisor', 'broadcast', 'blind-review', 'review', 'ai-cross', 'dispatch'].map(o => `<option value="${o}"${d.teamOrch === o ? ' selected' : ''}>${esc(t('teamOrchs.' + o))}</option>`).join('')}
               </select>
             </div>
             <div class="field">
@@ -1590,7 +1672,9 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     const d = state.draft;
     if ($('#team-orch')) d.teamOrch = $('#team-orch').value;
     if ($('#team-perm')) d.teamPerm = $('#team-perm').value;
+    if ($('#team-engine')) d.teamEngine = $('#team-engine').value;
     if ($('#team-followup')) d.teamFollowup = $('#team-followup').value;
+    if ($('#team-steer')) d.teamSteer = $('#team-steer').value;
     if ($('#col-focus')) d.focus = $('#col-focus').value;
     if ($('#col-title')) d.title = $('#col-title').value;
     if ($('#col-model')) d.model = $('#col-model').value;
@@ -1689,7 +1773,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           const res = await callOp('team-chat', {
             ...profileArg,
             action: 'start',
-            mode: d.teamOrch || 'debate',
+            mode: d.teamOrch || 'discussion',
+            engine: 'standalone',
             permission: d.teamPerm || 'default',
             prompt: d.prompt.trim(),
             ...(d.title.trim() ? { title: d.title.trim() } : {}),
@@ -1848,6 +1933,64 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       if (state.activeTeamRun?.transcript) copyText(state.activeTeamRun.transcript);
     });
 
+    $('#btn-team-steer')?.addEventListener('click', async () => {
+      syncDraftInputsFromDom();
+      const steerText = state.draft.teamSteer.trim();
+      if (!steerText || !state.activeTeamRun?.teamRunId) return;
+      state.busy = 'team-steer';
+      showFlash('');
+      renderChrome();
+      try {
+        const profileArg = state.profile ? { profile: state.profile } : {};
+        await callOp('team-chat', {
+          ...profileArg,
+          action: 'steer',
+          teamRunId: state.activeTeamRun.teamRunId,
+          ...(state.activeTeamRun.sessionId ? { sessionId: state.activeTeamRun.sessionId } : {}),
+          ...(state.activeTeamRun.roundId ? { roundId: state.activeTeamRun.roundId } : {}),
+          prompt: steerText,
+        }, 'clab-team-steer-' + Date.now());
+        state.draft.teamSteer = '';
+        persistState();
+        showFlash('实时引导已发送至运行中的团队。', 'ok');
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+        scheduleTeamAutoPoll();
+      }
+    });
+
+    $('#btn-team-recover')?.addEventListener('click', async () => {
+      if (!state.activeTeamRun?.sessionId) return;
+      clearTeamPollTimer();
+      state.busy = 'team-recover';
+      showFlash('');
+      renderChrome();
+      try {
+        const profileArg = state.profile ? { profile: state.profile } : {};
+        const res = await callOp('team-chat', {
+          ...profileArg,
+          action: 'recovery',
+          teamRunId: state.activeTeamRun.teamRunId,
+          sessionId: state.activeTeamRun.sessionId,
+          confirm: true,
+          waitMs: 5000,
+        }, 'clab-team-recover-' + Date.now());
+        state.activeTeamRun = res;
+        state.activeTeamRunId = res.teamRunId || state.activeTeamRunId;
+        persistState();
+        showFlash('已启动中断分工恢复。', 'ok');
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+        scheduleTeamAutoPoll();
+      }
+    });
+
     $('#btn-team-send')?.addEventListener('click', async () => {
       syncDraftInputsFromDom();
       const followText = state.draft.teamFollowup.trim();
@@ -1887,7 +2030,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 
   function batchToMarkdown(batch) {
     const lines = [
-      `# Clab ${batch.mode}: ${batch.title || batch.batchId}`,
+      `# Multi-Agent ${batch.mode}: ${batch.title || batch.batchId}`,
       '',
       ...(batch.independence?.warning ? [`> ${batch.independence.warning}`, ''] : []),
     ];
@@ -1958,7 +2101,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
                 <div style="margin-top:6px;display:flex;justify-content:flex-end">
                   <button type="button" class="btn-compact" data-copy-task="${idx}">${esc(t('copyOne'))}</button>
                 </div>
-              ` : `<div class="muted" style="margin-top:8px">${esc(item.statusMessage || (item.state === 'working' || item.state === 'submitted' ? 'Waiting for Clab output…' : '—'))}</div>`}
+              ` : `<div class="muted" style="margin-top:8px">${esc(item.statusMessage || (item.state === 'working' || item.state === 'submitted' ? 'Waiting for agent output…' : '—'))}</div>`}
             </article>
           `).join('')}
         </div>
@@ -2083,14 +2226,27 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           ${res.hits.length ? res.hits.map(h => `
             <article class="hit-card">
               <div class="hit-meta">
-                <span class="pill ok">${esc(h.source)}</span>
-                <strong>${esc(h.citation || h.title || h.id)}</strong>
+                <span class="pill ok">${esc(h.provider || h.source)}</span>
+                <strong>${esc(h.title || h.citation || h.id)}</strong>
+                ${h.citation && h.citation !== h.title ? `<span class="muted">· ${esc(h.citation)}</span>` : ''}
                 ${h.score != null ? `<span class="muted">score ${esc(h.score)}</span>` : ''}
+                ${h.itemKey ? `<button type="button" class="btn-compact" data-zotero-inspect="${esc(h.itemKey)}">Details & Cite</button>` : ''}
                 ${h.metadata?.doi ? `<span class="pill">DOI: ${esc(h.metadata.doi)}</span>` : ''}
               </div>
+              ${h.spanId ? `<div class="mono-wrap">${esc(h.spanId)}${h.location ? ` · ${esc(h.location)}` : ''}${h.zoteroLink ? ` · ${esc(h.zoteroLink)}` : ''}</div>` : ''}
               <div class="hit-body">${esc(h.text || h.snippet || '')}</div>
             </article>
           `).join('') : '<div class="empty">No matching hits.</div>'}
+          ${state.zoteroItemDetail ? `
+            <div class="card card-raised" style="margin-top:10px">
+              <div class="card-head">
+                <h3>Zotero Item · ${esc(state.zoteroItemDetail.itemKey || '')}</h3>
+                <button type="button" class="btn-compact" id="btn-close-zitem">Close</button>
+              </div>
+              ${state.zoteroItemDetail.citation ? `<div class="prose-box" style="margin-bottom:8px">${esc(typeof state.zoteroItemDetail.citation === 'string' ? state.zoteroItemDetail.citation : JSON.stringify(state.zoteroItemDetail.citation, null, 2))}</div>` : ''}
+              <pre class="pre-box">${esc(JSON.stringify(state.zoteroItemDetail.details || state.zoteroItemDetail, null, 2).slice(0, 4000))}</pre>
+            </div>
+          ` : ''}
         `;
       } else {
         body = `
@@ -2103,7 +2259,80 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       }
     }
 
+    const kbInfo = state.kbDocs;
+    const zSt = kbInfo?.zoteroMcp || state.statusData?.zoteroMcp || {};
+    const kbDocsList = kbInfo?.docs || [];
+    const cols = state.zoteroCollections || [];
+    const kbManagerCard = `
+      <section class="card" style="margin-bottom:12px">
+        <div class="card-head">
+          <h2>Zotero MCP Knowledge Base (${esc(zSt.url || 'http://127.0.0.1:23120/mcp')})</h2>
+          <div class="toolbar">
+            <span class="pill ${zSt.reachable ? 'ok' : 'warn'}">
+              <span class="dot ${zSt.reachable ? 'ok' : 'warn'}"></span>
+              ${zSt.reachable ? `${zSt.cachedItems ?? 0} papers · ${zSt.totalVectors ?? 0} vectors` : 'Zotero MCP offline (local fallback active)'}
+            </span>
+            <button type="button" class="btn-compact" id="btn-zotero-refresh" ${state.busy ? 'disabled' : ''}>${esc(t('refresh'))}</button>
+          </div>
+        </div>
+        ${cols.length ? `
+          <div style="margin-bottom:8px">
+            <div class="muted" style="margin-bottom:4px">Zotero Collections filter (optional):</div>
+            <div class="chips" id="zotero-col-chips">
+              <button type="button" class="chip${!state.zoteroSelectedCollection ? ' selected' : ''}" data-zcol="">All Library</button>
+              ${cols.slice(0, 18).map(c => `<button type="button" class="chip${state.zoteroSelectedCollection === c.key ? ' selected' : ''}" data-zcol="${esc(c.key)}">${esc(c.name)}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <details>
+          <summary style="cursor:pointer;font-size:12px;color:var(--text-secondary)">Offline local project documents & notes fallback (${kbDocsList.length} docs)</summary>
+          <div style="margin-top:8px">
+            <div style="margin-bottom:8px;display:flex;justify-content:flex-end">
+              <button type="button" class="btn-brand btn-compact" id="btn-kb-index-proj" ${state.busy ? 'disabled' : ''}>${esc(t('kbIndexProjBtn'))}</button>
+            </div>
+            <div class="form-grid">
+              <div class="field wide">
+                <label for="kb-file-path">Import local PDF / Markdown / BibTeX / Text</label>
+                <div style="display:flex;gap:6px">
+                  <input type="text" id="kb-file-path" placeholder="e.g. docs/paper.pdf or references.bib" style="flex:1">
+                  <button type="button" class="btn-compact" id="btn-kb-import-file" ${state.busy ? 'disabled' : ''}>${esc(t('kbImportFileBtn'))}</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="kb-note-title">Quick note title</label>
+                <input type="text" id="kb-note-title" placeholder="Note / excerpt title">
+              </div>
+              <div class="field">
+                <label for="kb-note-cite">Citation / DOI / PMID</label>
+                <input type="text" id="kb-note-cite" placeholder="e.g. Van Calster et al. 2015">
+              </div>
+              <div class="field wide">
+                <textarea id="kb-note-text" rows="2" placeholder="Paste verifiable excerpt or research note…"></textarea>
+              </div>
+            </div>
+            <div style="margin-top:8px;display:flex;justify-content:flex-end">
+              <button type="button" class="btn-compact" id="btn-kb-add-note" ${state.busy ? 'disabled' : ''}>${esc(t('kbAddNoteBtn'))}</button>
+            </div>
+            ${kbDocsList.length ? `
+              <div class="list" style="margin-top:8px">
+                ${kbDocsList.slice(0, 15).map(doc => `
+                  <div class="list-row" style="cursor:default">
+                    <div style="min-width:0">
+                      <div><strong>${esc(doc.title)}</strong> <span class="muted">· ${doc.chunkCount} spans · ${esc(doc.kind)}</span></div>
+                      <div class="mono-wrap">${esc(doc.citation || doc.sourcePath || doc.id)}</div>
+                    </div>
+                    <button type="button" class="btn-compact btn-danger" data-kb-rm="${esc(doc.id)}">${esc(t('remove'))}</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        </details>
+      </section>
+    `;
+
     return `
+      ${kbManagerCard}
       <section class="card">
         <div class="card-head">
           <h2>${esc(t('kbTitle'))}</h2>
@@ -2128,6 +2357,25 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           <button type="button" class="btn-brand" id="btn-kb-search" ${state.busy ? 'disabled' : ''}>${esc(state.busy === 'kb' ? t('kbSearching') : t('kbSearch'))}</button>
         </div>
         ${body}
+      </section>
+
+      <section class="card" style="margin-top:12px">
+        <div class="card-head">
+          <h2>${esc(t('evVerifyTitle'))}</h2>
+          <span class="pill ok">evidence/verify</span>
+        </div>
+        <div class="form-grid">
+          <div class="field wide">
+            <textarea id="ev-claim" rows="2" placeholder="${esc(t('evClaimPlaceholder'))}">${esc(d.evClaim || '')}</textarea>
+          </div>
+          <div class="field wide">
+            <input type="text" id="ev-quote" value="${esc(d.evQuote || '')}" placeholder="${esc(t('evQuotePlaceholder'))}">
+          </div>
+        </div>
+        <div style="margin-top:10px;display:flex;justify-content:flex-end">
+          <button type="button" class="btn-brand btn-compact" id="btn-ev-verify" ${state.busy ? 'disabled' : ''}>${esc(state.busy === 'ev-verify' ? t('evVerifying') : t('evVerifyBtn'))}</button>
+        </div>
+        ${state.evVerifyResult ? `<pre class="pre-box">${esc(JSON.stringify(state.evVerifyResult, null, 2))}</pre>` : ''}
       </section>
     `;
   }
@@ -2158,6 +2406,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           query: state.draft.kbQuery,
           scope: state.draft.kbScope,
           limit: state.draft.kbLimit,
+          ...(state.zoteroSelectedCollection ? { collection: state.zoteroSelectedCollection } : {}),
           ...(state.draft.kbRevision ? { revision: Number(state.draft.kbRevision) } : {}),
         });
       } catch (err) {
@@ -2178,39 +2427,242 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         : (r.text || '');
       copyText(text);
     });
+
+    $('#btn-zotero-refresh')?.addEventListener('click', async () => {
+      state.busy = 'kb-refresh';
+      renderChrome();
+      await loadKbDocs();
+      state.busy = '';
+      render();
+    });
+
+    $('#zotero-col-chips')?.querySelectorAll('[data-zcol]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.zoteroSelectedCollection = btn.dataset.zcol || '';
+        render();
+      });
+    });
+
+    document.querySelectorAll('[data-zotero-inspect]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        state.busy = 'z-item';
+        renderChrome();
+        try {
+          const res = await callOp('kb-manage', { action: 'zotero-item', itemKey: btn.dataset.zoteroInspect });
+          state.zoteroItemDetail = res.paper || res;
+        } catch (err) {
+          showFlash(err.message, 'err');
+        } finally {
+          state.busy = '';
+          render();
+        }
+      });
+    });
+
+    $('#btn-close-zitem')?.addEventListener('click', () => {
+      state.zoteroItemDetail = null;
+      render();
+    });
+
+    $('#btn-kb-index-proj')?.addEventListener('click', async () => {
+      state.busy = 'kb-index';
+      showFlash('');
+      renderChrome();
+      try {
+        const res = await callOp('kb-manage', { action: 'index-project', maxFiles: 50 }, 'kb-index-' + Date.now());
+        showFlash(`已索引当前项目 ${res.indexedCount} 个文档（共 ${res.totalDocs} 篇）。`, 'ok');
+        await loadKbDocs();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+
+    $('#btn-kb-import-file')?.addEventListener('click', async () => {
+      const fp = ($('#kb-file-path')?.value || '').trim();
+      if (!fp) return;
+      state.busy = 'kb-import';
+      showFlash('');
+      renderChrome();
+      try {
+        const res = await callOp('kb-manage', { action: 'import-file', filePath: fp }, 'kb-import-' + Date.now());
+        showFlash(`已导入「${res.doc?.title || fp}」（${res.doc?.chunkCount || 0} 片段）。`, 'ok');
+        await loadKbDocs();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+
+    $('#btn-kb-add-note')?.addEventListener('click', async () => {
+      const title = ($('#kb-note-title')?.value || '').trim();
+      const citation = ($('#kb-note-cite')?.value || '').trim();
+      const text = ($('#kb-note-text')?.value || '').trim();
+      if (!text) return;
+      state.busy = 'kb-note';
+      showFlash('');
+      renderChrome();
+      try {
+        const res = await callOp('kb-manage', { action: 'add-note', ...(title ? { title } : {}), ...(citation ? { citation } : {}), text }, 'kb-note-' + Date.now());
+        showFlash(`已保存研究笔记「${res.doc?.title || 'Note'}」到独立知识库。`, 'ok');
+        await loadKbDocs();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+
+    document.querySelectorAll('[data-kb-rm]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        state.busy = 'kb-rm';
+        renderChrome();
+        try {
+          await callOp('kb-manage', { action: 'remove-doc', docId: btn.dataset.kbRm }, 'kb-rm-' + Date.now());
+          await loadKbDocs();
+        } catch (err) {
+          showFlash(err.message, 'err');
+        } finally {
+          state.busy = '';
+          render();
+        }
+      });
+    });
+
+    $('#btn-ev-verify')?.addEventListener('click', async () => {
+      const claim = ($('#ev-claim')?.value || '').trim();
+      const quote = ($('#ev-quote')?.value || '').trim();
+      state.draft.evClaim = claim;
+      state.draft.evQuote = quote;
+      persistState();
+      if (!claim) return;
+      state.busy = 'ev-verify';
+      showFlash('');
+      renderChrome();
+      try {
+        const profileArg = state.profile ? { profile: state.profile } : {};
+        state.evVerifyResult = await callOp('evidence-verify', {
+          ...profileArg,
+          claims: [{ claim, ...(quote ? { quote } : {}) }],
+        });
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
   }
 
   function renderWorkspace() {
-    const wsOk = state.statusData?.workspace?.reachable && state.statusData?.workspace?.authStatus !== 'unauthorized';
-    if (!wsOk) {
-      return `
-        <section class="card">
-          <div class="card-head"><h2>${esc(t('wsNeedTitle'))}</h2></div>
-          <p class="muted" style="margin:0 0 10px">${esc(t('wsNeedDesc'))}</p>
-          <button type="button" class="btn-brand btn-compact" id="btn-goto-overview">${esc(t('tabs.overview'))}</button>
-        </section>
-      `;
-    }
     const agents = state.agentsData?.agents || [];
     const sessions = state.wsSessions?.sessions || [];
     const detail = state.wsSessionDetail;
     const dr = state.researchState;
+    const board = state.wsBoard;
+    const metrics = state.wsMetrics;
+    const mem = state.wsMemstore;
+    const runtimes = state.wsRuntimes?.runtimes || [];
+    const verifyCmds = state.wsVerifyCmds?.commands || [];
+    const alerts = state.wsAttention?.items || [];
+    const channels = Array.isArray(metrics?.usage?.channels) ? metrics.usage.channels : [];
+    const ov = metrics?.overview || null;
+    const saSummary = metrics?.summary || null;
+    const memCount = mem?.totalCount ?? mem?.summary?.total ?? 0;
+    const memItems = mem?.memories || mem?.items || [];
+    const checkpoints = detail?.checkpoints || [];
 
     return `
       <div class="stack">
         <section class="card">
           <div class="card-head">
             <h2>${esc(t('agentsRoster'))}</h2>
-            <span class="pill ok">${state.agentsData?.readyCount ?? 0} / ${agents.length} ready</span>
+            <div class="toolbar">
+              <span class="pill ok">${state.agentsData?.readyCount ?? 0} / ${agents.length} ready</span>
+              <button type="button" class="btn-compact" id="btn-ws-refresh-all" ${state.busy ? 'disabled' : ''}>${esc(t('refresh'))}</button>
+            </div>
           </div>
           <div class="chips">
-            ${agents.map(a => `
+            ${agents.filter(a => a.availability === 'ready').concat(agents.filter(a => a.availability !== 'ready').slice(0, 8)).map(a => `
               <span class="pill ${stateBadgeClass(a.availability)}">
                 <span class="dot ${stateBadgeClass(a.availability)}"></span>
-                ${esc(a.name)} <small>${esc(a.vendor)}${a.modelCount ? ` · ${a.modelCount} models` : ''}</small>
+                ${esc(a.name)} <small>${esc(a.vendor)}${a.defaultModel ? ` · ${a.defaultModel}` : ''}</small>
               </span>
             `).join('')}
           </div>
+        </section>
+
+        <div class="grid-2">
+          <section class="card">
+            <div class="card-head">
+              <h2>${esc(t('wsBoardTitle'))}</h2>
+              <span class="pill ok">${esc(board?.engine || metrics?.engine || 'standalone')}</span>
+            </div>
+            <dl class="kv">
+              <dt>Board</dt><dd>${board?.counts ? `${board.counts.total} total · ${board.counts.running} running · ${board.counts.completed} done` : board ? `${board.projects?.length ?? 0} projects · ${board.tasks?.length ?? 0} active` : '—'}</dd>
+              <dt>Turns & Success</dt><dd>${saSummary ? `${saSummary.totalTurns} turns · ${(saSummary.successRate * 100).toFixed(0)}% ok · avg ${(saSummary.avgDurationMs / 1000).toFixed(1)}s` : ov ? `${ov.tasks?.runsFinished ?? 0}/${ov.tasks?.runsTotal ?? 0}` : '—'}</dd>
+              <dt>Tokens / Alerts</dt><dd>${saSummary ? `${saSummary.totalTokens} tokens` : '—'} · ${alerts.length} alerts</dd>
+            </dl>
+            ${channels.length ? `
+              <div class="chips" style="margin-top:8px">
+                ${channels.slice(0, 5).map(c => `<span class="pill">${esc(c.model || c.id)} · ${c.calls ?? 0}x</span>`).join('')}
+              </div>
+            ` : (metrics?.byAgent?.length ? `
+              <div class="chips" style="margin-top:8px">
+                ${metrics.byAgent.slice(0, 5).map(a => `<span class="pill">${esc(a.agentId)} · ${a.turns}x · ${(a.avgDurationMs / 1000).toFixed(1)}s</span>`).join('')}
+              </div>
+            ` : '')}
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <h2>${esc(t('wsMemstoreTitle'))}</h2>
+              <div class="toolbar">
+                <button type="button" class="btn-compact" id="btn-mem-consolidate" ${state.busy ? 'disabled' : ''}>${esc(t('wsConsolidateBtn'))}</button>
+                <button type="button" class="btn-compact" id="btn-mem-reflect" ${state.busy ? 'disabled' : ''}>${esc(t('wsReflectBtn'))}</button>
+              </div>
+            </div>
+            <dl class="kv">
+              <dt>Total Memories</dt><dd>${memCount} (rev ${mem?.revision ?? 1})</dd>
+              <dt>Decisions / Facts</dt><dd>${mem?.countsByType?.decision ?? 0} decisions · ${mem?.countsByType?.fact ?? 0} facts · ${mem?.countsByType?.reflection ?? 0} reflections</dd>
+              <dt>Open Questions</dt><dd>${mem?.countsByType?.open_question ?? 0}</dd>
+            </dl>
+            ${memItems.length ? `
+              <div class="list" style="margin-top:8px;max-height:130px;overflow:auto">
+                ${memItems.slice(0, 5).map(m => `<div class="hit-card"><span class="pill">${esc(m.type || 'mem')}</span> <span>${esc((m.summary || m.text || '').slice(0, 120))}</span></div>`).join('')}
+              </div>
+            ` : ''}
+          </section>
+        </div>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>${esc(t('wsRuntimesTitle'))}</h2>
+            <span class="pill">${runtimes.length} CLIs · ${verifyCmds.length} verify cmds</span>
+          </div>
+          ${runtimes.length ? `
+            <div class="list">
+              ${runtimes.map(r => `
+                <div class="list-row" style="cursor:default">
+                  <div style="min-width:0">
+                    <div><strong>${esc(r.name)}</strong> <span class="muted">(${esc(r.vendor)} · ${esc(r.protocol || 'acp-v1')} · ${esc(r.defaultModel || 'default')})</span></div>
+                    <div class="mono-wrap">${esc(r.commandPath || '')} ${esc((r.args || []).join(' '))}</div>
+                  </div>
+                  <span class="pill ok">${esc(r.availability || 'ready')}</span>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+          ${verifyCmds.length ? `
+            <div class="chips" style="margin-top:8px">
+              ${verifyCmds.map(c => `<span class="pill">${esc(c.label)}: <code>${esc(c.command)}</code></span>`).join('')}
+            </div>
+          ` : ''}
         </section>
 
         <section class="card">
@@ -2235,7 +2687,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             </div>
             <div class="field wide">
               <label for="dr-prompt">Research question</label>
-              <textarea id="dr-prompt" rows="2" placeholder="Ask Clab's multi-agent research team to investigate with verifiable sources…">${esc(state.draft.drPrompt)}</textarea>
+              <textarea id="dr-prompt" rows="2" placeholder="Autonomous 4-phase research: Plan → Parallel Search → Independent Review → Cited Report…">${esc(state.draft.drPrompt)}</textarea>
             </div>
           </div>
           <div style="margin-top:8px;display:flex;justify-content:flex-end">
@@ -2259,27 +2711,38 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
               ${sessions.map(s => `
                 <button type="button" class="list-row${detail?.session?.id === s.id ? ' active' : ''}" data-ws-sid="${esc(s.id)}">
                   <div style="min-width:0">
-                    <div><strong>${esc(s.title)}</strong> <span class="muted">· ${esc(s.kind)}${s.orchestration ? `/${esc(s.orchestration)}` : ''}</span></div>
+                    <div><strong>${esc(s.title)}</strong> <span class="muted">· ${esc(s.engine || 'standalone')} · ${esc(s.orchestration || s.kind)}</span></div>
                     <div class="mono-wrap">${esc(s.cwd || 'No workspace bound')}</div>
                   </div>
                   <span class="pill ${s.active ? 'warn' : s.matchesProject ? 'ok' : ''}">${s.active ? 'active' : `${s.messageCount ?? 0} msg`}</span>
                 </button>
               `).join('')}
             </div>
-          ` : '<div class="empty">No matching Clab sessions found.</div>'}
+          ` : '<div class="empty">No local sessions yet. Start a Team Chat or Deep Research to create one.</div>'}
           ${detail ? `
             <div style="margin-top:12px">
               <div class="card-head">
                 <h3>${esc(detail.session.title || detail.session.id)}</h3>
-                <span class="muted">${detail.messages?.length ?? 0} / ${detail.totalMessages ?? 0} messages</span>
+                <div class="toolbar">
+                  <button type="button" class="btn-compact" id="btn-bb-archive" ${state.busy ? 'disabled' : ''}>${esc(t('wsArchiveBtn'))}</button>
+                  <span class="muted">${detail.messages?.length ?? 0} / ${detail.totalMessages ?? 0} msg</span>
+                </div>
               </div>
               ${detail.blackboard ? `<pre class="pre-box">Blackboard:\n${esc(JSON.stringify(detail.blackboard, null, 2))}</pre>` : ''}
+              ${checkpoints.length ? `
+                <div style="margin-top:8px">
+                  <div class="muted" style="margin-bottom:4px">Run Checkpoints (${checkpoints.length})</div>
+                  <div class="chips">
+                    ${checkpoints.slice(0, 6).map(cp => `<button type="button" class="chip" data-fork-cp="${esc(cp.id)}">${esc(cp.label)} · ${esc(t('wsForkBtn'))}</button>`).join('')}
+                  </div>
+                </div>
+              ` : ''}
               <div class="list" style="margin-top:8px">
                 ${(detail.messages || []).map(m => `
                   <div class="hit-card">
                     <div class="hit-meta">
                       <span class="pill">${esc(m.role)}</span>
-                      ${m.authorAgentId ? `<strong>${esc(m.authorAgentId)}</strong>` : ''}
+                      ${(m.authorAgentId || m.author_agent_id) ? `<strong>${esc(m.authorAgentId || m.author_agent_id)}</strong>` : ''}
                       ${m.model ? `<span class="muted">${esc(m.model)}</span>` : ''}
                     </div>
                     <div class="hit-body">${esc(m.content)}</div>
@@ -2294,7 +2757,10 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
   }
 
   function bindWorkspaceEvents() {
-    $('#btn-goto-overview')?.addEventListener('click', () => { state.tab = 'overview'; persistState(); render(); });
+    $('#btn-ws-refresh-all')?.addEventListener('click', async () => {
+      await loadWorkspaceSessions();
+      render();
+    });
     $('#chk-proj-only')?.addEventListener('change', async e => {
       state.wsProjectOnly = e.target.checked;
       persistState();
@@ -2304,6 +2770,72 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     $('#btn-ws-sessions')?.addEventListener('click', async () => {
       await loadWorkspaceSessions();
       render();
+    });
+    $('#btn-mem-consolidate')?.addEventListener('click', async () => {
+      state.busy = 'mem-consolidate';
+      renderChrome();
+      try {
+        const profileArg = state.profile ? { profile: state.profile } : {};
+        const r = await callOp('blackboard-manage', { ...profileArg, action: 'memstore-consolidate' }, 'clab-mem-consolidate-' + Date.now());
+        showFlash(r.note || '记忆库整理已完成。', 'ok');
+        await loadWorkspaceSessions();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+    $('#btn-mem-reflect')?.addEventListener('click', async () => {
+      state.busy = 'mem-reflect';
+      renderChrome();
+      try {
+        const profileArg = state.profile ? { profile: state.profile } : {};
+        await callOp('blackboard-manage', {
+          ...profileArg,
+          action: 'memstore-reflect',
+          ...(state.wsSessionDetail?.session?.id ? { sessionId: state.wsSessionDetail.session.id } : {}),
+        }, 'clab-mem-reflect-' + Date.now());
+        showFlash('已完成记忆反思并写入长期记忆库。', 'ok');
+        await loadWorkspaceSessions();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+    $('#btn-bb-archive')?.addEventListener('click', async () => {
+      const sid = state.wsSessionDetail?.session?.id;
+      if (!sid) return;
+      state.busy = 'bb-archive';
+      renderChrome();
+      try {
+        const r = await callOp('blackboard-manage', { action: 'archive', sessionId: sid }, 'clab-bb-arch-' + Date.now());
+        showFlash(`已归档黑板至本地记忆库（新增 ${r.memstore?.archivedCount ?? 0} 条）。`, 'ok');
+        await loadWorkspaceSessions();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    });
+    document.querySelectorAll('[data-fork-cp]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        state.busy = 'cp-fork';
+        renderChrome();
+        try {
+          const r = await callOp('blackboard-manage', { action: 'checkpoint-fork', checkpointId: btn.dataset.forkCp }, 'clab-cp-fork-' + Date.now());
+          showFlash(`已分叉新会话：${r.sessionId}`, 'ok');
+          await loadWorkspaceSessions();
+        } catch (err) {
+          showFlash(err.message, 'err');
+        } finally {
+          state.busy = '';
+          render();
+        }
+      });
     });
     document.querySelectorAll('[data-ws-sid]').forEach(btn => {
       btn.addEventListener('click', async () => {

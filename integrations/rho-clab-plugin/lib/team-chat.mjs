@@ -23,23 +23,36 @@ import { displayNameForAgent, resolveAgentVendor } from './catalog.mjs';
 import {
   AGENT_ID_PATTERN,
   atomicWriteJson,
+  configPath,
   loadOptionalWorkspaceConfig,
   pluginConfigDir,
+  readRawConfigFile,
   redactSecrets,
+  sanitizeConfigForDisplay,
 } from './config.mjs';
 import {
+  adjustWorkspaceGroupChat,
   fetchWorkspaceAgents,
   fetchWorkspaceBlackboard,
+  fetchWorkspaceGroupRecovery,
   fetchWorkspaceSessionDetail,
+  fetchWorkspaceTimeline,
 } from './workspace.mjs';
 import { hasWorktreeBase } from './dispatch.mjs';
+import { discoverLocalAcpAgents } from './local-acp.mjs';
+import { appendSteerDirective, readStandaloneSession } from './standalone-orchestrator.mjs';
+import { listCheckpointsForSession } from './standalone-memstore.mjs';
 
 export const TEAM_CHAT_MODES = Object.freeze([
+  'discussion',
   'debate',
   'relay',
   'leader',
   'supervisor',
   'broadcast',
+  'blind-review',
+  'review',
+  'ai-cross',
   'dispatch',
 ]);
 
@@ -151,30 +164,66 @@ function normalizeRequestedAgents(raw) {
 }
 
 /**
- * Resolves live ready members & safe orchestration for an interactive Clab team room.
+ * Resolves live ready members, execution engine (`clab` or built-in `standalone`),
+ * and safe orchestration for an interactive multi-agent team room.
  */
 export async function planTeamChatLaunch({
   wsConfig,
+  requestedEngine = 'auto',
   requestedAgents = [],
-  requestedMode = 'debate',
+  requestedMode = 'discussion',
   requestedPermission = 'default',
   projectRoot,
   checkGit = hasWorktreeBase,
+  discoverLocal = discoverLocalAcpAgents,
 }) {
-  const mode = TEAM_CHAT_MODES.includes(requestedMode) ? requestedMode : 'debate';
+  const mode = TEAM_CHAT_MODES.includes(requestedMode) ? requestedMode : 'discussion';
   const permission = TEAM_CHAT_PERMISSIONS.includes(requestedPermission) ? requestedPermission : 'default';
-  const roster = await fetchWorkspaceAgents(wsConfig);
+  const wantEngine = ['auto', 'standalone', 'clab'].includes(requestedEngine) ? requestedEngine : 'auto';
+
+  let engine = wantEngine === 'standalone' ? 'standalone' : 'clab';
+  let roster = null;
+  const notes = [];
+
+  if (engine === 'clab') {
+    if (wsConfig?.workspaceUrl) {
+      try {
+        roster = await fetchWorkspaceAgents(wsConfig);
+      } catch (err) {
+        if (wantEngine === 'clab') throw err;
+        engine = 'standalone';
+        notes.push('本机 Clab Desktop 工作区不可达，已自动切换至 Rho 内置独立多智能体引擎（直连本地 ACP CLI）。');
+      }
+    } else if (wantEngine === 'clab') {
+      throw new Error('已指定 engine="clab"，但未检测到运行中的 Clab Desktop 工作区服务；请启动 Clab Desktop 或改用 engine="standalone" / "auto"。');
+    } else {
+      engine = 'standalone';
+      notes.push('未检测到运行中的 Clab Desktop，已自动使用 Rho 内置独立多智能体引擎（直连本地 ACP CLI，无需启动 Clab.exe）。');
+    }
+  }
+
+  if (engine === 'standalone') {
+    const local = await discoverLocal();
+    roster = { agents: local.agents };
+    if (wantEngine === 'standalone') {
+      notes.push('已启用 Rho 内置独立多智能体引擎（直接调度本机 ACP CLI，不依赖外部 Clab.exe）。');
+    }
+  }
+
   const byId = new Map(roster.agents.map(a => [a.id, a]));
   const ready = roster.agents.filter(a => a.availability === 'ready');
 
   if (ready.length === 0) {
-    throw new Error('Clab 当前没有已就绪（ready）的 Agent 成员；请在 Clab Desktop 中登录至少 2 位成员后再启动多智能体团队。');
+    throw new Error(
+      engine === 'standalone'
+        ? '内置独立多智能体引擎未发现本机可用的 ACP CLI（请确认已安装 Codex / Antigravity / DeepSeek Harness / Gemini CLI）。'
+        : 'Clab 当前没有已就绪（ready）的 Agent 成员；请在 Clab Desktop 中登录至少 2 位成员，或改用 engine="standalone"。',
+    );
   }
 
   const requested = normalizeRequestedAgents(requestedAgents);
   const pool = requested.length > 0 ? requested : ready.map(a => a.id).slice(0, 4);
 
-  const notes = [];
   const skipped = [];
   let chosen = [];
   let effectivePermission = permission;
@@ -193,15 +242,15 @@ export async function planTeamChatLaunch({
     else skipped.push({ id, name: a?.name || displayNameForAgent(id), avail: a?.availability || 'unknown' });
   }
 
-  // If strict `plan` filtered out ready cross-vendor members (e.g. DeepSeek Harness / Antigravity
-  // only enforce default/acceptEdits in Clab), keep them in the team under `default` + read-only guard
+  // If strict `plan` filtered out ready cross-vendor members (e.g. DeepSeek Harness
+  // only enforces default/acceptEdits in Clab), keep them in the team under `default` + read-only guard
   // instead of collapsing the multi-agent team to a single member.
   if (effectivePermission === 'plan' && chosen.length < 2) {
     const fallbackReady = pool.filter(id => canUse(byId.get(id), 'default'));
     if (fallbackReady.length >= 2) {
       chosen = fallbackReady;
       effectivePermission = 'default';
-      notes.push('部分成员在 Clab 中不支持强制 plan 沙箱；已自动切换为 default 权限并附加只读沟通约束，确保多智能体团队正常互评（不自动写入文件）。');
+      notes.push('部分成员不支持强制 plan 沙箱；已自动切换为 default 权限并附加只读沟通约束，确保多智能体团队正常互评（不自动写入文件）。');
     }
   }
 
@@ -222,13 +271,11 @@ export async function planTeamChatLaunch({
   chosen = chosen.slice(0, 4);
   if (chosen.length < 2) {
     throw new Error(
-      `多智能体相互沟通至少需要 2 位就绪的 Clab Agent；当前仅检测到 ${chosen.length} 位可用（${chosen.map(id => byId.get(id)?.name || id).join('、') || '无'}）。`,
+      `多智能体相互沟通至少需要 2 位就绪的 Agent；当前仅检测到 ${chosen.length} 位可用（${chosen.map(id => byId.get(id)?.name || id).join('、') || '无'}）。`,
     );
   }
 
-  // Non-git safety: debate & relay are naturally serial (no concurrent file writes).
-  // Parallel modes (broadcast/leader/supervisor/dispatch) stay safe in non-git when read-only discussion,
-  // or auto-note when edits are enabled.
+  // Non-git safety: discussion, debate & relay are naturally serial (no concurrent file writes).
   let orchestration = mode;
   const isGit = await checkGit(projectRoot);
   if (!isGit && PARALLEL_MODES.has(orchestration) && effectivePermission === 'acceptEdits') {
@@ -237,6 +284,7 @@ export async function planTeamChatLaunch({
   }
 
   return {
+    engine,
     members: chosen,
     memberDetails: chosen.map(id => {
       const a = byId.get(id);
@@ -261,11 +309,12 @@ function buildTeamSummaryResponse(state, extra = {}) {
   const notes = Array.isArray(state?.notes) ? state.notes : [];
   const transcriptLines = [];
   if (notes.length > 0) {
-    transcriptLines.push(...notes.map(n => `> **Clab**：${n}`));
+    transcriptLines.push(...notes.map(n => `> **执行引擎**：${n}`));
     transcriptLines.push('');
   }
   for (const t of turns) {
-    const label = `${t.displayName || displayNameForAgent(t.agentId)}${t.model ? ` · \`${t.model}\`` : ''}${t.round ? `（第 ${t.round} 轮）` : ''}`;
+    const phaseTag = t.phase ? ` · ${t.phase}` : '';
+    const label = `${t.displayName || displayNameForAgent(t.agentId)}${t.model ? ` · \`${t.model}\`` : ''}${t.round ? `（第 ${t.round} 轮${phaseTag}）` : phaseTag}`;
     transcriptLines.push(`### ${label} [${t.status || 'done'}]`);
     transcriptLines.push('');
     transcriptLines.push(t.text || t.error || '（进行中…）');
@@ -273,7 +322,12 @@ function buildTeamSummaryResponse(state, extra = {}) {
   }
   return {
     teamRunId: state.teamRunId,
+    engine: state.engine ?? 'clab',
     sessionId: state.sessionId ?? null,
+    roundId: state.roundId ?? null,
+    guidanceAvailable: Boolean(state.guidanceAvailable && state.status === 'running'),
+    stage: state.stage ?? null,
+    progress: Array.isArray(state.progress) ? state.progress : [],
     title: state.title ?? '',
     orchestration: state.orchestration,
     requestedMode: state.requestedMode ?? state.orchestration,
@@ -303,29 +357,33 @@ export async function startOrSendTeamChat(input, context) {
   if (!prompt) throw new Error('team-chat(start/send) 必须提供讨论问题 prompt。');
 
   const projectRoot = path.resolve(context?.projectRoot || process.cwd());
-  const wsConfig = await loadOptionalWorkspaceConfig({ profile: input?.profile });
-  if (!wsConfig?.workspaceUrl) {
-    throw new Error(
-      'team-chat 需要连接本机 Clab Desktop 工作区服务；请先启动 Clab Desktop（插件会自动从 harness-token.json 发现本地端口）。',
-    );
-  }
+  const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+  const displayCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath(), input?.profile);
+  const wsConfig = await loadOptionalWorkspaceConfig({ profile: input?.profile }).catch(() => null);
 
   let existingSessionId = typeof input?.sessionId === 'string' && input.sessionId.trim() ? input.sessionId.trim() : null;
   let inheritedMembers = [];
   let inheritedMode = null;
+  let inheritedEngine = null;
   if (!existingSessionId && typeof input?.teamRunId === 'string' && input.teamRunId.trim()) {
     const prev = await readRunState(input.teamRunId.trim());
     if (prev?.sessionId) {
       existingSessionId = prev.sessionId;
       inheritedMembers = prev.members ?? [];
       inheritedMode = prev.orchestration ?? null;
+      inheritedEngine = prev.engine ?? null;
     }
   }
+  if (!inheritedEngine && existingSessionId?.startsWith('rho-team-')) {
+    inheritedEngine = 'standalone';
+  }
 
+  const requestedEngine = input?.engine || inheritedEngine || displayCfg.executionEngine || 'auto';
   const plan = await planTeamChatLaunch({
     wsConfig,
+    requestedEngine,
     requestedAgents: Array.isArray(input?.agents) && input.agents.length > 0 ? input.agents : inheritedMembers,
-    requestedMode: input?.mode || inheritedMode || 'debate',
+    requestedMode: input?.mode || inheritedMode || 'discussion',
     requestedPermission: input?.permission || 'default',
     projectRoot,
   });
@@ -337,6 +395,9 @@ export async function startOrSendTeamChat(input, context) {
     ? input.reasoningEffort
     : undefined;
   const effectiveEffort = effort === 'max' && plan.members.includes('codex') ? 'high' : effort;
+  const maxTurns = Number.isInteger(Number(input?.maxTurns)) && Number(input?.maxTurns) >= 1
+    ? Math.min(20, Math.floor(Number(input.maxTurns)))
+    : undefined;
 
   const messageText = plan.readOnlyGuard
     ? `【只读多智能体讨论】请各位成员聚焦分析、互评与结论收敛，不要修改或写入项目文件。\n\n${prompt}`
@@ -345,11 +406,16 @@ export async function startOrSendTeamChat(input, context) {
   const stateFile = teamRunStatePath(teamRunId);
   const initialState = {
     teamRunId,
+    engine: plan.engine,
     sessionId: existingSessionId,
+    roundId: null,
+    guidanceAvailable: false,
+    stage: 'starting',
+    progress: [],
     title: title.slice(0, 120),
     projectRoot,
-    workspaceUrl: wsConfig.workspaceUrl,
-    clabDataDir: wsConfig.clabDataDir ?? null,
+    workspaceUrl: plan.engine === 'clab' ? (wsConfig?.workspaceUrl ?? null) : null,
+    clabDataDir: wsConfig?.clabDataDir ?? null,
     orchestration: plan.orchestration,
     requestedMode: plan.requestedMode,
     permissionMode: plan.permissionMode,
@@ -364,6 +430,7 @@ export async function startOrSendTeamChat(input, context) {
       orchestration: plan.orchestration,
       cwd: projectRoot,
       permissionMode: plan.permissionMode,
+      ...(maxTurns !== undefined ? { maxTurns } : {}),
       ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
     },
     status: 'starting',
@@ -408,15 +475,21 @@ export async function startOrSendTeamChat(input, context) {
 
   let blackboard = null;
   if (latest.sessionId) {
-    const bb = await fetchWorkspaceBlackboard(wsConfig, latest.sessionId, false).catch(() => null);
-    blackboard = bb?.state ?? null;
+    if (plan.engine === 'standalone') {
+      const localSess = await readStandaloneSession(latest.sessionId).catch(() => null);
+      blackboard = localSess?.blackboard ?? null;
+    } else if (wsConfig?.workspaceUrl) {
+      const bb = await fetchWorkspaceBlackboard(wsConfig, latest.sessionId, false).catch(() => null);
+      blackboard = bb?.state ?? null;
+    }
   }
 
+  const engineTag = 'Rho 多智能体执行引擎';
   return buildTeamSummaryResponse(latest, {
     ...(blackboard ? { blackboard } : {}),
     note: latest.status === 'completed'
-      ? `Clab 多智能体团队（${plan.members.join(' + ')}，模式：${plan.orchestration}）已完成本轮相互沟通。可携带 sessionId="${latest.sessionId}" 发送追问。`
-      : `Clab 多智能体团队（${plan.members.join(' + ')}，模式：${plan.orchestration}）已在后台持续互评运行（sessionId="${latest.sessionId || 'initializing'}"）。请使用 team-chat(action="poll", teamRunId="${teamRunId}") 轮询最新发言，不要重复启动。`,
+      ? `${engineTag}（${plan.members.join(' + ')}，模式：${plan.orchestration}）已完成本轮相互沟通。可携带 sessionId="${latest.sessionId}" 发送追问或 @成员名 定向回复。`
+      : `${engineTag}（${plan.members.join(' + ')}，模式：${plan.orchestration}）已在后台持续互评运行（sessionId="${latest.sessionId || 'initializing'}"）。请使用 team-chat(action="poll", teamRunId="${teamRunId}") 轮询最新发言，不要重复启动。`,
   });
 }
 
@@ -461,22 +534,70 @@ export async function pollTeamChat(input) {
 
     let blackboard = null;
     let sessionMessages = null;
+    let timeline = null;
+    let highlights = null;
+    let recovery = null;
+    let checkpoints = null;
     const sid = latest.sessionId || sessionIdArg;
-    if (sid && wsConfig?.workspaceUrl) {
-      const detail = await fetchWorkspaceSessionDetail(wsConfig, sid, { limit: 24 }).catch(() => null);
-      if (detail) {
-        blackboard = detail.blackboard ?? null;
-        sessionMessages = detail.messages ?? null;
+    if (sid) {
+      if (latest.engine === 'standalone' || sid.startsWith('rho-team-')) {
+        const [localSess, cps] = await Promise.all([
+          readStandaloneSession(sid).catch(() => null),
+          listCheckpointsForSession(sid).catch(() => []),
+        ]);
+        if (localSess) {
+          blackboard = localSess.blackboard ?? null;
+          sessionMessages = localSess.messages ?? null;
+          timeline = { events: localSess.timeline ?? [] };
+          recovery = localSess.recovery && !localSess.recovery.resolved ? localSess.recovery : null;
+          checkpoints = cps;
+        }
+      } else if (wsConfig?.workspaceUrl) {
+        const [detail, extra] = await Promise.all([
+          fetchWorkspaceSessionDetail(wsConfig, sid, { limit: 24 }).catch(() => null),
+          fetchWorkspaceTimeline(wsConfig, sid).catch(() => null),
+        ]);
+        if (detail) {
+          blackboard = detail.blackboard ?? null;
+          sessionMessages = detail.messages ?? null;
+        }
+        if (extra) {
+          timeline = extra.timeline ?? null;
+          highlights = extra.highlights ?? null;
+          recovery = extra.recovery ?? null;
+          checkpoints = extra.checkpoints ?? null;
+        }
       }
     }
 
     return buildTeamSummaryResponse(latest, {
       ...(blackboard ? { blackboard } : {}),
       ...(sessionMessages ? { sessionMessages } : {}),
+      ...(timeline ? { timeline } : {}),
+      ...(highlights ? { highlights } : {}),
+      ...(recovery ? { recovery } : {}),
+      ...(checkpoints ? { checkpoints } : {}),
     });
   }
 
-  // Session-only inspection when caller passes a Clab group sessionId directly.
+  // Session-only inspection when caller passes a sessionId directly.
+  if (sessionIdArg.startsWith('rho-team-') || !wsConfig?.workspaceUrl) {
+    const localSess = await readStandaloneSession(sessionIdArg).catch(() => null);
+    if (localSess) {
+      return {
+        teamRunId: null,
+        engine: 'standalone',
+        sessionId: sessionIdArg,
+        title: localSess.title ?? '',
+        orchestration: localSess.orchestration ?? 'discussion',
+        status: 'completed',
+        session: localSess,
+        messages: localSess.messages ?? [],
+        timeline: { events: localSess.timeline ?? [] },
+        ...(localSess.blackboard ? { blackboard: localSess.blackboard } : {}),
+      };
+    }
+  }
   if (!wsConfig?.workspaceUrl) {
     throw new Error('缺少本机 Clab 工作区连接，无法查询该 sessionId。');
   }
@@ -522,7 +643,14 @@ export async function stopTeamChat(input) {
   }
 
   if (state.runnerPid && isPidAlive(state.runnerPid)) {
-    try { process.kill(state.runnerPid); } catch {}
+    try {
+      if (process.platform === 'win32') {
+        const taskkillExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+        spawn(taskkillExe, ['/PID', String(state.runnerPid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).unref?.();
+      } else {
+        process.kill(state.runnerPid, 'SIGTERM');
+      }
+    } catch {}
   }
 
   const next = {
@@ -539,4 +667,215 @@ export async function stopTeamChat(input) {
     stopped: true,
     stoppedRuns,
   };
+}
+
+/**
+ * Steers an active Clab 0.2.4.1 group chat mid-flight (`POST /api/group-chat/adjust`)
+ * without stopping or restarting the team run.
+ */
+export async function steerTeamChat(input) {
+  const text = String(input?.prompt ?? input?.text ?? '').trim();
+  const taskId = typeof input?.taskId === 'string' && input.taskId.trim() ? input.taskId.trim() : null;
+  const adjustAction = taskId && !text ? 'stop' : 'steer';
+  if (adjustAction === 'steer' && (!text || text.length > 1500)) {
+    throw new Error('team-chat(action="steer") 需要提供 1–1500 字的运行中引导内容 prompt（或指定要单独停止的子任务 taskId）。');
+  }
+
+  let sessionId = typeof input?.sessionId === 'string' && input.sessionId.trim() ? input.sessionId.trim() : null;
+  let roundId = typeof input?.roundId === 'string' && input.roundId.trim() ? input.roundId.trim() : null;
+  const teamRunId = typeof input?.teamRunId === 'string' && input.teamRunId.trim() ? input.teamRunId.trim() : null;
+
+  let engine = null;
+  if (teamRunId) {
+    const state = await readRunState(teamRunId);
+    if (state) {
+      if (!sessionId) sessionId = state.sessionId ?? null;
+      if (!roundId) roundId = state.roundId ?? null;
+      engine = state.engine ?? null;
+    }
+  }
+  if (engine === 'standalone' && teamRunId) {
+    if (adjustAction !== 'steer') {
+      throw new Error('内置独立引擎暂不支持单独停止单个子任务；请使用 action="stop" 停止整轮团队。');
+    }
+    const res = await appendSteerDirective(teamRunId, text);
+    return {
+      teamRunId,
+      engine: 'standalone',
+      sessionId,
+      roundId,
+      action: 'steer',
+      accepted: true,
+      result: res,
+    };
+  }
+  if (!sessionId || !roundId) {
+    throw new Error('当前团队缺少 sessionId 或 roundId（可能已结束或尚未进入可引导阶段）；请先 poll 确认 guidanceAvailable 后再 steer。');
+  }
+
+  const wsConfig = await loadOptionalWorkspaceConfig({ profile: input?.profile });
+  if (!wsConfig?.workspaceUrl) {
+    throw new Error('team-chat(action="steer") 需要连接本机 Clab Desktop 工作区服务。');
+  }
+
+  const res = await adjustWorkspaceGroupChat(wsConfig, {
+    sessionId,
+    roundId,
+    action: adjustAction,
+    ...(adjustAction === 'steer' ? { text } : { taskId }),
+  });
+
+  return {
+    teamRunId,
+    sessionId,
+    roundId,
+    action: adjustAction,
+    accepted: true,
+    result: res,
+  };
+}
+
+/**
+ * Inspects Clab 0.2.4.1 interrupted-team recovery state (`GET /api/group-chat/recovery`)
+ * and optionally launches a detached recovery resume when `ticket` + `confirm: true` are supplied.
+ */
+export async function recoverTeamChat(input, context) {
+  let sessionId = typeof input?.sessionId === 'string' && input.sessionId.trim() ? input.sessionId.trim() : null;
+  const teamRunId = typeof input?.teamRunId === 'string' && input.teamRunId.trim() ? input.teamRunId.trim() : null;
+  let prevState = null;
+  if (teamRunId) {
+    prevState = await readRunState(teamRunId);
+    if (!sessionId && prevState?.sessionId) sessionId = prevState.sessionId;
+  }
+  if (!sessionId) {
+    throw new Error('team-chat(action="recovery") 需要提供 sessionId 或 teamRunId。');
+  }
+
+  const wsConfig = await loadOptionalWorkspaceConfig({ profile: input?.profile });
+  const isStandaloneRecovery = prevState?.engine === 'standalone'
+    || sessionId.startsWith('rho-team-')
+    || !wsConfig?.workspaceUrl;
+
+  if (isStandaloneRecovery) {
+    const [localSess, checkpoints] = await Promise.all([
+      readStandaloneSession(sessionId).catch(() => null),
+      listCheckpointsForSession(sessionId).catch(() => []),
+    ]);
+    if (!localSess) {
+      throw new Error(`未找到可恢复的本地独立团队会话：${sessionId}`);
+    }
+    const localRec = localSess.recovery && !localSess.recovery.resolved
+      ? localSess.recovery
+      : (prevState && ['stopped', 'failed', 'error'].includes(prevState.status)
+        ? {
+            ticket: `rec-${sessionId.slice(-8)}`,
+            mode: prevState.orchestration || localSess.orchestration || 'discussion',
+            prompt: prevState.requestBody?.message || '',
+            completedTurns: prevState.turns?.length || 0,
+            resolved: false,
+          }
+        : null);
+    if (input?.confirm !== true) {
+      return {
+        teamRunId,
+        engine: 'standalone',
+        sessionId,
+        recoverable: Boolean(localRec),
+        recovery: localRec,
+        checkpoints,
+      };
+    }
+    const resumePrompt = localRec?.prompt
+      ? `【断点恢复续跑】承接上次中断前已完成的内容，继续推进并补全未完成部分与最终收敛：\n\n${localRec.prompt}`
+      : '【断点恢复续跑】请承接前序发言与共享黑板，补全未完成结论并给出最终收敛。';
+    return startOrSendTeamChat(
+      {
+        action: 'send',
+        engine: 'standalone',
+        sessionId,
+        mode: localRec?.mode || localSess.orchestration || prevState?.orchestration || 'discussion',
+        agents: localSess.members || prevState?.members || [],
+        permissionMode: localSess.permissionMode || prevState?.permissionMode || 'default',
+        prompt: resumePrompt,
+        waitMs: input?.waitMs || 4000,
+      },
+      context,
+    );
+  }
+
+  const recovery = await fetchWorkspaceGroupRecovery(wsConfig, sessionId).catch(() => null);
+  const ticket = typeof input?.ticket === 'string' && input.ticket.trim()
+    ? input.ticket.trim()
+    : (typeof recovery?.ticket === 'string' ? recovery.ticket : null);
+
+  if (input?.confirm !== true) {
+    return {
+      teamRunId,
+      sessionId,
+      recoverable: Boolean(recovery && !recovery.issue),
+      recovery,
+    };
+  }
+  if (!ticket) {
+    throw new Error('该群聊当前没有可恢复的分工票据（ticket）；请先确认 recovery 状态。');
+  }
+
+  const projectRoot = path.resolve(context?.projectRoot || prevState?.projectRoot || process.cwd());
+  const nextRunId = `team-recover-${randomUUID().slice(0, 8)}`;
+  const stateFile = teamRunStatePath(nextRunId);
+  const initialState = {
+    teamRunId: nextRunId,
+    sessionId,
+    roundId: null,
+    guidanceAvailable: false,
+    stage: 'recovering',
+    progress: [],
+    title: prevState?.title ? `[恢复] ${prevState.title}` : `[Rho Team Recovery] ${sessionId.slice(0, 8)}`,
+    projectRoot,
+    workspaceUrl: wsConfig.workspaceUrl,
+    clabDataDir: wsConfig.clabDataDir ?? null,
+    orchestration: prevState?.orchestration || 'leader',
+    requestedMode: prevState?.requestedMode || 'recovery',
+    permissionMode: prevState?.permissionMode || 'default',
+    readOnlyGuard: Boolean(prevState?.readOnlyGuard),
+    members: prevState?.members || [],
+    memberDetails: prevState?.memberDetails || [],
+    requestBody: {
+      sessionId,
+      teamRecovery: { ticket, confirm: true },
+    },
+    status: 'starting',
+    runnerPid: null,
+    activeRunIds: [],
+    notes: ['正在恢复上次中断的 Clab 多智能体分工轮次…'],
+    turns: [],
+    startedAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    endedAt: null,
+    error: null,
+  };
+  await atomicWriteJson(stateFile, initialState);
+  void pruneOldRuns();
+
+  const child = spawn(process.execPath, [RUNNER_SCRIPT, stateFile], {
+    cwd: projectRoot,
+    detached: true,
+    windowsHide: true,
+    stdio: 'ignore',
+    env: { ...process.env },
+  });
+  child.unref();
+
+  const waitMs = Math.min(12000, Math.max(1500, Math.floor(Number(input?.waitMs) || 4000)));
+  const deadline = Date.now() + waitMs;
+  let latest = initialState;
+  while (Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    const cur = await readRunState(nextRunId);
+    if (cur) {
+      latest = cur;
+      if (['completed', 'failed', 'stopped'].includes(cur.status)) break;
+    }
+  }
+  return buildTeamSummaryResponse(latest, { recovery });
 }
