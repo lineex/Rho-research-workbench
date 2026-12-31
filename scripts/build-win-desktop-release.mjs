@@ -356,7 +356,10 @@ async function main() {
     const runtime = windowsRuntime(runtimeDir, rtWork);
     const buildOut = path.join(workDir, 'electron-out');
     const selection = { name: '@rho-workspace/rho', version: rhoVersion, integrity: rhoPacked.integrity };
-    await build(desktopBuild(undefined, buildOut, { install: installDir, selection }, platform, runtime));
+    await build(desktopBuild(undefined, buildOut, { install: installDir, selection }, platform, runtime, {
+      releaseVersion,
+      releaseRepository: 'lineex/Rho-research-workbench',
+    }));
 
     console.log('[6/7] Unpacking and verifying BOTH NSIS installer payload and Portable ZIP...');
     const verifyDir = path.join(workDir, 'verify');

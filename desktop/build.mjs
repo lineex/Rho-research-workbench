@@ -30,7 +30,7 @@ function macRuntime() {
   return { node, license, version: process.version, electronDist: join(desktop, 'node_modules/electron/dist') };
 }
 
-export function desktopBuild(feed, output = 'dist', { install, selection } = preview(), platform = host, runtime) {
+export function desktopBuild(feed, output = 'dist', { install, selection } = preview(), platform = host, runtime, releaseMeta) {
   const spec = target(platform), windows = spec.os === 'win32';
   if (windows) {
     assert.ok(runtime?.electronArchiveSha256, 'Select verified Windows inputs through release:local');
@@ -44,13 +44,13 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
       appId: 'org.yulab.rho.desktop',
       electronDist: runtime.electronDist,
       directories: { output },
-      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'tray.cjs', 'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs',
-        'windows-node.cjs', 'updates.cjs', 'compatibility.cjs'],
+      files: ['main.cjs', 'chrome.cjs', 'language.cjs', 'tray.cjs', 'github-updates.cjs', 'update-preload.cjs', 'update-window.html',
+        'preload.cjs', 'platform.cjs', 'service.cjs', 'runtime.cjs', 'verify.cjs', 'windows-node.cjs', 'updates.cjs', 'compatibility.cjs'],
       publish: feed ? { provider: 'generic', url: feed, channel: 'latest' } : null,
       artifactName: windows ? 'Rho-${version}-win32-x64.${ext}' : 'Rho-${version}-${arch}.${ext}',
       npmRebuild: false,
       win: { icon: 'icon.svg', signExecutable: false },
-      nsis: { oneClick: true, perMachine: false, runAfterFinish: false, differentialPackage: true },
+      nsis: { oneClick: true, perMachine: false, runAfterFinish: true, differentialPackage: true },
       mac: {
         extendInfo: { CFBundleLocalizations: ['en', 'zh-Hans'] },
         category: 'public.app-category.productivity',
@@ -75,7 +75,7 @@ export function desktopBuild(feed, output = 'dist', { install, selection } = pre
           else cpSync(source, destination, { recursive: true, verbatimSymlinks: true });
         }
         if (!windows) symlinkSync('../' + scope + '/rho/dist/cli.js', join(service, 'bin/rho'));
-        record(resources, packager.appInfo.version, install, selection, platform, runtime);
+        record(resources, packager.appInfo.version, install, selection, platform, runtime, releaseMeta);
       },
     },
   };

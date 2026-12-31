@@ -205,6 +205,25 @@ test('browser creates branches from an older answer, navigates both levels and h
   try {
     await page.goto(`${f.service.url}/#project=${projectId}&page=studio&conversation=${rootId}&panel=agent`);
     await page.locator('.turn-branch-trigger').nth(1).waitFor();
+    const firstTriggerInfo = await page.locator('.turn-foot-actions').first().evaluate(group => {
+      const buttons = [...group.querySelectorAll('button')];
+      const index = buttons.findIndex(btn => btn.classList.contains('turn-branch-trigger'));
+      const btn = buttons[index];
+      return {
+        index,
+        count: buttons.length,
+        text: (btn?.textContent ?? '').trim(),
+        hasSvg: Boolean(btn?.querySelector('svg')),
+        ariaLabel: btn?.getAttribute('aria-label') ?? '',
+      };
+    });
+    assert.deepEqual(firstTriggerInfo, {
+      index: 2,
+      count: 4,
+      text: '',
+      hasSvg: true,
+      ariaLabel: '创建分支',
+    });
     const child = await create(rootId, 1, '核对各站点样本量');
     assert.doesNotMatch((await read(child)).branch.snapshots[0].context, /另外检查降雨量/);
     const grandchild = await create(child, 2, '复核缺失记录');

@@ -142,6 +142,17 @@ for (const current of [false, true]) test(current
     await language(page, 'zh-CN');
   }
   assert.deepEqual(await menuLabels(app), ['打开文件夹…', '语言', '重新连接 Rho', '已连接 Rho ' + version]);
+  if (process.platform === 'win32' && !current) {
+    const updateMenuLabel = await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('updates-menu')?.label);
+    assert.equal(updateMenuLabel, '更新');
+    const updatePopup = app.waitForEvent('window', { timeout: 15000 });
+    await app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-view-notes').click());
+    const updatePage = await updatePopup;
+    await updatePage.locator('#title').waitFor({ timeout: 15000 });
+    assert.equal((await updatePage.locator('#title').textContent()).trim(), '软件更新');
+    assert.ok((await updatePage.locator('#notesBody').textContent()).includes('Rho Research Workbench'));
+    await updatePage.close();
+  }
   assert.equal(await page.getByPlaceholder(legacy ? 'Find a project…' : '查找项目…').inputValue(), 'City');
   await selectLanguage(app, 'en');
   await language(page, 'en');

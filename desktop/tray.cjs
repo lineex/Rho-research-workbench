@@ -64,6 +64,7 @@ function trayController({
   onRestartService,
   onOpenLog,
   onOpenProjects,
+  getUpdateItem,
   onQuitWindow,
   onStopServiceAndQuit,
   onPrefsChanged,
@@ -99,6 +100,7 @@ function trayController({
           : text('Connected Rho {0}', status.version))
       : text('Connecting to service…');
     const visible = Boolean(hasVisibleWindow?.());
+    const updateItem = getUpdateItem?.() || null;
     const separator = { type: 'separator' };
 
     return [
@@ -123,6 +125,7 @@ function trayController({
       ...(onRestartService ? [{ id: 'tray-restart-service', label: text('Restart Local Service…'), click: () => onRestartService() }] : []),
       ...(onOpenLog ? [{ id: 'tray-open-log', label: text('Open Service Log'), click: () => onOpenLog() }] : []),
       ...(onOpenProjects ? [{ id: 'tray-open-projects', label: text('Open Projects Folder'), click: () => onOpenProjects() }] : []),
+      ...(updateItem ? [separator, updateItem] : []),
       separator,
       { id: 'tray-quit-window', label: text('Quit Window (Keep Service Running)'), click: () => onQuitWindow?.() },
       ...(onStopServiceAndQuit ? [{ id: 'tray-stop-quit', label: text('Stop Local Service & Quit…'), click: () => onStopServiceAndQuit() }] : []),

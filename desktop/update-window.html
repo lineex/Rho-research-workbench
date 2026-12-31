@@ -1,0 +1,725 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>软件更新 · Rho Research Workbench</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --subtle: #f1f3f9;
+      --border: #dfe3ee;
+      --ink: #181c26;
+      --muted: #586074;
+      --meta: #757f96;
+      --accent: #5046c8;
+      --accent-hover: #4238b5;
+      --accent-soft: rgba(80, 70, 200, 0.11);
+      --ok: #15803d;
+      --ok-soft: rgba(21, 128, 61, 0.12);
+      --warn: #b45309;
+      --warn-soft: rgba(180, 83, 9, 0.12);
+      --err: #b91c1c;
+      --err-soft: rgba(185, 28, 28, 0.11);
+      --code-bg: #eef1f7;
+    }
+    :root[data-scheme="dark"] {
+      color-scheme: dark;
+      --bg: #0f1118;
+      --surface: #171a24;
+      --subtle: #1f2331;
+      --border: #2c3245;
+      --ink: #eef1f8;
+      --muted: #b0b8cb;
+      --meta: #838ca3;
+      --accent: #7c74f0;
+      --accent-hover: #9089f5;
+      --accent-soft: rgba(124, 116, 240, 0.16);
+      --ok: #4ade80;
+      --ok-soft: rgba(74, 222, 128, 0.14);
+      --warn: #fbbf24;
+      --warn-soft: rgba(251, 191, 36, 0.15);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.14);
+      --code-bg: #232838;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Segoe UI", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 16px 18px;
+      gap: 12px;
+      overflow: hidden;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .emblem {
+      flex: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--accent);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      font-weight: 700;
+      font-size: 20px;
+    }
+    .head-text { min-width: 0; flex: 1; }
+    .head-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .head-title h1 {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: var(--subtle);
+      color: var(--muted);
+    }
+    .pill.ok { background: var(--ok-soft); color: var(--ok); }
+    .pill.accent { background: var(--accent-soft); color: var(--accent); }
+    .pill.warn { background: var(--warn-soft); color: var(--warn); }
+    .pill.err { background: var(--err-soft); color: var(--err); }
+    .head-sub {
+      margin-top: 2px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .meta-box {
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--subtle);
+    }
+    .meta-box .k {
+      font-size: 11px;
+      color: var(--meta);
+    }
+    .meta-box .v {
+      margin-top: 2px;
+      font-weight: 600;
+      font-size: 12.5px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .progress-wrap {
+      margin-top: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .progress-wrap.visible { display: flex; }
+    .progress-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    progress {
+      width: 100%;
+      height: 7px;
+      border: 0;
+      border-radius: 999px;
+      overflow: hidden;
+      appearance: none;
+      background: var(--subtle);
+    }
+    progress::-webkit-progress-bar { background: var(--subtle); border-radius: 999px; }
+    progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
+    .error-box {
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--err-soft);
+      color: var(--err);
+      font-size: 12px;
+      display: none;
+    }
+    .error-box.visible { display: block; }
+    .actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    button {
+      font: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      padding: 6px 12px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 550;
+      font-size: 12.5px;
+      transition: background-color 120ms ease, border-color 120ms ease;
+    }
+    button:hover:not(:disabled) { background: var(--subtle); }
+    button:disabled { opacity: 0.55; cursor: default; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .spacer { flex: 1; }
+    .prefs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 22px;
+      padding: 10px 14px;
+    }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+    .toggle input {
+      accent-color: var(--accent);
+      width: 15px;
+      height: 15px;
+      margin: 0;
+      cursor: pointer;
+    }
+    .notes-card {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      padding: 12px 14px;
+      gap: 10px;
+    }
+    .notes-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .notes-head strong { font-size: 13px; }
+    .notes-head select {
+      font: inherit;
+      font-size: 12px;
+      padding: 4px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--subtle);
+      color: var(--ink);
+      max-width: 280px;
+    }
+    .notes-date {
+      color: var(--meta);
+      font-size: 11.5px;
+      margin-left: auto;
+    }
+    .notes-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--subtle);
+      color: var(--ink);
+      font-size: 12.5px;
+      line-height: 1.62;
+    }
+    .notes-body h1, .notes-body h2, .notes-body h3 {
+      margin: 12px 0 6px;
+      font-weight: 650;
+      line-height: 1.35;
+    }
+    .notes-body h1:first-child, .notes-body h2:first-child, .notes-body h3:first-child { margin-top: 0; }
+    .notes-body h2 { font-size: 14px; }
+    .notes-body h3 { font-size: 13px; color: var(--accent); }
+    .notes-body p { margin: 6px 0; }
+    .notes-body ul { margin: 6px 0; padding-left: 18px; }
+    .notes-body li { margin: 3px 0; }
+    .notes-body code {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11.5px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: var(--code-bg);
+    }
+    .notes-body pre {
+      margin: 8px 0;
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--code-bg);
+      overflow-x: auto;
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+    .notes-body pre code { background: transparent; padding: 0; }
+    .notes-body blockquote {
+      margin: 8px 0;
+      padding: 4px 10px;
+      border-left: 3px solid var(--accent);
+      color: var(--muted);
+    }
+    .notes-body table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0;
+      font-size: 12px;
+    }
+    .notes-body th, .notes-body td {
+      padding: 5px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    .notes-body th { color: var(--muted); font-weight: 600; }
+    .notes-body a { color: var(--accent); text-decoration: none; }
+    .notes-body a:hover { text-decoration: underline; }
+    .sha-line {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 11px;
+      color: var(--ok);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <section class="card">
+      <div class="header">
+        <div class="emblem" aria-hidden="true">ρ</div>
+        <div class="head-text">
+          <div class="head-title">
+            <h1 id="title">软件更新</h1>
+            <span id="statusPill" class="pill">…</span>
+          </div>
+          <div id="subtitle" class="head-sub">Rho Research Workbench</div>
+        </div>
+      </div>
+
+      <div class="meta-grid">
+        <div class="meta-box">
+          <div id="kCurrent" class="k">当前版本</div>
+          <div id="vCurrent" class="v">—</div>
+        </div>
+        <div class="meta-box">
+          <div id="kLatest" class="k">最新版本</div>
+          <div id="vLatest" class="v">—</div>
+        </div>
+        <div class="meta-box">
+          <div id="kChecked" class="k">上次检查</div>
+          <div id="vChecked" class="v">—</div>
+        </div>
+      </div>
+
+      <div id="progressWrap" class="progress-wrap">
+        <div class="progress-row">
+          <span id="progressLabel"></span>
+          <span id="progressBytes"></span>
+        </div>
+        <progress id="progressBar" max="100" value="0"></progress>
+        <div id="shaLine" class="sha-line"></div>
+      </div>
+
+      <div id="errorBox" class="error-box" role="alert"></div>
+
+      <div class="actions">
+        <button id="btnPrimary" type="button" class="primary">立即检查更新</button>
+        <button id="btnSecondary" type="button" style="display:none;"></button>
+        <button id="btnShowFile" type="button" style="display:none;">打开安装包位置</button>
+        <span class="spacer"></span>
+        <button id="btnGithub" type="button">GitHub 发布页</button>
+      </div>
+    </section>
+
+    <section class="card prefs">
+      <label class="toggle">
+        <input id="chkAutoCheck" type="checkbox" />
+        <span id="lblAutoCheck">启动时自动检查更新</span>
+      </label>
+      <label class="toggle">
+        <input id="chkAutoDownload" type="checkbox" />
+        <span id="lblAutoDownload">发现新版本时自动后台下载</span>
+      </label>
+    </section>
+
+    <section class="card notes-card">
+      <div class="notes-head">
+        <strong id="notesHeading">版本更新说明</strong>
+        <select id="releaseSelect" aria-label="选择版本"></select>
+        <span id="notesDate" class="notes-date"></span>
+      </div>
+      <div id="notesBody" class="notes-body"></div>
+    </section>
+  </div>
+
+  <script>
+    const I18N = {
+      'zh-CN': {
+        title: '软件更新',
+        currentVersion: '当前版本',
+        latestVersion: '最新版本',
+        lastChecked: '上次检查',
+        notChecked: '尚未检查',
+        checkNow: '立即检查更新',
+        checking: '正在检查…',
+        downloadUpdate: v => `下载更新 v${v}`,
+        cancelDownload: '取消下载',
+        installRestart: '立即安装并重启',
+        showFile: '打开安装包位置',
+        githubPage: 'GitHub 发布页',
+        autoCheck: '启动时自动检查更新',
+        autoDownload: '发现新版本时自动后台下载',
+        notesHeading: '版本更新说明',
+        noNotes: '该版本暂无更新说明，可点击“GitHub 发布页”查看完整详情。',
+        verifiedSha: sha => `SHA-256 校验通过：${sha.slice(0, 16)}…`,
+        publishedPrefix: '发布于 ',
+        currentBadge: '（当前）',
+        latestBadge: '（最新）',
+        workspaceHint: '本机开发壳模式 · 安装程序将安装最新独立桌面版',
+        standaloneHint: '独立桌面版 · 支持校验后一键升级安装',
+      },
+      en: {
+        title: 'Software Updates',
+        currentVersion: 'Current Version',
+        latestVersion: 'Latest Version',
+        lastChecked: 'Last Checked',
+        notChecked: 'Not checked',
+        checkNow: 'Check for Updates',
+        checking: 'Checking…',
+        downloadUpdate: v => `Download v${v}`,
+        cancelDownload: 'Cancel Download',
+        installRestart: 'Install & Restart',
+        showFile: 'Show Installer',
+        githubPage: 'GitHub Releases',
+        autoCheck: 'Auto-check for updates on startup',
+        autoDownload: 'Auto-download new updates in background',
+        notesHeading: 'Release Notes',
+        noNotes: 'No release notes available for this version.',
+        verifiedSha: sha => `SHA-256 verified: ${sha.slice(0, 16)}…`,
+        publishedPrefix: 'Published ',
+        currentBadge: ' (Current)',
+        latestBadge: ' (Latest)',
+        workspaceHint: 'Local workspace shell · Installer upgrades standalone desktop',
+        standaloneHint: 'Standalone Desktop · Verified one-click upgrade',
+      },
+    };
+
+    const $ = id => document.getElementById(id);
+    let currentState = null;
+    let selectedTag = null;
+
+    function escapeHtml(text) {
+      return String(text || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function formatInline(escaped) {
+      return escaped
+        .replace(/`([^`]+)`/g, '<code>$1</code>')
+        .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+        .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" data-ext="$2">$1</a>');
+    }
+
+    function renderMarkdown(md) {
+      const raw = String(md || '').trim();
+      if (!raw) return '';
+      const lines = raw.replace(/\r\n/g, '\n').split('\n');
+      const out = [];
+      let inCode = false;
+      let codeBuf = [];
+      let inList = false;
+      let inTable = false;
+
+      const closeList = () => { if (inList) { out.push('</ul>'); inList = false; } };
+      const closeTable = () => { if (inTable) { out.push('</tbody></table>'); inTable = false; } };
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        if (line.trim().startsWith('```')) {
+          closeList(); closeTable();
+          if (inCode) {
+            out.push('<pre><code>' + escapeHtml(codeBuf.join('\n')) + '</code></pre>');
+            codeBuf = [];
+            inCode = false;
+          } else {
+            inCode = true;
+          }
+          continue;
+        }
+        if (inCode) { codeBuf.push(line); continue; }
+
+        const trimmed = line.trim();
+        if (!trimmed) { closeList(); closeTable(); continue; }
+
+        if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+          closeList();
+          const cells = trimmed.slice(1, -1).split('|').map(c => formatInline(escapeHtml(c.trim())));
+          if (!inTable) {
+            const nextLine = (lines[i + 1] || '').trim();
+            if (/^\|[\s:|-]+\|$/.test(nextLine)) {
+              out.push('<table><thead><tr>' + cells.map(c => `<th>${c}</th>`).join('') + '</tr></thead><tbody>');
+              inTable = true;
+              i++;
+              continue;
+            }
+          } else {
+            out.push('<tr>' + cells.map(c => `<td>${c}</td>`).join('') + '</tr>');
+            continue;
+          }
+        } else {
+          closeTable();
+        }
+
+        const heading = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+        if (heading) {
+          closeList();
+          const level = heading[1].length;
+          out.push(`<h${level}>${formatInline(escapeHtml(heading[2]))}</h${level}>`);
+          continue;
+        }
+        if (trimmed.startsWith('> ')) {
+          closeList();
+          out.push(`<blockquote>${formatInline(escapeHtml(trimmed.slice(2)))}</blockquote>`);
+          continue;
+        }
+        const bullet = /^[-*]\s+(.+)$/.exec(trimmed);
+        if (bullet) {
+          if (!inList) { out.push('<ul>'); inList = true; }
+          out.push(`<li>${formatInline(escapeHtml(bullet[1]))}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p>${formatInline(escapeHtml(trimmed))}</p>`);
+      }
+      if (inCode) out.push('<pre><code>' + escapeHtml(codeBuf.join('\n')) + '</code></pre>');
+      closeList();
+      closeTable();
+      return out.join('\n');
+    }
+
+    function formatMB(bytes) {
+      if (!bytes || bytes <= 0) return '';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    function formatTime(iso, lang) {
+      if (!iso) return null;
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return null;
+      return d.toLocaleString(lang === 'zh-CN' ? 'zh-CN' : 'en-US', {
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+      });
+    }
+
+    function renderNotes(state) {
+      const t = I18N[state.language] || I18N['zh-CN'];
+      const list = state.releases || [];
+      const select = $('releaseSelect');
+      if (!list.length) {
+        select.innerHTML = '';
+        $('notesDate').textContent = '';
+        $('notesBody').innerHTML = `<p>${escapeHtml(t.noNotes)}</p>`;
+        return;
+      }
+      if (!selectedTag || !list.some(r => r.tag === selectedTag)) {
+        selectedTag = list[0].tag;
+      }
+      select.innerHTML = list.map((rel, idx) => {
+        const flags = [];
+        if (idx === 0 && state.latest && rel.tag === state.latest.tag) flags.push(t.latestBadge);
+        if (rel.version === state.currentVersion) flags.push(t.currentBadge);
+        const label = `${rel.tag}${flags.join('')}`;
+        return `<option value="${escapeHtml(rel.tag)}"${rel.tag === selectedTag ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+      }).join('');
+      const chosen = list.find(r => r.tag === selectedTag) || list[0];
+      const dateStr = formatTime(chosen.publishedAt, state.language);
+      $('notesDate').textContent = dateStr ? t.publishedPrefix + dateStr : '';
+      const html = renderMarkdown(chosen.body);
+      $('notesBody').innerHTML = html || `<p>${escapeHtml(t.noNotes)}</p>`;
+    }
+
+    function render(state) {
+      currentState = state;
+      const lang = state.language === 'en' ? 'en' : 'zh-CN';
+      const t = I18N[lang];
+      document.documentElement.lang = lang;
+      document.documentElement.dataset.scheme = state.dark ? 'dark' : 'light';
+      document.title = `${t.title} · Rho Research Workbench`;
+
+      $('title').textContent = t.title;
+      const buildMeta = [
+        state.desktopVersion ? `Desktop ${state.desktopVersion}` : '',
+        state.rhoVersion ? `Rho ${state.rhoVersion}` : '',
+        state.installMode === 'workspace-shell' ? t.workspaceHint : t.standaloneHint,
+      ].filter(Boolean).join(' · ');
+      $('subtitle').textContent = buildMeta;
+
+      const pill = $('statusPill');
+      pill.textContent = state.statusText;
+      pill.className = 'pill ' + (
+        state.phase === 'up-to-date' || state.phase === 'ready' ? 'ok'
+        : state.phase === 'available' || state.phase === 'downloading' || state.phase === 'verifying' ? 'accent'
+        : state.phase === 'error' ? 'err'
+        : ''
+      );
+
+      $('kCurrent').textContent = t.currentVersion;
+      $('vCurrent').textContent = 'v' + state.currentVersion;
+      $('kLatest').textContent = t.latestVersion;
+      $('vLatest').textContent = state.latest ? 'v' + state.latest.version : '—';
+      $('kChecked').textContent = t.lastChecked;
+      $('vChecked').textContent = formatTime(state.prefs.lastCheckedAt, lang) || t.notChecked;
+
+      const progWrap = $('progressWrap');
+      const showProgress = state.phase === 'downloading' || state.phase === 'verifying' || state.phase === 'ready';
+      progWrap.classList.toggle('visible', showProgress);
+      if (showProgress) {
+        $('progressLabel').textContent = state.statusText;
+        const { downloadedBytes, totalBytes, percent } = state.progress || {};
+        $('progressBytes').textContent = totalBytes > 0 ? `${formatMB(downloadedBytes)} / ${formatMB(totalBytes)}` : '';
+        const bar = $('progressBar');
+        if (state.phase === 'verifying') bar.removeAttribute('value');
+        else bar.value = percent || 0;
+        $('shaLine').textContent = state.verifiedSha256 ? t.verifiedSha(state.verifiedSha256) : '';
+      }
+
+      const errBox = $('errorBox');
+      errBox.textContent = state.error || '';
+      errBox.classList.toggle('visible', state.phase === 'error' && Boolean(state.error));
+
+      const btnPrimary = $('btnPrimary');
+      const btnSecondary = $('btnSecondary');
+      const btnShowFile = $('btnShowFile');
+      btnSecondary.style.display = 'none';
+      btnShowFile.style.display = 'none';
+
+      if (state.phase === 'checking' || state.phase === 'verifying') {
+        btnPrimary.textContent = t.checking;
+        btnPrimary.disabled = true;
+        btnPrimary.dataset.action = 'none';
+      } else if (state.phase === 'downloading') {
+        btnPrimary.textContent = t.cancelDownload;
+        btnPrimary.disabled = false;
+        btnPrimary.dataset.action = 'cancel';
+      } else if (state.phase === 'ready' && state.canInstall) {
+        btnPrimary.textContent = t.installRestart;
+        btnPrimary.disabled = false;
+        btnPrimary.dataset.action = 'install';
+        btnShowFile.textContent = t.showFile;
+        btnShowFile.style.display = 'inline-block';
+        btnSecondary.textContent = t.checkNow;
+        btnSecondary.style.display = 'inline-block';
+        btnSecondary.dataset.action = 'check';
+      } else if (state.phase === 'available' && state.canDownload) {
+        btnPrimary.textContent = t.downloadUpdate(state.latest.version);
+        btnPrimary.disabled = false;
+        btnPrimary.dataset.action = 'download';
+        btnSecondary.textContent = t.checkNow;
+        btnSecondary.style.display = 'inline-block';
+        btnSecondary.dataset.action = 'check';
+      } else {
+        btnPrimary.textContent = t.checkNow;
+        btnPrimary.disabled = false;
+        btnPrimary.dataset.action = 'check';
+      }
+
+      $('btnGithub').textContent = t.githubPage;
+      $('lblAutoCheck').textContent = t.autoCheck;
+      $('lblAutoDownload').textContent = t.autoDownload;
+      $('chkAutoCheck').checked = Boolean(state.prefs.autoCheck);
+      $('chkAutoDownload').checked = Boolean(state.prefs.autoDownload);
+      $('notesHeading').textContent = t.notesHeading;
+
+      renderNotes(state);
+    }
+
+    $('btnPrimary').addEventListener('click', () => {
+      const action = $('btnPrimary').dataset.action;
+      if (action === 'check') void window.rhoUpdater.check();
+      else if (action === 'download') void window.rhoUpdater.download();
+      else if (action === 'cancel') void window.rhoUpdater.cancel();
+      else if (action === 'install') void window.rhoUpdater.install();
+    });
+    $('btnSecondary').addEventListener('click', () => {
+      if ($('btnSecondary').dataset.action === 'check') void window.rhoUpdater.check();
+    });
+    $('btnShowFile').addEventListener('click', () => {
+      void window.rhoUpdater.showFile();
+    });
+    $('btnGithub').addEventListener('click', () => {
+      const chosen = currentState?.releases?.find(r => r.tag === selectedTag);
+      void window.rhoUpdater.openUrl(chosen?.htmlUrl || currentState?.releasesPageUrl);
+    });
+    $('chkAutoCheck').addEventListener('change', event => {
+      void window.rhoUpdater.setPrefs({ autoCheck: event.target.checked });
+    });
+    $('chkAutoDownload').addEventListener('change', event => {
+      void window.rhoUpdater.setPrefs({ autoDownload: event.target.checked });
+    });
+    $('releaseSelect').addEventListener('change', event => {
+      selectedTag = event.target.value;
+      if (currentState) renderNotes(currentState);
+    });
+    $('notesBody').addEventListener('click', event => {
+      const link = event.target.closest('a[data-ext]');
+      if (!link) return;
+      event.preventDefault();
+      void window.rhoUpdater.openUrl(link.getAttribute('data-ext'));
+    });
+
+    window.rhoUpdater.subscribe(render);
+    void window.rhoUpdater.getState().then(state => { if (state) render(state); });
+  </script>
+</body>
+</html>

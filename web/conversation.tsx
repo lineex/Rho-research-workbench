@@ -31,7 +31,7 @@ import { OutsideTurn, parseStickyPromptMeta, TurnView } from './conversation-tur
 import { store, stored, useConversationDraft } from './use-conversation-draft.js';
 import { ConversationComposer } from './conversation-composer.js';
 import { useConversationDelivery } from './use-conversation-delivery.js';
-import { BranchNavigation, ConversationBranches, CreateBranchAction } from './conversation-branches.js';
+import { BranchNavigation, ConversationBranches } from './conversation-branches.js';
 import './conversation.css';
 
 // A conversation with an Agent in this project: the person's messages, the Agent's words as they
@@ -385,9 +385,9 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
             ? <OutsideTurn key={'o-' + other.id} turn={other} where={where} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} projectRoot={snapshot.project.root} onPath={onPath} onReviewPath={onReviewPath} askAgain={askAgain} onQuote={startQuote} />
             : read && turn
               ? <TurnView key={turn.id} turn={turn} at={replayAt} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} onQuote={startQuote} onPath={onPath} onReviewPath={onReviewPath}
-                branchAction={branchSource && ['completed', 'failed', 'stopped'].includes(turn.state) &&
-                  <CreateBranchAction key={branchSource.conversationId + ':' + turn.id} client={client} projectId={projectId}
-                    conversationId={branchSource.conversationId} turnId={turn.id} onOpen={openBranch} disabled={busy} />}
+                branch={branchSource && ['completed', 'failed', 'stopped'].includes(turn.state)
+                  ? { client, projectId, conversationId: branchSource.conversationId, turnId: turn.id, onOpen: openBranch, disabled: busy }
+                  : null}
                 continueWork={replayAt === null && turn.id === last?.id && agentTurnLimit(turn) && !waiting && !busy ? () => continueWork(turn) : undefined} choose={(turnId, permissionId, optionId) => {
                 setChoosing(permissionId); setProblem('');
                 void client.call('conversation.permission', { projectId, conversationId: openId!, turnId, permissionId, optionId }).then(reply => {

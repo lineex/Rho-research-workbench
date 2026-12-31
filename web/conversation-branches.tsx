@@ -47,14 +47,33 @@ export function BranchNavigation({ conversation, list, title, onOpen }: BranchLi
   </nav>;
 }
 
-// Put the recursive branch action beside each settled answer, where its source turn is unambiguous.
-export function CreateBranchAction({ client, projectId, conversationId, turnId, onOpen, disabled = false }: {
-  client: BrowserClient; projectId: string; conversationId: string; turnId: string;
-  onOpen: (conversationId: string) => void; disabled?: boolean;
-}) {
+export type TurnBranchConfig = {
+  client: BrowserClient;
+  projectId: string;
+  conversationId: string;
+  turnId: string;
+  onOpen: (conversationId: string) => void;
+  disabled?: boolean;
+};
+
+// Put the recursive branch action as a compact icon button in the turn footer action row,
+// while rendering its expandable goal form on a full-width row below the footer.
+export function useTurnBranch(config: TurnBranchConfig | null | undefined) {
   const [expanded, setExpanded] = useState(false), [goal, setGoal] = useState(''), [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
   const inputId = 'branch-goal-' + useId().replace(/:/g, '');
+  const projectId = config?.projectId ?? '';
+  const conversationId = config?.conversationId ?? '';
+  const turnId = config?.turnId ?? '';
+  const disabled = config?.disabled ?? false;
+  useEffect(() => {
+    setExpanded(false);
+    setGoal('');
+    setProblem('');
+  }, [projectId, conversationId, turnId]);
+  if (!config) return { trigger: null, form: null };
+  const { client, onOpen } = config;
   const storage = 'rho.conversation.branch.v1:' + projectId + ':' + conversationId + ':turn:' + turnId;
+  const label = expanded ? uiText("Cancel branch") : uiText("Create branch");
   const start = async () => {
     const text = goal.trim();
     if (!text || disabled || busy) return;
@@ -86,11 +105,21 @@ export function CreateBranchAction({ client, projectId, conversationId, turnId, 
       setProblem(error instanceof Error ? error.message : uiText("The child conversation was not confirmed. Retry the same branch request."));
     } finally { setBusy(false); }
   };
-  return <>
-    <button type="button" className="text-button turn-branch-trigger" aria-expanded={expanded} title={uiText("Start a child conversation from this answer and add it to the Research work tree")} disabled={disabled || busy} onClick={() => { setExpanded(value => !value); setProblem(''); }}>
-      <Icon name="workflow" size={13} />{expanded ? uiText("Cancel branch") : uiText("Create branch")}
+  const trigger = (
+    <button
+      type="button"
+      className={'icon-button copy-button turn-branch-trigger' + (expanded ? ' is-active' : '')}
+      aria-expanded={expanded}
+      aria-label={label}
+      title={expanded ? uiText("Cancel branch") : uiText("Start a child conversation from this answer and add it to the Research work tree")}
+      disabled={disabled || busy}
+      onClick={() => { setExpanded(value => !value); setProblem(''); }}
+    >
+      <Icon name="workflow" size={13} />
     </button>
-    {expanded && <form className="turn-branch-form" onSubmit={event => { event.preventDefault(); void start(); }}>
+  );
+  const form = expanded ? (
+    <form className="turn-branch-form" onSubmit={event => { event.preventDefault(); void start(); }}>
       <label htmlFor={inputId}>{uiText("Branch goal")}</label>
       <textarea id={inputId} rows={2} maxLength={16384} value={goal} onChange={event => setGoal(event.target.value)} placeholder={uiText("What should this branch investigate or verify?")} autoFocus />
       <p>{uiText("Starts a child conversation from this answer. It will appear in the Research work tree and can have its own child branches.")}</p>
@@ -99,8 +128,14 @@ export function CreateBranchAction({ client, projectId, conversationId, turnId, 
         <button type="submit" className="small-button" disabled={disabled || busy || !goal.trim()}>{busy ? uiText("Creating…") : uiText("Start branch")}</button>
         <button type="button" className="small-button" disabled={busy} onClick={() => { setExpanded(false); setProblem(''); }}>{uiText("Cancel")}</button>
       </div>
-    </form>}
-  </>;
+    </form>
+  ) : null;
+  return { trigger, form };
+}
+
+export function CreateBranchAction(props: TurnBranchConfig) {
+  const { trigger, form } = useTurnBranch(props);
+  return <>{trigger}{form}</>;
 }
 
 export function ConversationBranches({ client, projectId, conversation, list, title, onOpen, disabled = false }: BranchLinks & {

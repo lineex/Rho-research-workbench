@@ -83,7 +83,7 @@ export function source() {
     lockSha256: digest(join(desktop, 'package-lock.json')) };
 }
 
-export function record(resources, version, install, selection, platform, runtime) {
+export function record(resources, version, install, selection, platform, runtime, releaseMeta) {
   const service = join(resources, 'service');
   const pkg = read(join(desktop, 'package.json'));
   const tools = {};
@@ -96,7 +96,10 @@ export function record(resources, version, install, selection, platform, runtime
   const nodeSha = digest(join(service, 'bin', target(platform).node));
   assert.equal(nodeSha, digest(runtime.node));
   write(join(resources, 'desktop-composition.json'), {
-    format: 'rho.desktop/1', platform, desktop: { version, ...source(), ...tools,
+    format: 'rho.desktop/1', platform,
+    ...(releaseMeta?.releaseVersion ? { releaseVersion: releaseMeta.releaseVersion } : {}),
+    ...(releaseMeta?.releaseRepository ? { releaseRepository: releaseMeta.releaseRepository } : {}),
+    desktop: { version, ...source(), ...tools,
       electronArchiveSha256: runtime.electronArchiveSha256, asarSha256: digest(join(resources, 'app.asar')), requires },
     rho, node: { version: runtime.version, sha256: nodeSha },
     serviceSha256: fingerprint(service, target(platform).os === 'win32'),

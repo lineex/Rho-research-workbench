@@ -746,6 +746,11 @@
   transform: scale(0.9);
 }
 
+.conversation .turn-foot .turn-branch-trigger.is-active {
+  background: var(--color-hover);
+  color: var(--color-accent-strong);
+}
+
 .conversation .turn-meta {
   display: inline-flex;
   align-items: center;

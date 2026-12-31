@@ -7,6 +7,7 @@ const { retainedRuntime } = require('./runtime.cjs');
 const { languageController } = require('./language.cjs');
 const { chromeController, startupPage, TITLEBAR_HEIGHT } = require('./chrome.cjs');
 const { trayController } = require('./tray.cjs');
+const { DEFAULT_REPO, githubUpdateController } = require('./github-updates.cjs');
 const { host, layout } = require('./platform.cjs');
 const { hasFeed, desktopUpdates, canReplace } = require('./updates.cjs');
 
@@ -51,6 +52,7 @@ let opening;
 let language;
 let chrome;
 let tray;
+let githubUpdates;
 let currentServiceStatus = { version: undefined, pid: undefined };
 const pendingFolders = [];
 const text = (...args) => language.text(...args);
@@ -375,6 +377,7 @@ else {
     else pendingFolders.push(targetPath);
   });
   app.on('before-quit', () => {
+    githubUpdates?.dispose();
     tray?.destroy();
   });
   // On Windows closing the last window should release the shell executable
@@ -451,6 +454,7 @@ else {
           { id: 'open-log', label: text('Open Service Log'), click: openServiceLog },
           ...(updateItems ? [separator, ...updateItems] : []),
         ] },
+        ...(githubUpdates ? [githubUpdates.menuSection()] : []),
         { role: 'windowMenu', label: text('Window'), submenu: [
           role('minimize', 'Minimize'),
           ...(windows && tray?.hasTray() ? [
@@ -478,7 +482,11 @@ else {
       downloadProgress = undefined;
       renderMenu();
     }
-    language = languageController(app, profile, ipcMain, renderMenu);
+    language = languageController(app, profile, ipcMain, () => {
+      renderMenu();
+      githubUpdates?.refresh();
+    });
+    nativeTheme.on('updated', () => githubUpdates?.refresh());
     tray = trayController({
       Tray,
       Menu,
@@ -513,6 +521,7 @@ else {
       },
       onRestartService: () => void restartLocalService(),
       onOpenLog: openServiceLog,
+      getUpdateItem: () => githubUpdates?.trayItem() ?? null,
       onQuitWindow: () => {
         tray.markQuitting();
         app.quit();
@@ -527,11 +536,13 @@ else {
         window: win, x: Math.max(0, win.getContentBounds().width - 190), y: TITLEBAR_HEIGHT,
       }),
     });
+    let compositionRecord;
     const configured = app.isPackaged && hasFeed(process.resourcesPath);
     try {
       const record = JSON.parse(readFileSync(join(process.resourcesPath, 'desktop-composition.json'), 'utf8'));
       if (record.platform !== host || record.desktop.version !== app.getVersion() || !record.serviceSha256)
         throw new Error('Desktop composition mismatch.');
+      compositionRecord = record;
       bundled = record.rho.version;
       const resources = configured || windows
         ? await retainedRuntime(process.resourcesPath, profile, record.serviceSha256, firstCopy, require('./verify.cjs'))
@@ -563,7 +574,44 @@ else {
         })).response === 0,
       });
       app.once('will-quit', stop);
-    } else setMenu();
+    } else {
+      const currentRelVersion = compositionRecord?.releaseVersion || bundled || app.getVersion();
+      githubUpdates = githubUpdateController({
+        BrowserWindow,
+        dialog,
+        ipcMain,
+        nativeTheme,
+        shell,
+        profile,
+        repo: compositionRecord?.releaseRepository || DEFAULT_REPO,
+        currentVersion: currentRelVersion,
+        desktopVersion: app.getVersion(),
+        rhoVersion: bundled,
+        installMode: 'standalone',
+        iconPath: existsSync(join(process.resourcesPath, 'tray.ico'))
+          ? join(process.resourcesPath, 'tray.ico')
+          : join(__dirname, 'tray.ico'),
+        getTheme: () => chrome.currentTheme(),
+        getParentWindow: () => [...workspaces.keys()].at(-1),
+        text,
+        onStateChange: () => renderMenu(),
+        onBeforeInstall: () => {
+          tray?.markQuitting();
+          app.quit();
+        },
+        fallbackRelease: {
+          name: `Rho Research Workbench v${currentRelVersion}`,
+          body: [
+            `## Rho Research Workbench v${currentRelVersion}`,
+            `- Desktop ${app.getVersion()} / Rho ${bundled}`,
+            '- 支持右上角菜单「更新」查看版本与更新说明、自动检查/下载更新并执行 SHA-256 完整性校验。',
+            '- 对话回复操作栏优化：分支图标精简为纯图标并移至第 3 位。',
+            '- Windows 系统托盘常驻、关闭最小化到托盘、中英文动态菜单。',
+          ].join('\n'),
+        },
+      });
+      setMenu();
+    }
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) openWorkspace(); });
     const initialFolder = pendingFolders.shift();
     return openWorkspace(initialFolder);

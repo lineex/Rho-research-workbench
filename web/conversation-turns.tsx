@@ -12,6 +12,7 @@ import type { SessionTurn } from './external-conversations.js';
 import { processConversation } from './canvas.js';
 import { extractTurnResources, TurnResourceCards } from './conversation-tools.js';
 import { clock } from './conversation-history.js';
+import { useTurnBranch, type TurnBranchConfig } from './conversation-branches.js';
 
 type Read = RhoOutput<'conversation.read'>;
 type Turn = Read['turns'][number];
@@ -332,7 +333,8 @@ function BlockView({ block }: { block: Block }) {
     : <ActivityRun activities={block.activities} running={block.running} summary={block.summary} />;
 }
 
-export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, continueWork, branchAction, at }: {
+export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, continueWork, branch, branchAction, at }: {
+  branch?: TurnBranchConfig | null;
   branchAction?: ReactNode;
   turn: Turn; running: boolean; isLatest: boolean; turnIdx: number; agentName: string;
   foldAll: { seq: number; open: boolean } | null; forceWorkOpen?: boolean;
@@ -343,6 +345,7 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
   askAgain(text: string): void; onQuote: (author: string, excerpt: string, turnId?: string) => void;
   onPath?: (path: string) => void; onReviewPath?: (path: string) => void; continueWork?: () => void;
 }) {
+  const turnBranch = useTurnBranch(branch);
   const blocks = conversationBlocks(turn, observation, projectRoot);
   const elapsed = useElapsed(running, turn.startedAt ?? turn.sentAt, at);
   // The Agent's last words stay in the open. What it did before them, with the words it said
@@ -442,10 +445,15 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
           {running && elapsed !== null && <span className="turn-elapsed" aria-hidden="true">· {liveTime(elapsed)}</span>}
         </p>
       )}
-      {!running && answerText && <span className="turn-foot-actions">
-        <CopyButton text={answerText} label={uiText("Copy answer")} />
-        <button type="button" className="icon-button copy-button" aria-label={uiText("Quote reply")} title={uiText("Quote in reply")} onClick={() => onQuote(agentName, answerText, turn.id)}><Icon name="quote" size={12} /></button>
-        <button type="button" className="icon-button copy-button" aria-label={uiText("Reuse prompt")} title={uiText("Ask again (load prompt)")} onClick={() => askAgain(turn.text)}><Icon name="retry" size={12} /></button>
+      {((!running && answerText) || turnBranch.trigger) && <span className="turn-foot-actions">
+        {!running && answerText && <>
+          <CopyButton text={answerText} label={uiText("Copy answer")} />
+          <button type="button" className="icon-button copy-button" aria-label={uiText("Quote reply")} title={uiText("Quote in reply")} onClick={() => onQuote(agentName, answerText, turn.id)}><Icon name="quote" size={12} /></button>
+        </>}
+        {turnBranch.trigger}
+        {!running && answerText && (
+          <button type="button" className="icon-button copy-button" aria-label={uiText("Reuse prompt")} title={uiText("Ask again (load prompt)")} onClick={() => askAgain(turn.text)}><Icon name="retry" size={12} /></button>
+        )}
       </span>}
       <span className="turn-meta">
         {model && <span className="turn-model" title={model}>{split(model).name}</span>}
@@ -455,6 +463,7 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
       {continueWork && <button className="text-button" onClick={continueWork}>{uiText("Continue unfinished work")}</button>}
       {turn.state === 'failed' && !running && !agentTurnLimit(turn) && <button className="text-button" onClick={() => askAgain(turn.text)}>{uiText("Ask again")}</button>}
       {branchAction}
+      {turnBranch.form}
     </div>
   </li>;
 }
