@@ -16,7 +16,7 @@ and uses the following upstream sources:
 | --- | --- |
 | `YuLab-SMU/Rho` (Rho 0.5.52, Desktop source 0.5.54) | `ac7cc3f89cfa21cb83595851e05d0165b6ecb050` |
 | `YuLab-SMU/Rho-core` | `f80083ab3ca15bab2c0f874f6fe51f49ccecd6f6` |
-| `YuLab-SMU/Rho-plugins` before the two workbench patches | `9a3b9878d093cd1583ddf478ea582ec37dcc062a` |
+| `YuLab-SMU/Rho-plugins` before the two workbench patches | `8b2516b22c9e5a5486740224b51351951942e907` |
 
 `components.json` pins Core and Plugins. The application and lockfile resolve
 plugin packages from **`../Rho-plugins-integrated`**. The source versions do not
@@ -29,7 +29,7 @@ In Windows PowerShell, use `npm.cmd` in place of `npm` where required.
 
 ```sh
 git clone https://github.com/YuLab-SMU/Rho-plugins.git ../Rho-plugins-integrated
-git -C ../Rho-plugins-integrated switch --detach 9a3b9878d093cd1583ddf478ea582ec37dcc062a
+git -C ../Rho-plugins-integrated switch --detach 8b2516b22c9e5a5486740224b51351951942e907
 node scripts/setup/apply-plugins-patch.mjs
 node scripts/setup/apply-codex-writer-lock-patch.mjs
 npm --prefix ../Rho-plugins-integrated ci

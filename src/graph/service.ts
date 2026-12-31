@@ -11,6 +11,9 @@ import {
 import { peekDocument } from '@rho-workspace/plugin-documents';
 
 import { commandHistory } from './command-history.js';
+import { reviewSignals } from './graph-digest.js';
+import { attachNarrativeConflicts, checkWorkspaceNarrativeConflicts, getIrregularTables, getNarrativeConflicts } from './narrative-check.js';
+import { listScratchAnalysisFiles } from './table-baselines.js';
 import { confined, Fault } from '@rho-workspace/plugin-contracts';
 import { findFiguresByEntityCold, readFigureIndexCold, type FigureAssetIndex } from '@rho-workspace/plugin-figures';
 import { ProjectPaths, readCapturedText } from '@rho-workspace/plugin-files';
@@ -168,6 +171,7 @@ export interface ProjectGraphProjection {
   claimDependencySigs?: Record<string, string>;
   perspective?: PerspectiveSummary;
   agentDigest?: string;
+  review?: ReturnType<typeof reviewSignals>;
   coordinationEvents?: CoordinationEvent[];
   coordinationTruncated?: boolean;
   sceneSignals?: SceneSignals;
@@ -419,6 +423,10 @@ export class WorkLayersService {
     const notesModifiedAt = notes?.modifiedAt ?? null;
 
     const references = new Set([...linksOf(notesText), ...entry.upstreamInputs]);
+    if (entry.hot) {
+      for (const it of getIrregularTables(entry.hot.layers)) references.add(it.path);
+      for (const nc of getNarrativeConflicts(entry.hot.layers)) references.add(nc.path);
+    }
     for (const row of ledger.rows) {
       for (const ref of Object.keys(JSON.parse(row.boundResourcesJson))) references.add(ref);
     }
@@ -477,7 +485,10 @@ export class WorkLayersService {
       project, notes, walk, agentLabels, openNotes, figureIndex, personPerspective, pendingOperations,
       cursors: store.listCursors(), ledgerToken: ledger.token,
     });
-    const fingerprint = coordSig ? contentSignature([baseFingerprint, coordSig]) : baseFingerprint;
+    // Scratch is outside the regular file walk. Adding or removing a control changes
+    // what the next person and Agent see even when the main outputs are identical.
+    const scratchFiles = await listScratchAnalysisFiles(project.root).catch(() => []);
+    const fingerprint = coordSig || scratchFiles.length ? contentSignature([baseFingerprint, coordSig, scratchFiles]) : baseFingerprint;
 
     if (!observationIssues.length && entry.hot && entry.projection && entry.fingerprint === fingerprint && !store.rebuiltOnOpen) {
       return { hot: entry.hot, projection: entry.projection, store, l2Hit: true };
@@ -492,7 +503,7 @@ export class WorkLayersService {
     for (const wf of walkedFiles) {
       if (detectScriptLanguage(wf.path)) {
         const parsed = await parseProjectScriptFile(wf.absPath, wf.path, project, store);
-        if (parsed && (parsed.staticReads.length || parsed.staticWrites.length)) {
+        if (parsed) {
           scriptAst.set(wf.path, { staticReads: parsed.staticReads, staticWrites: parsed.staticWrites });
           if (checkedLinks?.has(wf.path)) checkedScripts.set(wf.path, parsed);
         }
@@ -737,7 +748,7 @@ export class WorkLayersService {
       project, paths, walkedFiles, finalLayers, scriptAst, contentHashMap, diskSigMap, diskModifiedMap,
       figureIndex, openNotes, pendingOperations, coordination, tableProfiles, workbookProfiles, recordedBaselines,
       personPerspective, walk, mergedWithTerminal, graphFiles, cellFiles, notesText, notesModifiedAt,
-      notesRevision, observationIssues, postFingerprint, maxInputs: limits.inputs,
+      scratchFiles, notesRevision, observationIssues, postFingerprint, maxInputs: limits.inputs,
     });
     entry.depsByClaimId = depsByClaimId;
     if (!observationIssues.length) {
@@ -803,7 +814,7 @@ export class WorkLayersService {
     recordedBaselines: RecordedDigestBaseline[]; personPerspective: PersonPerspectiveInput | null;
     walk: Omit<ProjectWalkResult, 'files'>; mergedWithTerminal: GraphTurn[];
     graphFiles: GraphFile[]; cellFiles: KernelCellFiles[]; notesText: string; notesModifiedAt: number | null;
-    notesRevision?: string; observationIssues: string[]; postFingerprint: string; maxInputs: number;
+    scratchFiles: string[]; notesRevision?: string; observationIssues: string[]; postFingerprint: string; maxInputs: number;
   }) {
     const staleTabular = ctx.finalLayers.claims.filter(c =>
       (c.trace?.files ?? []).some(tf => isSupportedTabularPath(tf.path) && (Boolean(tf.later) || (Boolean(tf.boundSha256) && tf.boundSha256 !== tf.currentSha256))),
@@ -823,6 +834,19 @@ export class WorkLayersService {
     const sceneSignals = deriveSceneSignals(ctx.finalLayers, ctx.coordination.events, ctx.contentHashMap);
     const coordinationState = { events: ctx.coordination.events, truncated: ctx.coordination.truncated, signals: sceneSignals };
     attachOverviewCoordination(ctx.finalLayers, coordinationState);
+    const narrativeConflicts = await checkWorkspaceNarrativeConflicts(ctx.project.root, ctx.walkedFiles).catch(() => []);
+    const irregularTables = [...ctx.tableProfiles.entries()]
+      .filter(([, tp]) => (tp.irregularRowCount ?? 0) > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .slice(0, 8)
+      .map(([p, tp]) => ({
+        path: p,
+        expectedColumns: tp.colCount,
+        irregularRowCount: tp.irregularRowCount!,
+        sampleRows: (tp.irregularRows ?? []).slice(0, 6),
+      }));
+    attachNarrativeConflicts(ctx.finalLayers, narrativeConflicts, irregularTables);
+    const { scratchFiles } = ctx;
     const hot = new HotWorkGraph(
       ctx.project.id, ctx.project.name ?? path.basename(ctx.project.root), ctx.finalLayers,
       `${ctx.postFingerprint}\0${depSummary.claimsRevisionSig}${depSummary.checkSig}`,
@@ -832,6 +856,7 @@ export class WorkLayersService {
         notesTotalLines: ctx.notesText ? ctx.notesText.replace(/\r\n/g, '\n').split('\n').length : 0,
         pendingOperations: ctx.pendingOperations, tableProfiles: ctx.tableProfiles, workbookProfiles: ctx.workbookProfiles,
         claimTableTransitions, scriptAst: ctx.scriptAst, diskModifiedMs: ctx.diskModifiedMap,
+        scratchFiles,
         artifactDigests: ctx.contentHashMap, recordedBaselines: ctx.recordedBaselines,
         personPerspective: ctx.personPerspective, filesTruncated: ctx.walk.filesTruncated, truncatedDirs: ctx.walk.truncatedDirs,
         coordination: coordinationState,
@@ -847,6 +872,7 @@ export class WorkLayersService {
       claims: ctx.finalLayers.claims.map(c => ({ ...(hot.claimSummary(c) as EnrichedClaimSummary), ...(c.consistency ? { consistency: c.consistency } : {}) })),
       claimDependencySigs: Object.fromEntries(depSummary.sigByClaimId.entries()),
       perspective: hot.perspective,
+      review: reviewSignals(hot),
       agentDigest: hot.formatDigest(DEFAULT_DIGEST_TOKENS, ctx.openNotes, undefined, ctx.observationIssues),
       coordinationEvents: ctx.coordination.events,
       ...(ctx.coordination.truncated ? { coordinationTruncated: true } : {}),
@@ -940,6 +966,7 @@ export class WorkLayersService {
     maxTokens = DEFAULT_DIGEST_TOKENS,
     ports: LiveProjectPorts = {},
     preseededRefs?: Readonly<Record<string, string>>,
+    options?: { includeToolHints?: boolean },
   ): Promise<{
     digest: string;
     revision: string;
@@ -966,11 +993,14 @@ export class WorkLayersService {
       || hot.perspective.legibility.partialPropagationRisks.length > 0
       || hot.perspective.legibility.viewDrift.length > 0
       || hot.workbookProfiles.size >= 2
-      || [...hot.workbookProfiles.values()].some(wb => wb.sheetCount >= 2),
+      || [...hot.workbookProfiles.values()].some(wb => wb.sheetCount >= 2)
+      // The first turn needs the same evidence as a manual cold digest, including a
+      // single table, one standalone script, or an otherwise unrecorded control.
+      || hot.tableProfiles.size > 0 || hot.scriptAst.size > 0 || hot.scratchFiles.length > 0,
     );
-    const rawText = hot.formatDigest(maxTokens, openNotes, preseededRefs, projection.observationIssues);
+    const rawText = hot.formatDigest(maxTokens, openNotes, preseededRefs, projection.observationIssues, options);
     const text = ports.permissionPolicy
-      ? clipDigestTextForPolicy(rawText, hot.layers, this.entries.get(project.id)?.depsByClaimId ?? new Map(), ports.permissionPolicy)
+      ? clipDigestTextForPolicy(rawText, hot.layers, this.entries.get(project.id)?.depsByClaimId ?? new Map(), ports.permissionPolicy, hot.scratchFiles)
       : rawText;
     const { estimateTokens } = await import('./hot-graph.js');
     return {

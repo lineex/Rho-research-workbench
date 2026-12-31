@@ -39,7 +39,7 @@ Keep the two repositories **side by side**. Name the plugin checkout `Rho-plugin
 ```sh
 git clone https://github.com/lineex/Rho-research-workbench.git Rho-research-workbench
 git clone https://github.com/YuLab-SMU/Rho-plugins.git Rho-plugins-integrated
-git -C Rho-plugins-integrated switch --detach 9a3b9878d093cd1583ddf478ea582ec37dcc062a
+git -C Rho-plugins-integrated switch --detach 8b2516b22c9e5a5486740224b51351951942e907
 cd Rho-research-workbench
 node scripts/setup/apply-plugins-patch.mjs
 node scripts/setup/apply-codex-writer-lock-patch.mjs

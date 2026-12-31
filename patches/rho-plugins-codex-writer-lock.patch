@@ -1,5 +1,5 @@
 diff --git a/plugins/agent/src/native-sessions/antigravity.ts b/plugins/agent/src/native-sessions/antigravity.ts
-index f6c074debc8935f3e70640cf533d1707a88ce8b6..75a0898325e01e1d8ccc45d3a9018a9fc2c2f827 100644
+index f6c074d..75a0898 100644
 --- a/plugins/agent/src/native-sessions/antigravity.ts
 +++ b/plugins/agent/src/native-sessions/antigravity.ts
 @@ -148,0 +149,6 @@ function antigravityDecodeArg(value: unknown): unknown {
@@ -10,7 +10,7 @@ index f6c074debc8935f3e70640cf533d1707a88ce8b6..75a0898325e01e1d8ccc45d3a9018a9f
 +      return inner.replace(/\\\\/g, '\\').replace(/\\"/g, '"');
 +    }
 diff --git a/plugins/agent/src/native-sessions/codex.ts b/plugins/agent/src/native-sessions/codex.ts
-index 2014fce02badedd5856b26cdb10c7cdd9eab5f72..90c85488a14a8d7ade34c9309c5161b683ebc9a4 100644
+index 2014fce..90c8548 100644
 --- a/plugins/agent/src/native-sessions/codex.ts
 +++ b/plugins/agent/src/native-sessions/codex.ts
 @@ -1,0 +2 @@ import fs from 'node:fs';
@@ -62,7 +62,7 @@ index 2014fce02badedd5856b26cdb10c7cdd9eab5f72..90c85488a14a8d7ade34c9309c5161b6
 +  for (const hit of found) if (held.has(hit.sessionId)) hit.summary.open = { where: 'Codex' };
 diff --git a/test/codex-writer-lock.test.mjs b/test/codex-writer-lock.test.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ef08586debafce9dadeb83a02e9f94fe4b5bdf7b
+index 0000000..ef08586
 --- /dev/null
 +++ b/test/codex-writer-lock.test.mjs
 @@ -0,0 +1,83 @@

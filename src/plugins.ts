@@ -73,7 +73,16 @@ export class Plugins {
       requireThat(m.requiredOperations.every(method => methods.includes(method)), 'condition', 'UI extension requires an unknown operation.');
       components.add(m.component);
     }
-    this.installedUi = entries;
+    // The capability descriptor, npm package and view contract each have their
+    // own version. Match the browser manifest against the actual package and
+    // the declared view once, so catalog and composition receipts agree.
+    this.installedUi = entries.filter(entry => {
+      const owner = this.availability.find(p => p.id === entry.plugin);
+      if (owner?.state !== 'available') return false;
+      if (entry.extension) return true;
+      return !!entry.packageVersion && entry.package === owner.package && entry.packageVersion === owner.packageVersion
+        && this.descriptor(entry.plugin)?.components?.some(c => c.id === entry.component && c.version === entry.version);
+    });
   }
   async load() {
     const inventory = await readJson<{ plugins: any[] }>(fileURLToPath(new URL('./plugin-inventory.json', import.meta.url)));
@@ -182,15 +191,19 @@ export class Plugins {
       ...p,
       packagePresent: p.packagePresent === true,
       dependenciesSatisfied: p.packagePresent === true && p.state === 'available' && !(p.missing?.length),
-      uiRenderable: p.state === 'available' && components.some(c => c.pluginId === p.id && c.uiPackageVersion)
-    })), operations: this.operationDeclarations(), actions, unavailableActions, components,
-      capabilities: [...descriptors.flatMap(p => p.capabilities), ...actions.flatMap(a => a.capabilities ?? [])],
-      skills: descriptors.flatMap(p => p.skills ?? []), ...(this.modules.agent ? { agent: this.modules.agent.plugin.agent } : {}) };
+      uiRenderable: p.state === 'available' && this.installedUi.some(entry => entry.plugin === p.id)
+    })), operations: this.operationDeclarations(), actions, unavailableActions, components: [...descriptors.flatMap(p => (p.components ?? []).map(component => {
+      const installed = this.installedUi.find(e => e.component === component.id && e.version === component.version && e.plugin === p.id);
+      return { ...component, pluginId: p.id, ...(installed ? { uiPackage: installed.package, uiPackageVersion: installed.packageVersion } : {}) };
+    })),
+      ...this.installedUi.filter(e => e.extension && this.modules[e.plugin as PluginId]).map(e => ({ id: e.component, version: e.version, owner: e.package!, pluginId: e.plugin, ui: e.entrySha256!, bindings: e.extension!.bindings, propsSchema: e.extension!.propsSchema,
+        presentation: { displayName: e.extension!.displayName, description: e.extension!.description }, uiPackage: e.package, uiPackageVersion: e.packageVersion }))], capabilities: [...descriptors.flatMap(p => p.capabilities), ...actions.flatMap(a => a.capabilities ?? [])], skills: descriptors.flatMap(p => p.skills ?? []), ...(this.modules.agent ? { agent: this.modules.agent.plugin.agent } : {}) };
   }
   viewAvailability(component: string, version: string) {
     const declared = this.catalog.components.find(c => c.id === component && c.version === version);
     if (!declared) return { state: 'unavailable', reason: 'Component or requested version is not registered.' };
-    return declared.uiPackageVersion ? { state: 'entry-installed', visibility: 'unobserved' } : { state: 'unavailable', reason: 'UI entry is not installed in this browser build.' };
+    const installed = this.installedUi.some(entry => entry.plugin === declared.pluginId && entry.component === component && entry.version === version);
+    return installed ? { state: 'entry-installed', visibility: 'unobserved' } : { state: 'unavailable', reason: 'UI entry is not installed in this browser build.' };
   }
   descriptors() { return Object.values(this.modules).map(m => m.plugin as PluginDescriptor); }
   availableIds() { return this.descriptors().map(p => p.id as PluginId); }

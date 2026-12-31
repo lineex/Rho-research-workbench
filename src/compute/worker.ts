@@ -48,7 +48,7 @@ function projectView(projection: ProjectGraphProjection, b: any) {
   if (!b) return projection;
   const { revision, claims, observationIssues, filesTruncated, truncatedDirs } = projection;
   if (b.knownRevision === revision) return { revision, unchanged: true };
-  if (b.claimsOnly) return { revision, claimsOnly: true, claims, observationIssues, filesTruncated, truncatedDirs };
+  if (b.claimsOnly) return { revision, claimsOnly: true, claims, review: projection.review, observationIssues, filesTruncated, truncatedDirs };
   if (!b.knownTurns) return projection;
   const known = new Set(b.knownTurns);
   const turnOrder = projection.turns.map(turn => digest(JSON.stringify(turn)));
@@ -103,7 +103,7 @@ async function compute(job: any, layout?: RecordLayout) {
   };
   if (job.op === 'read') return graph.read(project, input, ports);
   if (job.op === 'projection') return projectView(await graph.projection(project, ports), input);
-  if (job.op === 'digest') return graph.digest(project, input.maxTokens, ports, input.refs);
+  if (job.op === 'digest') return graph.digest(project, input.maxTokens, ports, input.refs, input.options);
   const { hot } = await graph.syncProject(project, ports);
   return { hot: { perspective: hot.perspective } };
 }

@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/YuLab-SMU/Rho-plugins.git",
-    "commit": "9a3b9878d093cd1583ddf478ea582ec37dcc062a"
+    "commit": "8b2516b22c9e5a5486740224b51351951942e907"
   },
   "patch": "rho-plugins-codex-writer-lock.patch",
-  "sha256": "1acebd7fb8fa18569db825c8a9ed80941a4180c6c328693f4c8aae6bcc4b4e47",
+  "sha256": "71427fff6ebadbdd1e0d228871a7036600f09e9844bf9498361e3b561a8adf77",
   "files": [
     {
       "path": "plugins/agent/src/native-sessions/antigravity.ts",
@@ -24,5 +24,5 @@
     }
   ],
   "license": "AGPL-3.0-only",
-  "integratedTree": "dfe2a483e47a680c8332b9ffa4b2474d33fe5beb"
+  "integratedTree": "5b56dfcfe1b6203a0d793bd8a5041e5fd5244d0a"
 }

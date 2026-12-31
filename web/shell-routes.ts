@@ -11,7 +11,7 @@ import { type Language, addNewNotebook, addProjectNotebook, notebookNames, type 
 import { sourceRowOrder, type SourceItem } from './sources.js';
 import { isDocxDocument } from './docx.js';
 import { askCell } from '@rho-workspace/plugin-kernel/ui-light';
-import { workAgent, workSessions } from '../src/external-work.js';
+import { workAgent, workSessions, MCP_SESSION_WHERE } from '../src/external-work.js';
 import type { useProjectPanels, useShellConnection, useStudioPlayback } from './shell-state.js';
 import type { useShellWindows } from './shell-windows.js';
 
@@ -300,7 +300,9 @@ export function useShellRoutes(opts: {
 
   function shownConversations() {
     return workSessions(snapshot?.conversations ?? [], envRef.current.externalSessions).map(s => ({
-      conversationId: s.id, title: s.owned?.branch?.goal || s.title, agent: s.agent,
+      conversationId: s.id,
+      principal: s.external?.where === MCP_SESSION_WHERE ? s.external.sessionId : undefined,
+      title: s.owned?.branch?.goal || s.title, agent: s.agent,
       originAgent: s.origin?.producer ? workAgent(s.origin.producer) : null, lastAt: s.lastAt, state: s.state,
       createdAt: s.owned?.createdAt, parentId: s.owned?.branch?.parentId ?? null,
       depth: s.owned ? s.owned.branch?.depth ?? 0 : undefined,

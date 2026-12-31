@@ -1,7 +1,8 @@
 import { externalSessionId, externalSessionLimits, type ExternalResult, type ExternalSessionSummary, type ExternalTool, type ExternalTurn } from '@rho-workspace/plugin-agent/external-session';
 import type { RhoOutput } from './contracts/contract.generated.js';
-import { describeRhoOperation, EXTERNAL_AGENT_ACTIVE_MS, isTechnicalRhoMethod, shortFileName } from './connection-activity.js';
+import { describeRhoOperation, isTechnicalRhoMethod, shortFileName } from './connection-activity.js';
 import { MCP_SESSION_WHERE } from './external-work.js';
+import { activeAssignments, latestParticipation, type WorkspaceParticipation, type AssignmentMap, type AssignmentNote } from './external-progress.js';
 import type { Principal } from './state.js';
 
 export { MCP_SESSION_WHERE };
@@ -24,33 +25,18 @@ export interface ObservedActivityEntry {
   contextId?: string;
 }
 
-export interface McpSessionWorkspaceRef {
-  compositionId: string;
+export interface McpSessionWorkspaceRef extends WorkspaceParticipation {
   title?: string;
   purpose?: string;
-  createdBy?: string;
-  author?: string;
-  acknowledgedAt?: string;
 }
 
-export interface McpSessionAnnotationRef {
-  annotationId?: string;
-  status?: string;
-  intent?: string;
-  claim?: { principal?: string; label?: string; expiresAt?: string; claimedAt?: string } | null;
-  messages?: ReadonlyArray<{ author?: string; at?: string; draft?: { text?: string } }>;
-}
-
-export interface McpSessionTaskMapRef {
-  goal?: string;
-  items?: ReadonlyArray<{ id?: string; title?: string; label?: string; state?: string; status?: string; author?: string; updatedBy?: string }>;
-}
+export type McpSessionAnnotationRef = AssignmentNote;
+export type McpSessionTaskMapRef = AssignmentMap;
 
 const cut = (text: string, max: number) =>
   text.length <= max ? text : text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
 
 const GENERIC_CLIENTS = new Set(['rho-tool', 'rho tool', 'rho-mcp', 'mcp', 'cli', 'agent', 'rho']);
-const ACTIVE_TASK_STATE_RE = /^(?:in[-_\s]?progress|running|active|working|doing|current)$/i;
 const PASSIVE_READ_PROBES = new Set([
   'document.read',
   'document.history',
@@ -62,6 +48,7 @@ const PASSIVE_READ_PROBES = new Set([
   'kernel.read',
   'composition.read',
   'annotation.list',
+  'annotation.read',
   'task.map.read',
   'skill.list',
   'skill.read',
@@ -294,11 +281,56 @@ export interface McpSessionProjectionInput {
   taskMap?: McpSessionTaskMapRef | null;
   /** Principals currently holding a confirmed live persistent MCP stdio connection. */
   activeConnectionPrincipals?: ReadonlySet<string>;
-  /** Principals whose persistent MCP connection explicitly disconnected or grant ended. */
-  disconnectedPrincipals?: ReadonlySet<string>;
   /** Principals whose observed transport is short-lived `rho tool` CLI calls. */
   oneshotPrincipals?: ReadonlySet<string>;
+  /** Existing relative file paths currently on disk in the project workspace. */
+  existingProjectFiles?: ReadonlySet<string>;
+  /** Workspace relative paths added or modified since each principal's session.grant baseline. */
+  grantChangedFiles?: ReadonlyMap<string, readonly string[]>;
   nowMs?: number;
+}
+
+function resolveThreadAnchorPath(
+  thread: McpSessionAnnotationRef | undefined,
+  docsById: ReadonlyMap<string, string>,
+  resourcesByRef: ReadonlyMap<string, string>,
+  resourcesById: ReadonlyMap<string, string>,
+): string | null {
+  if (!thread) return null;
+  const direct = thread.anchor?.path || thread.source?.path || thread.source?.metadata?.path;
+  if (direct && !direct.startsWith('.rho/')) return direct.replace(/^\.\//, '');
+  const res = thread.anchor?.resource ?? thread.source?.resource;
+  if (res?.id) {
+    const p = (res.version ? resourcesByRef.get(`${res.id}@${res.version}`) : undefined) ?? resourcesById.get(res.id);
+    if (p && !p.startsWith('.rho/')) return p.replace(/^\.\//, '');
+  }
+  if (thread.anchor?.documentId) {
+    const p = docsById.get(thread.anchor.documentId);
+    if (p && !p.startsWith('.rho/')) return p.replace(/^\.\//, '');
+  }
+  return null;
+}
+
+function extractVerifiedReplyFiles(
+  replyText: string,
+  existingFiles: ReadonlySet<string> | undefined,
+  excludedInputs: ReadonlySet<string>,
+): string[] {
+  if (!replyText || !existingFiles || existingFiles.size === 0) return [];
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const unchangedClauses = [...replyText.matchAll(/(?:原|旧|original|unchanged|untouched)[^。；;\n]{0,64}(?:保留|未改|未动|不变|intact|unchanged|kept)/gi)]
+    .map(m => m[0]);
+  const tokenRe = /(?:`([^`\r\n]+\.[A-Za-z0-9]{1,10})`|(?<![A-Za-z0-9_./-])([\p{L}\p{N}_./-]+\.(?:csv|tsv|md|txt|py|R|r|json|png|svg|pdf|html))(?![A-Za-z0-9_./-]))/gu;
+  for (const m of replyText.matchAll(tokenRe)) {
+    const raw = (m[1] ?? m[2] ?? '').trim().replace(/^\.\//, '');
+    if (!raw || seen.has(raw) || excludedInputs.has(raw) || raw === 'project-notes.md' || raw === '交接索引.md' || raw === 'REVIEW-INDEX.md') continue;
+    if (!existingFiles.has(raw)) continue;
+    if (unchangedClauses.some(c => c.includes(raw))) continue;
+    seen.add(raw);
+    found.push(raw);
+  }
+  return found;
 }
 
 function resolveEntryPath(
@@ -306,7 +338,12 @@ function resolveEntryPath(
   docsById: ReadonlyMap<string, string>,
   resourcesByRef: ReadonlyMap<string, string>,
   resourcesById: ReadonlyMap<string, string>,
+  annotationsById?: ReadonlyMap<string, McpSessionAnnotationRef>,
 ): string | null {
+  if (entry.annotationId && annotationsById) {
+    const p = resolveThreadAnchorPath(annotationsById.get(entry.annotationId), docsById, resourcesByRef, resourcesById);
+    if (p) return p;
+  }
   if (entry.documentId) {
     const p = docsById.get(entry.documentId);
     if (p) return p;
@@ -353,6 +390,10 @@ export function listMcpAgentSessions(input: McpSessionProjectionInput): External
     if (!resourcesById.has(r.id)) resourcesById.set(r.id, p);
   }
 
+  const annotationsById = new Map<string, McpSessionAnnotationRef>();
+  for (const a of input.annotations ?? []) if (a.annotationId) annotationsById.set(a.annotationId, a);
+  const participation = latestParticipation(input.compositions ?? []);
+  const assignments = activeAssignments(input.annotations ?? [], input.taskMap, nowMs);
   const out: ExternalSessionSummary[] = [];
   for (const principal of input.principals) {
     if (principal.projectId !== input.projectId) continue;
@@ -364,41 +405,30 @@ export function listMcpAgentSessions(input: McpSessionProjectionInput): External
     if (existingIds.has(id)) continue;
 
     const cells = input.kernelCells.filter(c => c.by === principal.id);
-    const allCalls = input.activityEntries.filter(e => e.principal === principal.id);
-    const workCalls = allCalls.filter(e => !isTechnicalRhoMethod(e.method));
-    const sessionCalls = workCalls.filter(e => isSessionStartingCall(e.method));
+    const allPrincipalCalls = input.activityEntries.filter(e => e.principal === principal.id);
+    const sessionCalls = allPrincipalCalls.filter(e => isSessionStartingCall(e.method));
     const notes = parseNotesSessionBody(input.notesText, principal.id);
-    const ownedWorkspaces = (input.compositions ?? []).filter(
-      c => c.createdBy === principal.id || c.author === principal.id,
-    );
-    const activeClaim = (input.annotations ?? []).find(t => {
-      if (!t || t.status === 'resolved' || t.claim?.principal !== principal.id) return false;
-      const exp = t.claim.expiresAt ? Date.parse(t.claim.expiresAt) : 0;
-      return Number.isFinite(exp) && exp > nowMs;
-    }) ?? null;
+    const lastParticipation = participation.get(principal.id);
+    const activeClaim = assignments.claims.get(principal.id);
     const agentReplies = (input.annotations ?? []).flatMap(t =>
       (t.messages ?? []).filter(m => m.author === principal.id).map(m => ({ thread: t, message: m })),
     );
-    const activeTask = (input.taskMap?.items ?? []).find(item => {
-      const st = String(item?.state ?? item?.status ?? '');
-      const who = item?.updatedBy ?? item?.author;
-      return who === principal.id && ACTIVE_TASK_STATE_RE.test(st);
-    }) ?? null;
-    const isConnectedLive = Boolean(input.activeConnectionPrincipals?.has(principal.id));
-    const isDisconnected = Boolean(
-      input.disconnectedPrincipals?.has(principal.id)
-      || (principal.expiresAt && Date.parse(principal.expiresAt) <= nowMs),
-    );
+    const grantDiffs = input.grantChangedFiles?.get(principal.id) ?? [];
+    const substantiveReadAndDiskWork = allPrincipalCalls.length > 0 && grantDiffs.length > 0;
+    const activeTask = assignments.declared.get(principal.id);
+    const ended = Boolean(principal.expiresAt && Date.parse(principal.expiresAt) <= nowMs);
+    const isConnectedLive = !ended && Boolean(input.activeConnectionPrincipals?.has(principal.id));
     const isOneshot = Boolean(input.oneshotPrincipals?.has(principal.id));
 
     if (
       cells.length === 0
       && sessionCalls.length === 0
       && !notes
-      && ownedWorkspaces.length === 0
+      && !lastParticipation
       && !activeClaim
       && agentReplies.length === 0
       && !activeTask
+      && !substantiveReadAndDiskWork
     ) {
       continue;
     }
@@ -410,55 +440,55 @@ export function listMcpAgentSessions(input: McpSessionProjectionInput): External
         : null;
     const timestamps: string[] = [
       ...cells.map(cellTimestamp),
-      ...allCalls.map(e => e.at),
-      ...ownedWorkspaces.map(w => w.acknowledgedAt ?? ''),
+      ...sessionCalls.map(e => e.at),
+      ...(substantiveReadAndDiskWork && sessionCalls.length === 0 ? allPrincipalCalls.map(e => e.at) : []),
+      lastParticipation?.at ?? '',
       ...agentReplies.map(r => r.message.at ?? ''),
       ...(addedAt ? [addedAt] : []),
     ].filter(Boolean).sort();
     const lastAt = timestamps.at(-1) ?? nowIso;
-    const lastCall = allCalls.at(-1);
-    const lastCallMs = lastCall ? Date.parse(lastCall.at) : NaN;
-    const recentCall = lastCall?.outcome !== 'rejected' && Number.isFinite(lastCallMs) && nowMs - lastCallMs < EXTERNAL_AGENT_ACTIVE_MS;
-
-    const cellRunning = cells.some(c => c.state === 'queued' || c.state === 'running');
-    const hasCompletedConclusion = Boolean(
+    // Passive probes must neither reopen a settled turn nor extend its elapsed time.
+    const activeCell = cells.find(c => c.state === 'running') ?? cells.find(c => c.state === 'queued');
+    const finished = Boolean(
       notes?.keyResults
-      || agentReplies.length > 0
-      || (cells.length > 0 && !cellRunning && cells.every(c => c.state === 'done' || c.state === 'error')),
+      || agentReplies.length
+      || (cells.length && cells.every(c => c.state === 'done'))
+      || (!isConnectedLive && (substantiveReadAndDiskWork || sessionCalls.some(e => e.method === 'annotation.update' && e.outcome === 'returned'))),
     );
-    const activelyWorking = cellRunning || recentCall || Boolean(activeClaim) || Boolean(activeTask);
+    const state: ExternalSessionSummary['state'] = activeCell || activeClaim || activeTask ? 'running'
+      : cells.at(-1)?.state === 'error' && !finished ? 'failed'
+      : finished ? 'completed' : 'unknown';
 
-    let state: ExternalSessionSummary['state'];
-    if (activelyWorking) {
-      state = 'running';
-    } else if (isConnectedLive) {
-      // A live persistent MCP Agent that has produced a recorded conclusion shows as completed
-      // while remaining visibly `open: { where: 'MCP' }`; one with unfinished work stays `unknown`
-      // rather than falsely pulsing `running` when idle or falsely claiming `completed`.
-      state = hasCompletedConclusion ? 'completed' : 'unknown';
-    } else if (hasCompletedConclusion) {
-      state = 'completed';
-    } else if (isOneshot || isDisconnected || workCalls.length > 0) {
-      // Observed work without a recorded conclusion and without an active connection: keep status honestly unknown.
-      state = 'unknown';
-    } else {
-      state = 'unknown';
-    }
-
-    const maxCursor = allCalls.reduce((m, e) => Math.max(m, e.cursor), 0);
-    const primaryWorkspace = ownedWorkspaces.at(-1);
+    const maxCursor = (sessionCalls.length ? sessionCalls : (substantiveReadAndDiskWork ? allPrincipalCalls : []))
+      .reduce((m, e) => Math.max(m, e.cursor), 0);
+    const primaryWorkspace = lastParticipation?.workspace;
     const claimTitle = activeClaim
       ? (activeClaim.intent?.trim() || String(activeClaim.messages?.[0]?.draft?.text ?? '').replace(/\s+/g, ' ').trim())
       : '';
-    const firstTouchedPath = workCalls
-      .map(e => resolveEntryPath(e, docsById, resourcesByRef, resourcesById))
-      .find((p): p is string => Boolean(p));
-    const fallbackTitle = notes?.title
+    const openHumanThreads = (input.annotations ?? []).filter(t => t.status !== 'resolved');
+    const reviewThread = agentReplies.at(-1)?.thread
+      ?? (substantiveReadAndDiskWork && openHumanThreads.length === 1 ? openHumanThreads[0] : null);
+    const reviewAnchorPath = reviewThread
+      ? resolveThreadAnchorPath(reviewThread, docsById, resourcesByRef, resourcesById)
+      : undefined;
+    const reviewPrompt = reviewThread
+      ? (reviewThread.intent?.trim() || String(reviewThread.messages?.[0]?.draft?.text ?? '').replace(/\s+/g, ' ').trim())
+      : '';
+    const reviewTitle = reviewPrompt
+      ? cut(reviewAnchorPath ? `[${shortFileName(reviewAnchorPath)}] ${reviewPrompt}` : reviewPrompt, 76)
+      : '';
+    const firstTouchedPath = sessionCalls
+      .map(e => resolveEntryPath(e, docsById, resourcesByRef, resourcesById, annotationsById))
+      .find((p): p is string => Boolean(p))
+      ?? grantDiffs[0];
+    const fallbackTitle = activeCell?.purpose?.trim()
       || (claimTitle ? `Sticky note: ${claimTitle}` : '')
-      || String(activeTask?.title ?? activeTask?.label ?? '').trim()
+      || activeTask
+      || notes?.title
       || primaryWorkspace?.title?.trim()
       || primaryWorkspace?.purpose?.trim()
       || cells.at(-1)?.purpose?.trim()
+      || reviewTitle
       || (firstTouchedPath ? `${principal.label || producer} · ${shortFileName(firstTouchedPath)}` : '')
       || `${principal.label || producer} (${isOneshot ? 'CLI' : 'MCP'})`;
     const title = cut(fallbackTitle, 160);
@@ -514,19 +544,32 @@ export function readMcpAgentSession(
     if (c.compositionId && c.title) compTitleById.set(c.compositionId, c.title);
   }
 
+  const annotationsById = new Map<string, McpSessionAnnotationRef>();
+  for (const a of input.annotations ?? []) if (a.annotationId) annotationsById.set(a.annotationId, a);
+  const allPrincipalCalls = input.activityEntries
+    .filter(e => e.principal === principalId)
+    .sort((a, b) => a.at.localeCompare(b.at));
   const cells = input.kernelCells
     .filter(c => c.by === principalId)
     .sort((a, b) => cellTimestamp(a).localeCompare(cellTimestamp(b)));
-  const workCalls = input.activityEntries
-    .filter(e => e.principal === principalId && !isTechnicalRhoMethod(e.method))
-    .sort((a, b) => a.at.localeCompare(b.at));
+  const workCalls = allPrincipalCalls.filter(e => isSessionStartingCall(e.method));
   const notes = parseNotesSessionBody(input.notesText, principalId);
-  const ownedWorkspaces = (input.compositions ?? []).filter(
-    c => c.createdBy === principalId || c.author === principalId,
-  );
+  const primaryWorkspace = latestParticipation(input.compositions ?? []).get(principalId)?.workspace;
   const agentReplies = (input.annotations ?? []).flatMap(t =>
     (t.messages ?? []).filter(m => m.author === principalId).map(m => ({ thread: t, message: m })),
   );
+  const grantDiffs = input.grantChangedFiles?.get(principalId) ?? [];
+  const participatedThreads = (input.annotations ?? []).filter(t =>
+    (t.messages ?? []).some(m => m.author === principalId)
+    || (t.reads ?? []).some(r => r.principal === principalId)
+    || (t.receipts ?? []).some(r => r.author === principalId)
+    || allPrincipalCalls.some(e => e.annotationId && e.annotationId === t.annotationId),
+  );
+  const fallbackOpenThread = !participatedThreads.length && grantDiffs.length > 0 && allPrincipalCalls.some(e => e.method === 'graph.read')
+    ? (input.annotations ?? []).find(t => t.status !== 'resolved')
+    : undefined;
+  const primaryThread = agentReplies.at(-1)?.thread ?? participatedThreads[0] ?? fallbackOpenThread;
+  const primaryAnchorPath = resolveThreadAnchorPath(primaryThread, docsById, resourcesByRef, resourcesById);
 
   const tools: ExternalTool[] = [];
   const resultsMap = new Map<string, ExternalResult>();
@@ -557,10 +600,25 @@ export function readMcpAgentSession(
 
   // 2. Add non-kernel, non-plumbing Rho tool calls with resolved human descriptions and file paths.
   const touchedPaths = new Set<string>();
+  if (primaryAnchorPath && (primaryThread && (workCalls.length > 0 || grantDiffs.length > 0))) {
+    touchedPaths.add(primaryAnchorPath);
+    const readCall = allPrincipalCalls.find(e => e.method === 'annotation.read' || e.method === 'graph.read');
+    if (readCall && tools.length < externalSessionLimits.maxTools) {
+      tools.push({
+        id: `anchor-read-${readCall.cursor}`,
+        at: readCall.at,
+        name: 'read',
+        detail: primaryAnchorPath,
+        output: '',
+        outcome: 'returned',
+        paths: [primaryAnchorPath],
+      });
+    }
+  }
   for (const entry of workCalls) {
     if (entry.method === 'kernel.run') continue;
     if (tools.length >= externalSessionLimits.maxTools) break;
-    const resolvedPath = resolveEntryPath(entry, docsById, resourcesByRef, resourcesById);
+    const resolvedPath = resolveEntryPath(entry, docsById, resourcesByRef, resourcesById, annotationsById);
     if (resolvedPath) touchedPaths.add(resolvedPath);
     const target = resolvedPath
       ? { kind: 'document' as const, path: resolvedPath, label: shortFileName(resolvedPath) }
@@ -593,8 +651,13 @@ export function readMcpAgentSession(
     if (p === 'project-notes.md' || readOnlyCellPaths.has(p) || resultsMap.size >= 64) continue;
     if (!resultsMap.has(p)) resultsMap.set(p, { path: p, toolId: noteToolId });
   }
+  for (const p of grantDiffs) {
+    if (p === 'project-notes.md' || readOnlyCellPaths.has(p) || resultsMap.size >= 64) continue;
+    touchedPaths.add(p);
+    if (!resultsMap.has(p)) resultsMap.set(p, { path: p, toolId: noteToolId });
+  }
 
-  const firstAt = tools[0]?.at ?? summary.lastAt;
+  const firstAt = tools[0]?.at ?? allPrincipalCalls[0]?.at ?? summary.lastAt;
   const endedAt = summary.lastAt;
 
   // 4. Surface recorded analytical method & trade-offs as intermediate messages along the turn.
@@ -616,17 +679,42 @@ export function readMcpAgentSession(
     const text = String(latestReply.message.draft?.text ?? '').trim();
     if (text) replyParts.push(text);
   }
-  const wsName = ownedWorkspaces.at(-1)?.title || ownedWorkspaces.at(-1)?.compositionId;
-  const filesList = [...touchedPaths].slice(0, 4).map(shortFileName).join(', ');
+  if (!replyParts.length && primaryThread?.intent && (primaryThread.receipts ?? []).some(r => r.author === principalId)) {
+    replyParts.push(primaryThread.intent.trim());
+  }
+  const excludedReplyInputs = new Set<string>([
+    ...readOnlyCellPaths,
+    ...(primaryAnchorPath && !grantDiffs.includes(primaryAnchorPath) ? [primaryAnchorPath] : []),
+  ]);
+  if (replyParts.length > 0) {
+    for (const p of extractVerifiedReplyFiles(replyParts.join('\n'), input.existingProjectFiles, excludedReplyInputs)) {
+      if (resultsMap.size >= 64) break;
+      touchedPaths.add(p);
+      if (!resultsMap.has(p)) resultsMap.set(p, { path: p, toolId: noteToolId });
+    }
+  }
+  const wsName = primaryWorkspace?.title || primaryWorkspace?.compositionId;
+  const filesList = [...(grantDiffs.length ? grantDiffs : touchedPaths)].slice(0, 4).map(shortFileName).join(', ');
+  const location = wsName ? ` in workspace “${wsName}”` : '';
+  const files = filesList ? ` (${filesList})` : '';
   const fallbackReply = summary.state === 'running'
-    ? `Working${wsName ? ` in workspace “${wsName}”` : ''}${filesList ? ` (${filesList})` : ''}. Native tool steps outside Rho remain unobserved.`
+    ? `Working${location}${files}. Native tool steps outside Rho remain unobserved.`
     : summary.state === 'unknown'
-      ? `Observed external work${wsName ? ` in workspace “${wsName}”` : ''}${filesList ? ` (${filesList})` : ''}; current external Agent status is unknown.`
-      : `Completed observed work${wsName ? ` in workspace “${wsName}”` : ''}${cells.length ? ` (${cells.length} Notebook cell${cells.length === 1 ? '' : 's'})` : ''}${filesList ? ` · ${filesList}` : ''}.`;
+      ? `Observed external work${location}${files}. No task outcome has been recorded.`
+      : summary.state === 'failed'
+        ? `The notebook cell failed${location}${files}. See its recorded output for details.`
+        : grantDiffs.length > 0
+          ? `Completed external MCP work${location} · modified on disk: ${grantDiffs.slice(0, 6).join(', ')}.`
+          : `Completed observed work${location}${cells.length ? ` (${cells.length} Notebook cell${cells.length === 1 ? '' : 's'})` : ''}${filesList ? ` · ${filesList}` : ''}.`;
   const reply = cut(replyParts.length ? replyParts.join('\n\n') : fallbackReply, externalSessionLimits.maxTextChars);
+  const originalReviewQuestion = primaryThread?.messages?.[0]?.draft?.text?.replace(/\s+/g, ' ').trim() ?? '';
+  const reviewPromptWithAnchor = originalReviewQuestion
+    ? (primaryAnchorPath ? `[${primaryAnchorPath}] ${originalReviewQuestion}` : originalReviewQuestion)
+    : '';
   const cleanPrompt = (
     notes?.question
-    || ownedWorkspaces.at(-1)?.purpose
+    || primaryWorkspace?.purpose
+    || reviewPromptWithAnchor
     || `External session: ${summary.title}`
   ).replace(/\[([^\]\n]+)\]\((?:[^)\n]+)\)/g, '$1');
   const prompt = cut(cleanPrompt, externalSessionLimits.maxTextChars);

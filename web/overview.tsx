@@ -115,6 +115,95 @@ interface Props {
   onFileHistory?: (path: string) => void;
   notesTitles?: ReadonlyMap<string, string>;
 }
+type Review = Extract<RhoOutput<'project.graph.read'>, { claimsOnly: true }>['review'];
+
+function EvidenceReview({ claims, review, onPath, onOpenNotes, onCompareStaleClaim, snapshot }: {
+  claims: ServerClaimSummary[]; review?: Review;
+} & Pick<Props, 'snapshot' | 'onPath' | 'onOpenNotes' | 'onCompareStaleClaim'>) {
+  const choices = claims.filter(c => c.kind === 'choice' && c.choiceStatus !== 'superseded');
+  const findings = claims.filter(c => c.kind === 'finding' && c.choiceStatus !== 'choice-superseded');
+  const conflicts = findings.filter(c => c.consistency?.status === 'conflict');
+  const unchecked = findings.filter(c => c.consistency?.status !== 'conflict' && c.consistency?.verdict !== 'checked-scoped');
+  const stale = claims.filter(c => c.stale);
+  const columns = review?.columns ?? [], scratch = review?.scratch ?? [];
+  const irregularTables = review?.irregularTables ?? [];
+  const narrativeConflicts = review?.narrativeConflicts ?? [];
+  const totalConflictCount = conflicts.length + narrativeConflicts.length;
+  const entries = [...new Set([...conflicts, ...stale, ...choices, ...unchecked])];
+  if (!columns.length && !irregularTables.length && !narrativeConflicts.length && !scratch.length && !entries.length) return null;
+  const file = (path: string) => onPath
+    ? <button key={path} type="button" className="text-button" onClick={() => onPath(path)}>{path}</button>
+    : <code key={path}>{path}</code>;
+  const warning = (c: NonNullable<Review>['columns'][number]) => <div className="review-line" key={JSON.stringify([c.path, c.column])}>
+    <b>{c.column} · {c.kind === 'zero' ? uiText("All {0} values are zero", c.rows) : uiText("All {0} values are missing", c.rows)}</b>
+    {file(c.path)}
+  </div>;
+  const irregularWarning = (it: NonNullable<NonNullable<Review>['irregularTables']>[number]) => {
+    const sample = it.sampleRows.slice(0, 4).map(r => `${r.row} (${r.fields})`).join(', ');
+    return <div className="review-line" key={`irreg:${it.path}`} role="alert">
+      <b>{uiText("CSV column shift · {0} row(s) differ from {1} header columns (rows: {2})", it.irregularRowCount, it.expectedColumns, sample)}</b>
+      {file(it.path)}
+    </div>;
+  };
+  const localizeNarrativeSummary = (raw: string): string => {
+    const m1 = /^Text claims the gap narrowed, but the difference between "([^"]+)" and "([^"]+)" \((.+?)\) widened from ([0-9.]+) \(([^)]+)\) to ([0-9.]+) \(([^)]+)\)\.$/.exec(raw);
+    if (m1) return uiText('Claimed a narrower gap, but “{0}” vs “{1}” ({2}) widened from {3} ({4}) to {5} ({6}).', m1[1], m1[2], m1[3], m1[4], m1[5], m1[6], m1[7]);
+    const m2 = /^Text claims the gap widened, but the difference between "([^"]+)" and "([^"]+)" \((.+?)\) narrowed from ([0-9.]+) \(([^)]+)\) to ([0-9.]+) \(([^)]+)\)\.$/.exec(raw);
+    if (m2) return uiText('Claimed a wider gap, but “{0}” vs “{1}” ({2}) narrowed from {3} ({4}) to {5} ({6}).', m2[1], m2[2], m2[3], m2[4], m2[5], m2[6], m2[7]);
+    const m3 = /^Text claims the gap narrowed, but the stated spread increased from ([0-9.]+) \(([^)]+)\) to ([0-9.]+) \(([^)]+)\)\.$/.exec(raw);
+    if (m3) return uiText('Claimed a narrower gap, but the stated spread widened from {0} ({1}) to {2} ({3}).', m3[1], m3[2], m3[3], m3[4]);
+    const m4 = /^Text claims the gap widened, but the stated spread decreased from ([0-9.]+) \(([^)]+)\) to ([0-9.]+) \(([^)]+)\)\.$/.exec(raw);
+    if (m4) return uiText('Claimed a wider gap, but the stated spread narrowed from {0} ({1}) to {2} ({3}).', m4[1], m4[2], m4[3], m4[4]);
+    const m5 = /^Text claims (male > female|female > male) for ([^,]+(?:, [^,]+)*), contradicting ([^\s]+) \((.+)\)\.$/.exec(raw);
+    if (m5) {
+      const dir = m5[1] === 'male > female' ? uiText('male > female') : uiText('female > male');
+      return uiText('Claimed {0} for {1}, contradicting {2} ({3}).', dir, m5[2], m5[3], m5[4]);
+    }
+    return raw;
+  };
+  const narrativeWarning = (nc: NonNullable<NonNullable<Review>['narrativeConflicts']>[number], idx: number) => (
+    <div className="review-line" key={`nar:${nc.path}:${idx}`} role="alert">
+      <b>{uiText("Text contradicts table values")} · {localizeNarrativeSummary(nc.summary)}</b>
+      {file(nc.path)}
+    </div>
+  );
+  return <section className="overview-review" aria-label={uiText("Review evidence")}>
+    <div className="review-line">
+      <strong>{uiText("Review evidence")}</strong>
+      {!!irregularTables.length && <b>{uiText("Malformed tables · {0}", irregularTables.length)}</b>}
+      {!!totalConflictCount && <b>{uiText("Conflicting values · {0}", totalConflictCount)}</b>}
+      {!!stale.length && <b>{uiText("Earlier evidence · {0}", stale.length)}</b>}
+      {!!unchecked.length && <span>{uiText("Not fully checked · {0}", unchecked.length)}</span>}
+      {!!choices.length && <span>{uiText("Choices to revisit · {0}", choices.length)}</span>}
+      {!!scratch.length && <span>{uiText("Scratch files · {0}", scratch.length)}</span>}
+      {entries.length > 0 && onOpenNotes && <button className="text-button" type="button" onClick={onOpenNotes}>{getLanguage().t.openNotes}</button>}
+    </div>
+    {irregularTables.map(irregularWarning)}
+    {narrativeConflicts.map(narrativeWarning)}
+    {columns.slice(0, 2).map(warning)}
+    {(entries.length > 0 || scratch.length > 0 || columns.length > 2) && <details>
+      <summary>{uiText("Inspect sources and alternatives")}</summary>
+      <p>{uiText("Value checks cover cited data only. Check the assumptions and what would change the choice.")}</p>
+      {columns.slice(2).map(warning)}
+      {scratch.map(path => <div key={path}><code>{path}</code></div>)}
+      {entries.map(c => {
+        const table = c.stale && staleTable(c, snapshot);
+        return <div className="review-entry" key={c.id}>
+          <strong>{c.kind === 'choice' ? (c.choiceStatus === 'deferred' ? uiText("Deferred choice") : uiText("Choice"))
+            : conflicts.includes(c) ? uiText("Conflicting values") : unchecked.includes(c) ? uiText("Not fully checked") : uiText("Finding")}</strong>
+          {c.stale && <b> · {uiText("Earlier evidence")}</b>}
+          <p>{c.text}</p>
+          {!!c.alternatives?.length && <ul>{c.alternatives.map((a, i) => <li key={i}>{a.text} {a.citedPaths.map(file)}</li>)}</ul>}
+          <div className="review-line">
+            {c.paths.map(file)}
+            {table && !table.problem && onCompareStaleClaim && <button type="button" className="text-button" onClick={() => onCompareStaleClaim(c)}>{uiText("Compare changes")}</button>}
+          </div>
+        </div>;
+      })}
+    </details>}
+  </section>;
+}
+
 function OverviewHistoryMenu({ claims, snapshot, onCompare, onFileHistory, onOpenNotes }: {
   claims: readonly ServerClaimSummary[];
   snapshot: WorkspaceSnapshot;
@@ -188,18 +277,24 @@ function OverviewHistoryMenu({ claims, snapshot, onCompare, onFileHistory, onOpe
     </div>
   );
 }
-function ReviewEntry({ review, openCount, onOpen }: { review: RhoOutput<'annotation.read'>; openCount: number; onOpen: () => void }) {
+function ReviewEntry({ review, openCount, awaitingCount, onOpen }: { review: RhoOutput<'annotation.read'>; openCount: number; awaitingCount: number; onOpen: () => void }) {
   const { anchor, messages } = review;
   const subject = anchor.kind === 'table' && anchor.entities?.slice(0, 3).join(', ');
   const path = 'path' in anchor && anchor.path && !anchor.path.startsWith('.rho/') && anchor.path;
-  const title = subject || (path ? path.split('/').at(-1) : null) || messages[0]?.draft.text || uiText("Open review note");
+  const firstPrompt = messages[0]?.draft.text?.replace(/\s+/g, ' ').trim();
+  const title = (path && firstPrompt ? `${path.split('/').at(-1)} · ${firstPrompt}` : null) || subject || (path ? path.split('/').at(-1) : null) || firstPrompt || uiText("Open review note");
+  const heading = awaitingCount > 0
+    ? uiText("{0} review note(s) awaiting human verification", awaitingCount)
+    : openCount === 1
+      ? uiText("1 open review note")
+      : uiText("{0} open review notes", openCount);
   return <button className="resume-review" onClick={onOpen}>
     <span className="resume-symbol"><Icon name="sticky" size={14} /></span>
     <span className="resume-topic">
-      <strong>{openCount} {getLanguage().t.openKey} {openCount === 1 ? 'review note' : 'review notes'}</strong>
+      <strong>{heading}</strong>
       <small>{title}</small>
     </span>
-    <span className="resume-link">{getLanguage().t.openNotes} <Icon name="chevron" size={12} /></span>
+    <span className="resume-link">{uiText("View review note")} <Icon name="chevron" size={12} /></span>
   </button>;
 }
 
@@ -226,25 +321,25 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
   const notebook = useNotebookWork(client, project.id, refreshKey(snapshot, 'kernel.changed'), section === 'overview' && readsKernel);
   const graphRevision = useRef<{ id: string; revision: string } | null>(null);
   const graphSupported = snapshot.catalog.operations.some(o => o.method === 'project.graph.read' && o.state === 'available' && o.authorized);
-  const [staleClaims, setStaleClaims] = useState<ServerClaimSummary[]>([]);
+  const [evidence, setEvidence] = useState<{ id: string; claims: ServerClaimSummary[]; review?: Review } | null>(null);
+  const current = evidence?.id === snapshot.project.id ? evidence : null;
+  const staleClaims = current?.claims.filter(c => c.stale) ?? [];
   const [graphIssues, setGraphIssues] = useState<string[]>([]);
   const issues = [...new Set([...(snapshot.observationIssues ?? []), ...graphIssues])];
   const [graphTruncatedDirs, setGraphTruncatedDirs] = useState<string[] | null>(null);
   useEffect(() => {
-    if (section !== 'overview' || !graphSupported) { graphRevision.current = null; setGraphIssues([]); setStaleClaims([]); setGraphTruncatedDirs(null); return; }
+    if (section !== 'overview' || !graphSupported) { graphRevision.current = null; setGraphIssues([]); setEvidence(null); setGraphTruncatedDirs(null); return; }
     let live = true;
     client.call('project.graph.read', { projectId: snapshot.project.id, claimsOnly: true,
       knownRevision: graphRevision.current?.id === snapshot.project.id ? graphRevision.current.revision : undefined }).then(
       res => {
         if (!live || 'unchanged' in res) return;
         graphRevision.current = { id: snapshot.project.id, revision: res.revision };
-        const proj = res as unknown as { claims?: ServerClaimSummary[]; filesTruncated?: boolean; truncatedDirs?: string[] };
-        const list = Array.isArray(proj?.claims) ? proj.claims.filter(c => c.stale) : [];
         setGraphIssues(res.observationIssues ?? []);
-        setStaleClaims(list);
-        setGraphTruncatedDirs(proj?.filesTruncated ? (Array.isArray(proj.truncatedDirs) ? proj.truncatedDirs : []) : null);
+        setEvidence('claimsOnly' in res ? { id: snapshot.project.id, claims: res.claims as unknown as ServerClaimSummary[], review: res.review } : null);
+        setGraphTruncatedDirs(res.filesTruncated ? res.truncatedDirs ?? [] : null);
       },
-      () => { if (live) { graphRevision.current = null; setGraphIssues([uiText("Work graph unavailable.")]); setStaleClaims([]); setGraphTruncatedDirs(null); } },
+      () => { if (live) { graphRevision.current = null; setGraphIssues([uiText("Work graph unavailable.")]); setEvidence(null); setGraphTruncatedDirs(null); } },
     );
     return () => { live = false; };
   }, [client, project.id, refreshKey(snapshot, ...graphEvents), notesText, section, graphSupported]);
@@ -274,6 +369,9 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
   const openReviews = onReview && snapshot.catalog.operations.some(op =>
     op.method === 'annotation.read' && op.authorized && op.state === 'available')
     ? (snapshot.annotations as unknown as RhoOutput<'annotation.list'>).filter(a => a.status !== 'resolved') : [];
+  const awaitingVerificationCount = openReviews.filter(a =>
+    a.messages.slice(1).some(m => m.author.startsWith('agent:')),
+  ).length;
   const review = openReviews.at(-1);
   const clean = !review && !snapshot.compositions.length && !artifacts.length && !snapshot.taskMap?.question && !snapshot.taskMap?.items.length && !snapshot.conversations?.length && !externalConversations.sessions.length && !hasWork && !notebook.cells && !notebook.problem;
   const settled = !clean || ((runs !== null || !!runsProblem) && rootEntries !== null && notebookRead);
@@ -387,6 +485,8 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
       {issues.length > 1 && <details><summary>{uiText("Other observation limits")}</summary>
         {issues.slice(1).map(issue => <p key={issue}>{issue}</p>)}</details>}
     </div>}
+    {section === 'overview' && current && <EvidenceReview key={current.id} snapshot={snapshot} claims={current.claims} review={current.review}
+      onPath={onPath} onOpenNotes={onOpenNotes} onCompareStaleClaim={onCompareStaleClaim} />}
     {section === 'overview' && workAllowed && <WorkSessions state={work} boarded={boarded} openConversation={onAgent} openActivity={() => onSection('agent')} />}
     {section === 'overview' && (files?.truncated || graphTruncatedDirs !== null) && (
       <div className="overview-truncated-note" role="status">
@@ -414,7 +514,7 @@ export function ProjectOverview({ project, snapshot, client, section, notesText 
       <div className="empty-actions">{nextSteps.map(step => <button key={step.key} className={step.primary ? 'primary' : undefined} onClick={step.run}><Icon name={step.icon} size={17} stroke={1.6} /><span>{step.label}</span></button>)}</div>
     </div>}
     {section === 'overview' && !emptyProject && settled && <>
-      {review && onReview && <ReviewEntry review={review} openCount={openReviews.length} onOpen={() => onReview(review.annotationId)} />}
+      {review && onReview && <ReviewEntry review={review} openCount={openReviews.length} awaitingCount={awaitingVerificationCount} onOpen={() => onReview(review.annotationId)} />}
       {snapshot.taskMap?.question && <div className="project-question"><Icon name="prompt" size={18} /><h2>{snapshot.taskMap.question}</h2></div>}
       {files && sources && (notesText || (!boarded && !figures.length)) && <ProjectGuide compact={boarded || !!figures.length} expanded={guideFirst} files={files} sources={sources} text={notesText}
         onPair={openPair} onOpen={path => onPath ? onPath(path) : void open({ path })}

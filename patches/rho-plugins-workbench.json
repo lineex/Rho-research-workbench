@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "upstream": {
     "repository": "https://github.com/YuLab-SMU/Rho-plugins.git",
-    "commit": "9a3b9878d093cd1583ddf478ea582ec37dcc062a"
+    "commit": "8b2516b22c9e5a5486740224b51351951942e907"
   },
   "patch": "rho-plugins-workbench.patch",
-  "sha256": "9015cd7bf56698767f799d6c5964f1ffbf314cf2c85e12451c0262a3755f605b",
+  "sha256": "0529c08df0c50ef0ed8b7f899852a05056c7a19798499bd9ac1559a94b945433",
   "files": [
     {
       "path": "package-lock.json",
@@ -264,5 +264,5 @@
     }
   ],
   "license": "AGPL-3.0-only",
-  "integratedTree": "dfe2a483e47a680c8332b9ffa4b2474d33fe5beb"
+  "integratedTree": "5b56dfcfe1b6203a0d793bd8a5041e5fd5244d0a"
 }

@@ -1,5 +1,5 @@
 diff --git a/package-lock.json b/package-lock.json
-index a54f03a71bf1616398ee1f88acc2a687741ab2d2..e12562ac5dbb445fecea4b3b6b37be531c1342b4 100644
+index a54f03a..e12562a 100644
 --- a/package-lock.json
 +++ b/package-lock.json
 @@ -21,0 +22 @@
@@ -64,13 +64,13 @@ index a54f03a71bf1616398ee1f88acc2a687741ab2d2..e12562ac5dbb445fecea4b3b6b37be53
 +        "react-dom": "19.3.1"
 +      }
 diff --git a/package.json b/package.json
-index 7ddaff75cb7accbb4f1ca8952d03ac68d04cf62f..e3b02eb3dc01b3c020951b6fb78e712f67b62dfe 100644
+index 7ddaff7..e3b02eb 100644
 --- a/package.json
 +++ b/package.json
 @@ -41,0 +42 @@
 +    "plugins/zotero",
 diff --git a/packages/contracts/src/zh-CN.ts b/packages/contracts/src/zh-CN.ts
-index 6992b46445123aca9e2f8eeb234c09f1ddabe29a..9b7f1cbb8ae23c35f5d3f9baefe68580b160d549 100644
+index 6992b46..9b7f1cb 100644
 --- a/packages/contracts/src/zh-CN.ts
 +++ b/packages/contracts/src/zh-CN.ts
 @@ -2,0 +3,123 @@ export const zhCN = {
@@ -198,13 +198,13 @@ index 6992b46445123aca9e2f8eeb234c09f1ddabe29a..9b7f1cbb8ae23c35f5d3f9baefe68580
 +  "Ghostscript could not render this EPS file.": "Ghostscript 未能渲染此 EPS 文件。",
 +  "Ghostscript returned no EPS preview image.": "Ghostscript 未返回 EPS 预览图。",
 diff --git a/plugins/agent/package.json b/plugins/agent/package.json
-index c28e54142652e2d41054f51c2e740aa7e76d6539..6e45f05876f01f42da0de1cf439a761e4080b61e 100644
+index c28e541..6e45f05 100644
 --- a/plugins/agent/package.json
 +++ b/plugins/agent/package.json
 @@ -22,0 +23 @@
 +    "./activity-formats": "./dist/activity-formats.js",
 diff --git a/plugins/agent/src/acp-command.ts b/plugins/agent/src/acp-command.ts
-index 9d8f745bd3aee06eac6ca0582ed21eda7782e909..94bb604fb88f06bb73807edacc3055ce22cda693 100644
+index 9d8f745..94bb604 100644
 --- a/plugins/agent/src/acp-command.ts
 +++ b/plugins/agent/src/acp-command.ts
 @@ -27,0 +28,8 @@ export function withoutSessionMarkers(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
@@ -229,7 +229,7 @@ index 9d8f745bd3aee06eac6ca0582ed21eda7782e909..94bb604fb88f06bb73807edacc3055ce
 -  const home = windows ? variable('USERPROFILE') : variable('HOME');
 +  const home = variable(env, process.platform === 'win32' ? 'USERPROFILE' : 'HOME');
 diff --git a/plugins/agent/src/activity-artifacts.ts b/plugins/agent/src/activity-artifacts.ts
-index 203dea465bad4a0aed90180048be80b6e41b6e93..b43cba39410aaa6f73245f64d32603f6f89f7f59 100644
+index 203dea4..b43cba3 100644
 --- a/plugins/agent/src/activity-artifacts.ts
 +++ b/plugins/agent/src/activity-artifacts.ts
 @@ -8 +8 @@ const mime: Record<string, string | undefined> = {
@@ -240,7 +240,7 @@ index 203dea465bad4a0aed90180048be80b6e41b6e93..b43cba39410aaa6f73245f64d32603f6
 +  '.tif': 'image/tiff', '.eps': 'application/postscript', '.jpe': 'image/jpeg', '.dib': 'image/bmp',
 diff --git a/plugins/agent/src/activity-formats.ts b/plugins/agent/src/activity-formats.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d000069253a5dd4c515397ef164b5426267c200c
+index 0000000..d000069
 --- /dev/null
 +++ b/plugins/agent/src/activity-formats.ts
 @@ -0,0 +1,18 @@
@@ -263,7 +263,7 @@ index 0000000000000000000000000000000000000000..d000069253a5dd4c515397ef164b5426
 +  return ['csv', 'tsv', 'tab'].includes(extension) || Object.hasOwn(mediaMimeByExtension, extension);
 +}
 diff --git a/plugins/agent/src/contract.ts b/plugins/agent/src/contract.ts
-index bd4e62e5bb40e40286fb1a87839f48aef110f606..e12a862bc2c98586db8b86d01a1740a464a570d7 100644
+index bd4e62e..e12a862 100644
 --- a/plugins/agent/src/contract.ts
 +++ b/plugins/agent/src/contract.ts
 @@ -494,0 +495,2 @@ export const nativeSchemas: Record<string, any> = {
@@ -279,13 +279,13 @@ index bd4e62e5bb40e40286fb1a87839f48aef110f606..e12a862bc2c98586db8b86d01a1740a4
 +                                        "application/postscript",
 +                                        "application/eps",
 diff --git a/plugins/agent/src/ui.tsx b/plugins/agent/src/ui.tsx
-index 9e83beeb56c1d50133e9480c7d57c6bb81282621..04f4546c36a6f3c42f4b3ca58edcea094d0e23be 100644
+index 9e83bee..04f4546 100644
 --- a/plugins/agent/src/ui.tsx
 +++ b/plugins/agent/src/ui.tsx
 @@ -4,0 +5 @@ export { ActivityFeed, type ActivityFeedProps } from './ui-activity.js';
 +export { isActivityCapturePath } from './activity-formats.js';
 diff --git a/plugins/files/src/operations.ts b/plugins/files/src/operations.ts
-index f678438d4512a69d97020e8f5380c60926899108..07f7830c7a6c498196d993c5f9a4f87d05c12aed 100644
+index f678438..07f7830 100644
 --- a/plugins/files/src/operations.ts
 +++ b/plugins/files/src/operations.ts
 @@ -424,0 +425,2 @@ const legacyContracts = {
@@ -295,7 +295,7 @@ index f678438d4512a69d97020e8f5380c60926899108..07f7830c7a6c498196d993c5f9a4f87d
 +                        "application/postscript",
 +                        "application/eps",
 diff --git a/plugins/markdown/src/ui.tsx b/plugins/markdown/src/ui.tsx
-index 7a57e162482d0a5053c797d135915db687100b6d..bd43e06eaa77dd01f425aaae7c03b688d3dd839a 100644
+index 7a57e16..bd43e06 100644
 --- a/plugins/markdown/src/ui.tsx
 +++ b/plugins/markdown/src/ui.tsx
 @@ -43 +43 @@ interface EditorLike {
@@ -465,7 +465,7 @@ index 7a57e162482d0a5053c797d135915db687100b6d..bd43e06eaa77dd01f425aaae7c03b688
 -      : <article ref={setPage} className="rho-md-page" onClick={click} dangerouslySetInnerHTML={{ __html: rendered.html }} />}
 +      : <article ref={setPage} className="rho-md-page" translate="no" onClick={click} dangerouslySetInnerHTML={{ __html: rendered.html }} />}
 diff --git a/plugins/media/package.json b/plugins/media/package.json
-index 8736ad1d8a8a20b033505c34d848410661cf15c1..441f6ac3b125536861f3dbcf5309827296eecb5a 100644
+index 8736ad1..441f6ac 100644
 --- a/plugins/media/package.json
 +++ b/plugins/media/package.json
 @@ -14 +14,2 @@
@@ -483,7 +483,7 @@ index 8736ad1d8a8a20b033505c34d848410661cf15c1..441f6ac3b125536861f3dbcf53098272
 +    "utif": "3.1.0"
 diff --git a/plugins/media/scripts/copy-third-party-notices.mjs b/plugins/media/scripts/copy-third-party-notices.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..75b69fd2e3ca9eebe18b9da2544ef059b99c58cc
+index 0000000..75b69fd
 --- /dev/null
 +++ b/plugins/media/scripts/copy-third-party-notices.mjs
 @@ -0,0 +1,18 @@
@@ -506,7 +506,7 @@ index 0000000000000000000000000000000000000000..75b69fd2e3ca9eebe18b9da2544ef059
 +await cp(path.join(ghostscript, 'THIRD-PARTY-LICENSES'), path.join(ghostscriptOutput, 'THIRD-PARTY-LICENSES'), { recursive: true });
 +await copyFile(path.join(utif, 'LICENSE'), path.join(utifOutput, 'LICENSE'));
 diff --git a/plugins/media/src/contract.ts b/plugins/media/src/contract.ts
-index dc2ad7383a7bdfb2d565fbc8cbfd21a5bd2e64e9..b5ad57ef095047a6af54b3cf5c74762da9573f36 100644
+index dc2ad73..b5ad57e 100644
 --- a/plugins/media/src/contract.ts
 +++ b/plugins/media/src/contract.ts
 @@ -2 +2,2 @@ import { objectSchema as obj, text } from '@rho-workspace/plugin-contracts';
@@ -523,7 +523,7 @@ index dc2ad7383a7bdfb2d565fbc8cbfd21a5bd2e64e9..b5ad57ef095047a6af54b3cf5c74762d
 +export const mimeTypeSchema = { enum: [...mediaMimeTypes] };
 diff --git a/plugins/media/src/formats.ts b/plugins/media/src/formats.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..8b38f570adc41a03ccc91e1fbc7cc3d8ff9c3313
+index 0000000..8b38f57
 --- /dev/null
 +++ b/plugins/media/src/formats.ts
 @@ -0,0 +1,14 @@
@@ -543,7 +543,7 @@ index 0000000000000000000000000000000000000000..8b38f570adc41a03ccc91e1fbc7cc3d8
 +export const isEpsMimeType = (mimeType: string) => mimeType === 'application/postscript' || mimeType === 'application/eps';
 diff --git a/plugins/media/src/ghostscript.d.ts b/plugins/media/src/ghostscript.d.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..0cf747bf6f62aef64f370c5782af67ed7b84e50d
+index 0000000..0cf747b
 --- /dev/null
 +++ b/plugins/media/src/ghostscript.d.ts
 @@ -0,0 +1,9 @@
@@ -558,7 +558,7 @@ index 0000000000000000000000000000000000000000..0cf747bf6f62aef64f370c5782af67ed
 +}
 diff --git a/plugins/media/src/ui-eps.ts b/plugins/media/src/ui-eps.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..b8e6ed4601e77c5669a10560a72d60460ca42320
+index 0000000..b8e6ed4
 --- /dev/null
 +++ b/plugins/media/src/ui-eps.ts
 @@ -0,0 +1,33 @@
@@ -596,7 +596,7 @@ index 0000000000000000000000000000000000000000..b8e6ed4601e77c5669a10560a72d6046
 +  } finally { gs.dispose(); }
 +}
 diff --git a/plugins/media/src/ui-tiff.ts b/plugins/media/src/ui-tiff.ts
-index bb26c6d6beae788fd6c77e211cc801efc4587c9a..2637f78bbf02f618968c9a1ab9f2de9ead828c28 100644
+index bb26c6d..2637f78 100644
 --- a/plugins/media/src/ui-tiff.ts
 +++ b/plugins/media/src/ui-tiff.ts
 @@ -2,0 +3 @@ import { uiText } from '@rho-workspace/plugin-contracts/ui-language';
@@ -632,7 +632,7 @@ index bb26c6d6beae788fd6c77e211cc801efc4587c9a..2637f78bbf02f618968c9a1ab9f2de9e
 -    const data = decode(bytes, { pages: [0] })[0]?.data;
 +    const data = decode(bytes, { pages: [page] })[0]?.data;
 diff --git a/plugins/media/src/ui.tsx b/plugins/media/src/ui.tsx
-index 7f6b634b430995752050906306cd0481cfdaf4b8..3a77c1e216a5ab1f9b3a2594b8b00589ce36252b 100644
+index 7f6b634..3a77c1e 100644
 --- a/plugins/media/src/ui.tsx
 +++ b/plugins/media/src/ui.tsx
 @@ -7,0 +8 @@ import { readWhole, mediaByteBudget, type UiClient, type Ref } from './ui-bytes.
@@ -660,7 +660,7 @@ index 7f6b634b430995752050906306cd0481cfdaf4b8..3a77c1e216a5ab1f9b3a2594b8b00589
 +        } else blob = new Blob([bytes], { type: resolvedMime });
 diff --git a/plugins/media/src/utif.d.ts b/plugins/media/src/utif.d.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..887932cdde35228bde2f00282537556a6520a786
+index 0000000..887932c
 --- /dev/null
 +++ b/plugins/media/src/utif.d.ts
 @@ -0,0 +1,6 @@
@@ -671,14 +671,14 @@ index 0000000000000000000000000000000000000000..887932cdde35228bde2f00282537556a
 +  export function toRGBA8(ifd: Ifd): Uint8Array;
 +}
 diff --git a/plugins/r/src/index.ts b/plugins/r/src/index.ts
-index d9066c31bfe443e18f4703b23247e3d7eebcce9f..5518c818927eb8d506e17ea813a62e219aa4ad9c 100644
+index d9066c3..5518c81 100644
 --- a/plugins/r/src/index.ts
 +++ b/plugins/r/src/index.ts
 @@ -113 +113 @@ export const plugin = { entryVersion: '1.0', id: 'r', package: '@rho-workspace/p
 -  skills: [{ ...rSkill, presentation: skillPresentation }], components: [{ id: 'rho.object', version: '0.2.0', owner: 'rho-plugins.object', bindings: { data: 'object' }, ui: 'unavailable', presentation: viewPresentation, propsSchema: obj({ title: text }) }] };
 +  skills: [{ ...rSkill, presentation: skillPresentation }], components: [{ id: 'rho.r.object.snapshot', version: '1', owner: 'rho-plugins.r', bindings: { data: 'object' }, ui: 'unavailable', presentation: viewPresentation, propsSchema: obj({ title: text }) }] };
 diff --git a/plugins/r/src/operations.ts b/plugins/r/src/operations.ts
-index 31c5cc0c72030b2152c66576b1ac19447adbec14..369f6f4c52d0b4ed8ab1e73d1831a452d1ba288e 100644
+index 31c5cc0..369f6f4 100644
 --- a/plugins/r/src/operations.ts
 +++ b/plugins/r/src/operations.ts
 @@ -422,0 +423,2 @@ export const operationContracts = {
@@ -689,7 +689,7 @@ index 31c5cc0c72030b2152c66576b1ac19447adbec14..369f6f4c52d0b4ed8ab1e73d1831a452
 +                              "application/eps",
 diff --git a/plugins/zotero/LICENSE b/plugins/zotero/LICENSE
 new file mode 100644
-index 0000000000000000000000000000000000000000..0ad25db4bd1d86c452db3f9602ccdbe172438f52
+index 0000000..0ad25db
 --- /dev/null
 +++ b/plugins/zotero/LICENSE
 @@ -0,0 +1,661 @@
@@ -1356,7 +1356,7 @@ index 0000000000000000000000000000000000000000..0ad25db4bd1d86c452db3f9602ccdbe1
 +<https://www.gnu.org/licenses/>.
 diff --git a/plugins/zotero/README.md b/plugins/zotero/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..40e284f4ce8bc926f6dc8971f0c9ff680f8fccbd
+index 0000000..40e284f
 --- /dev/null
 +++ b/plugins/zotero/README.md
 @@ -0,0 +1,13 @@
@@ -1375,7 +1375,7 @@ index 0000000000000000000000000000000000000000..40e284f4ce8bc926f6dc8971f0c9ff68
 +```
 diff --git a/plugins/zotero/package.json b/plugins/zotero/package.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..f3b40957645dea9fe75293199ea01db07ba66b97
+index 0000000..f3b4095
 --- /dev/null
 +++ b/plugins/zotero/package.json
 @@ -0,0 +1,34 @@
@@ -1415,7 +1415,7 @@ index 0000000000000000000000000000000000000000..f3b40957645dea9fe75293199ea01db0
 +}
 diff --git a/plugins/zotero/rho-ui.json b/plugins/zotero/rho-ui.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..5b77309ead669127a8c52412be3d93b4b43924bc
+index 0000000..5b77309
 --- /dev/null
 +++ b/plugins/zotero/rho-ui.json
 @@ -0,0 +1,30 @@
@@ -1451,7 +1451,7 @@ index 0000000000000000000000000000000000000000..5b77309ead669127a8c52412be3d93b4
 +}
 diff --git a/plugins/zotero/src/ui.tsx b/plugins/zotero/src/ui.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..b6f97276bb1b03124bb47bd0d34b144d5f2a479f
+index 0000000..b6f9727
 --- /dev/null
 +++ b/plugins/zotero/src/ui.tsx
 @@ -0,0 +1,471 @@
@@ -1928,7 +1928,7 @@ index 0000000000000000000000000000000000000000..b6f97276bb1b03124bb47bd0d34b144d
 +}
 diff --git a/plugins/zotero/tsconfig.json b/plugins/zotero/tsconfig.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..871f62a59f512312f7947febfd420ac82b9edc9a
+index 0000000..871f62a
 --- /dev/null
 +++ b/plugins/zotero/tsconfig.json
 @@ -0,0 +1,23 @@
@@ -1956,21 +1956,21 @@ index 0000000000000000000000000000000000000000..871f62a59f512312f7947febfd420ac8
 +  ]
 +}
 diff --git a/scripts/build.mjs b/scripts/build.mjs
-index 65bc0162de793707d26eeff5e5fda6cbe7a1d1a6..2a1087b58ec0a04c3b727244ed1649d741686e3d 100644
+index 65bc016..2a1087b 100644
 --- a/scripts/build.mjs
 +++ b/scripts/build.mjs
 @@ -4 +4 @@ import { spawnSync } from 'node:child_process';
 -const folders = ['packages/contracts', ...['documents', 'files', 'r', 'requirements', 'tables', 'media', 'charts', 'agent', 'agent-icons', 'annotations', 'markdown', 'html', 'console', 'kernel', 'figures', 'skills'].map(id => 'plugins/' + id)];
 +const folders = ['packages/contracts', ...['documents', 'files', 'r', 'requirements', 'tables', 'media', 'charts', 'agent', 'agent-icons', 'zotero', 'annotations', 'markdown', 'html', 'console', 'kernel', 'figures', 'skills'].map(id => 'plugins/' + id)];
 diff --git a/scripts/pack.mjs b/scripts/pack.mjs
-index 625976558bbb9f286a592c9d8f36cc15c3958bcc..5dfce450ad2fce140523b20563a1557a526d4f79 100644
+index 6259765..5dfce45 100644
 --- a/scripts/pack.mjs
 +++ b/scripts/pack.mjs
 @@ -8 +8 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 -const ids = ['documents', 'files', 'r', 'requirements', 'tables', 'media', 'charts', 'agent', 'annotations', 'markdown', 'console', 'kernel', 'figures', 'skills'];
 +const ids = ['documents', 'files', 'r', 'requirements', 'tables', 'media', 'charts', 'agent', 'annotations', 'zotero', 'markdown', 'console', 'kernel', 'figures', 'skills'];
 diff --git a/test/activity-api.test.mjs b/test/activity-api.test.mjs
-index 3f25649ed75a3895898b00d8827c9f76e33040bc..f260d71aa71b18880e8f0e59816e6d170d2157f8 100644
+index 3f25649..f260d71 100644
 --- a/test/activity-api.test.mjs
 +++ b/test/activity-api.test.mjs
 @@ -4,0 +5,2 @@ import path from 'node:path';
@@ -2004,7 +2004,7 @@ index 3f25649ed75a3895898b00d8827c9f76e33040bc..f260d71aa71b18880e8f0e59816e6d17
 +    found.add(info.mimeType);
 +  }
 diff --git a/test/activity-observation.test.mjs b/test/activity-observation.test.mjs
-index b43f7deaf636f96f9ade6abc8c39a4bd543d2bf6..3a2734b57370977d7d57ad91bb03e404771d87bc 100644
+index b43f7de..3a2734b 100644
 --- a/test/activity-observation.test.mjs
 +++ b/test/activity-observation.test.mjs
 @@ -73 +73,4 @@ test('artifact scan returns current digests, refuses external roots and skips sy
@@ -2017,7 +2017,7 @@ index b43f7deaf636f96f9ade6abc8c39a4bd543d2bf6..3a2734b57370977d7d57ad91bb03e404
 - await fs.symlink(path.join(temp,'outputs'),path.join(temp,'alias'));
 + await fs.symlink(path.join(temp,'outputs'),path.join(temp,'alias'),dirLink);
 diff --git a/test/agent-acp.test.mjs b/test/agent-acp.test.mjs
-index 489c095d8c5d660ffdf6d9aece3f1b0c6db33c8f..7037e5545c6ad744f78513cb6987a350a34bb232 100644
+index 489c095..7037e55 100644
 --- a/test/agent-acp.test.mjs
 +++ b/test/agent-acp.test.mjs
 @@ -287,0 +288,4 @@ test('a missing client fails the message with its name before the adapter starts
@@ -2031,7 +2031,7 @@ index 489c095d8c5d660ffdf6d9aece3f1b0c6db33c8f..7037e5545c6ad744f78513cb6987a350
 +      assert.deepEqual(installedAcpAgents({ Path: PATH, ...vars }).map(a => a.id), ['hermes', 'opencode']);
 +    }
 diff --git a/test/capture.test.mjs b/test/capture.test.mjs
-index 964c90da970da7ec1f4ae85937c1e6f801436fa6..b9a08e69ed736aebf3fa656246311692ca9fd5d2 100644
+index 964c90d..b9a08e6 100644
 --- a/test/capture.test.mjs
 +++ b/test/capture.test.mjs
 @@ -5,0 +6 @@ import path from 'node:path';
@@ -2046,7 +2046,7 @@ index 964c90da970da7ec1f4ae85937c1e6f801436fa6..b9a08e69ed736aebf3fa656246311692
 +    await assert.rejects(files.capture(linked), e => e.kind === 'scope');
 +  } finally { await fs.rm(outside, { recursive: true, force: true }); }
 diff --git a/test/console.test.mjs b/test/console.test.mjs
-index e91ee887272fe3c68094fc5f82fe323412d849f7..ac0688a2f9e92b88d02871c570b5bd4cee48aa14 100644
+index e91ee88..ac0688a 100644
 --- a/test/console.test.mjs
 +++ b/test/console.test.mjs
 @@ -298,2 +298,4 @@ test('on Windows a terminal is a shell on the console host: it has a size, takes
@@ -2065,7 +2065,7 @@ index e91ee887272fe3c68094fc5f82fe323412d849f7..ac0688a2f9e92b88d02871c570b5bd4c
 -  await showing(host, id, /Reply from 127\.0\.0\.1/);
 +  await showing(host, id, /127\.0\.0\.1[^\n]*TTL=\d+/i);
 diff --git a/test/declared-skills.test.mjs b/test/declared-skills.test.mjs
-index cf1aa47b3f03ce073a0c0b07a7ec791769c070aa..e8b21bf0f00eeafb23e69049e2a6629c543c690a 100644
+index cf1aa47..e8b21bf 100644
 --- a/test/declared-skills.test.mjs
 +++ b/test/declared-skills.test.mjs
 @@ -4,0 +5 @@ import path from 'node:path';
@@ -2077,14 +2077,14 @@ index cf1aa47b3f03ce073a0c0b07a7ec791769c070aa..e8b21bf0f00eeafb23e69049e2a6629c
 -    const module = await import(path.join(root, 'plugins', id, 'dist', 'index.js'));
 +    const module = await import(pathToFileURL(path.join(root, 'plugins', id, 'dist', 'index.js')).href);
 diff --git a/test/documents.test.mjs b/test/documents.test.mjs
-index e3d0729e601667e87c6b7043e7a481b9f76f125c..9a6d088bb5e1de3f2a253fbb708b38e97f5d7c4e 100644
+index e3d0729..9a6d088 100644
 --- a/test/documents.test.mjs
 +++ b/test/documents.test.mjs
 @@ -31 +31 @@ test('shared Unicode buffer, stale concurrency, undo groups, disk conflict and r
 -  await symlink(root, path.join(root, 'linked'));
 +  await symlink(root, path.join(root, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
 diff --git a/test/external-acp.test.mjs b/test/external-acp.test.mjs
-index 325ab443076451b4f663641e7c57c5a5583df1e9..108d9eb8c37e00e71d950aa247c7889d20b201db 100644
+index 325ab44..108d9eb 100644
 --- a/test/external-acp.test.mjs
 +++ b/test/external-acp.test.mjs
 @@ -48 +48 @@ test('external observation refuses other projects, symlink stores and simultaneo
@@ -2092,7 +2092,7 @@ index 325ab443076451b4f663641e7c57c5a5583df1e9..108d9eb8c37e00e71d950aa247c7889d
 +    a.close(); await fs.mkdir(path.join(other, '.rho')); await fs.symlink(path.join(root, '.rho/agent'), path.join(other, '.rho/agent'), process.platform === 'win32' ? 'junction' : 'dir');
 diff --git a/test/fixtures/linked-file.mjs b/test/fixtures/linked-file.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..205c96f05a8577ed87c1f7dc2715e90c86c31915
+index 0000000..205c96f
 --- /dev/null
 +++ b/test/fixtures/linked-file.mjs
 @@ -0,0 +1,21 @@
@@ -2118,7 +2118,7 @@ index 0000000000000000000000000000000000000000..205c96f05a8577ed87c1f7dc2715e90c
 +  return path.relative(root, file).split(path.sep).join('/');
 +}
 diff --git a/test/kernel-explore-code.test.mjs b/test/kernel-explore-code.test.mjs
-index ceda51a608a8846832e57ebb2290281a35251882..7fab91d491b4d670141be45cdefb6322e5d32c25 100644
+index ceda51a..7fab91d 100644
 --- a/test/kernel-explore-code.test.mjs
 +++ b/test/kernel-explore-code.test.mjs
 @@ -38 +38,3 @@ test('the written code reads the table and runs the script in R and Python', asy
@@ -2127,7 +2127,7 @@ index ceda51a608a8846832e57ebb2290281a35251882..7fab91d491b4d670141be45cdefb6322
 +  await fs.writeFile(path.join(dir, 'check.R'), [loadCode(name, 'r', 'fit'), loadCode('fit.tsv', 'r', 'tsv'), sourceCode('made.R', 'r'), 'cat("\\nloaded", nrow(fit), ncol(tsv), made, "\\n")'].join('\n'));
 +  const r = execFileSync(rscript, ['--vanilla', 'check.R'], { cwd: dir, encoding: 'utf8' });
 diff --git a/test/local-skills.test.mjs b/test/local-skills.test.mjs
-index 61c040c321750a62962080b1214fb9dd08335e7b..05c28c33734d1e9bf456c5a0effc4f287b97a122 100644
+index 61c040c..05c28c3 100644
 --- a/test/local-skills.test.mjs
 +++ b/test/local-skills.test.mjs
 @@ -70 +70 @@ test('listLocalAgentSkills & readLocalAgentSkill discover project + user skills
@@ -2137,7 +2137,7 @@ index 61c040c321750a62962080b1214fb9dd08335e7b..05c28c33734d1e9bf456c5a0effc4f28
 -  fs.symlinkSync(path.join(outside, 'escape-skill'), path.join(home, '.claude/skills/escape-skill'));
 +  fs.symlinkSync(path.join(outside, 'escape-skill'), path.join(home, '.claude/skills/escape-skill'), process.platform === 'win32' ? 'junction' : 'dir');
 diff --git a/test/media-ui.test.mjs b/test/media-ui.test.mjs
-index 34d6cd9d6aa67071c34cdbb06dfacb4f06ae60a4..3f6aa1bf0cf87606b39339a453ff1f154bcf10d8 100644
+index 34d6cd9..3f6aa1b 100644
 --- a/test/media-ui.test.mjs
 +++ b/test/media-ui.test.mjs
 @@ -72,0 +73,26 @@ test('Office reader bounds inflated XML even for untrusted sizes and refuses bro
@@ -2168,21 +2168,21 @@ index 34d6cd9d6aa67071c34cdbb06dfacb4f06ae60a4..3f6aa1bf0cf87606b39339a453ff1f15
 +  assert.throws(() => decodeTiffPage(oversized, 0), /40 megapixel/);
 +});
 diff --git a/test/presentation.test.mjs b/test/presentation.test.mjs
-index ab5d7018ae2e099fc7bf3d17fc40534a73ac1383..0bec219773297e107cba23fe5b073e487e44a68f 100644
+index ab5d701..0bec219 100644
 --- a/test/presentation.test.mjs
 +++ b/test/presentation.test.mjs
 @@ -74 +74 @@ const names = {
 -const views = { 'rho.editor': 'Editor', 'rho.object': 'Object', 'rho.table': 'Table', 'rho.scatter': 'Scatter', 'rho.media': 'Media', 'rho.feedback': 'Feedback', 'rho.agent-note': 'Agent note' };
 +const views = { 'rho.editor': 'Editor', 'rho.r.object.snapshot': 'Object', 'rho.table': 'Table', 'rho.scatter': 'Scatter', 'rho.media': 'Media', 'rho.feedback': 'Feedback', 'rho.agent-note': 'Agent note' };
 diff --git a/test/r-observation.test.mjs b/test/r-observation.test.mjs
-index 089e4f1e95cf8ab4dd6df6fafbe4e38f1d70cd0b..78da8fdfb01298a17d95735fdc3a58236eb4f7b0 100644
+index 089e4f1..78da8fd 100644
 --- a/test/r-observation.test.mjs
 +++ b/test/r-observation.test.mjs
 @@ -37 +37 @@ async function fixture(t, limits) {
 -    return p.stdout;
 +    return p.stdout.replace(/\r\n/g, '\n');
 diff --git a/test/resources.test.mjs b/test/resources.test.mjs
-index 6571307f6cfc6e6f01142918de75c54f0eb0cff0..d49734e580429223f960818877af657ad3cc3a69 100644
+index 6571307..d49734e 100644
 --- a/test/resources.test.mjs
 +++ b/test/resources.test.mjs
 @@ -74 +74,10 @@ test('a completion sidecar verifies immutable producer bytes and rejects escapin
@@ -2198,7 +2198,7 @@ index 6571307f6cfc6e6f01142918de75c54f0eb0cff0..d49734e580429223f960818877af657a
 +    await fs.symlink(redirected, output, 'junction');
 +  }
 diff --git a/test/semantic-figures.test.mjs b/test/semantic-figures.test.mjs
-index 0826b8c3b1e1fffc329143ebdc3ae23c6a827d42..4950ea57f022d2f610b88d822967a579a1587394 100644
+index 0826b8c..4950ea5 100644
 --- a/test/semantic-figures.test.mjs
 +++ b/test/semantic-figures.test.mjs
 @@ -5,0 +6 @@ import path from 'node:path';
@@ -2209,7 +2209,7 @@ index 0826b8c3b1e1fffc329143ebdc3ae23c6a827d42..4950ea57f022d2f610b88d822967a579
 +  const linked = await linkedFile(f.root, 'link.rds', path.join(outside, 'private.rds'));
 +  await assert.rejects(run('capture', { adapter: 'ggtree', source: linked }, f.ctx), /leaves the project/);
 diff --git a/test/session-files.test.mjs b/test/session-files.test.mjs
-index 2fef8231010e4377cfb399e881d102d525e25d28..fe279e866ed1f364e26d7d8c0c367c62ce99e572 100644
+index 2fef823..fe279e8 100644
 --- a/test/session-files.test.mjs
 +++ b/test/session-files.test.mjs
 @@ -4,0 +5 @@ import path from 'node:path';
@@ -2223,21 +2223,21 @@ index 2fef8231010e4377cfb399e881d102d525e25d28..fe279e866ed1f364e26d7d8c0c367c62
 -    assert.equal(r.files.find(f => f.path === 'link').state, 'unavailable'); assert.equal(r.files.at(-1).state, 'missing');
 +    assert.equal(r.files.find(f => f.path === linked).state, 'unavailable'); assert.equal(r.files.at(-1).state, 'missing');
 diff --git a/test/skills.test.mjs b/test/skills.test.mjs
-index 47e459228492ed1f0bf5649fe42a555d458de00d..be80e78902b1dac724b691217a73c805f0c7cb85 100644
+index 47e4592..be80e78 100644
 --- a/test/skills.test.mjs
 +++ b/test/skills.test.mjs
 @@ -106 +106 @@ test('size and count limits refuse a change and leave the skill as it was; links
 -  await fs.symlink(outsider, path.join(other, '.claude', 'skills'));
 +  await fs.symlink(outsider, path.join(other, '.claude', 'skills'), process.platform === 'win32' ? 'junction' : 'dir');
 diff --git a/test/source-folders.test.mjs b/test/source-folders.test.mjs
-index 6fb5a7244dce51cd130a641a1973d8c024c901e1..3dfa1aa4c4697a8c2393dac6e957486ae668eb5d 100644
+index 6fb5a72..3dfa1aa 100644
 --- a/test/source-folders.test.mjs
 +++ b/test/source-folders.test.mjs
 @@ -33 +33 @@ test('selected source folders retain distinct files, shared alias buffers and ac
 -    await fs.symlink(b, path.join(a, 'link'));
 +    await fs.symlink(b, path.join(a, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
 diff --git a/test/ui-language.test.mjs b/test/ui-language.test.mjs
-index 067138fa218e17843e4b50f02492dec0c7f4c607..04f6eacf204403bd6913ad6dc7e116a902bde5ce 100644
+index 067138f..04f6eac 100644
 --- a/test/ui-language.test.mjs
 +++ b/test/ui-language.test.mjs
 @@ -23,0 +24,13 @@ test('language is limited to UI labels and exact catalog entries', () => {
@@ -2256,7 +2256,7 @@ index 067138fa218e17843e4b50f02492dec0c7f4c607..04f6eacf204403bd6913ad6dc7e116a9
 +
 diff --git a/test/zotero-ui.test.mjs b/test/zotero-ui.test.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..ed973f483560c42ca5a53b6211ae3da11bfbee88
+index 0000000..ed973f4
 --- /dev/null
 +++ b/test/zotero-ui.test.mjs
 @@ -0,0 +1,58 @@

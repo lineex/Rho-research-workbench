@@ -1,11 +1,12 @@
 import type { HotWorkGraphPorts } from './hot-graph.js';
 import { clipText } from './graph-format.js';
-import { type WorkLayers, type WorkNode, lineFiles, talksOf, flows } from '../work-layers.js';
+import { type WorkLayers, type WorkNode, lineExploration, lineFiles, talksOf, flows } from '../work-layers.js';
 import { redactSecrets } from '@rho-workspace/plugin-agent/native-sessions';
 import { formatCompactPathsLine } from '../project-paths.js';
 import { formatPerspectiveDigestLines } from '../perspective.js';
 import { buildImpactTriage, compactImpactTriage, type CompactTriageOptions, type ImpactTriageReport } from './triage.js';
 import { computeSceneSignals, type CoordinationEvent, type HandoffReceipt, type SceneSignals, type WriteReceipt } from './coordination-store.js';
+import { getIrregularTables, getNarrativeConflicts } from './narrative-check.js';
 import type {
   GraphCoordinationState,
   GraphOverviewCoordination,
@@ -171,7 +172,7 @@ export function formatOverviewCoordinationLines(coord: GraphOverviewCoordination
 export function readOverview(this: Pick<HotWorkGraphPorts,
     'claimSummary' | 'compactPaths' | 'decodeCursor' | 'encodeCursor' | 'filesTruncated'
     | 'layers' | 'notesTotalLines' | 'openNotes' | 'pendingOperations' | 'perspective'
-    | 'projectName' | 'revision' | 'summarizeWorkbookManifest' | 'truncatedDirs'>, limit: number, cursor: string | undefined, cutoff: number, explicitLimit = false): Record<string, unknown> {
+    | 'projectName' | 'revision' | 'scratchFiles' | 'summarizeWorkbookManifest' | 'truncatedDirs'>, limit: number, cursor: string | undefined, cutoff: number, explicitLimit = false): Record<string, unknown> {
   const OVERVIEW_MAX_BYTES = 4096;
   const root = this.layers.nodes.get(this.layers.root)!;
   const allLines = root.children
@@ -217,6 +218,7 @@ export function readOverview(this: Pick<HotWorkGraphPorts,
       ? [l.section.line + 1, (l.section.endLine ?? l.section.line) + 1] as const
       : null;
     const subagentTalks = l.children.filter(cid => this.layers.nodes.get(cid)?.subagent).length;
+    const explore = lineExploration(this.layers, l.id);
     return {
       id: l.id,
       title: clipText(l.title, 72),
@@ -231,6 +233,7 @@ export function readOverview(this: Pick<HotWorkGraphPorts,
       usedCount: lf.used.length,
       madeCount: lf.made.length,
       ...(recentMade.length ? { madeFiles: recentMade } : {}),
+      ...(explore.scratchPaths.length ? { scratchCount: explore.scratchPaths.length } : {}),
       claimCount: lClaims.length,
       staleClaimCount: lClaims.filter(c => c.stale).length,
       ...(notesLines ? { notesLines } : {}),
@@ -377,12 +380,26 @@ export function readOverview(this: Pick<HotWorkGraphPorts,
     for (const c of [...conflicts, ...unknown].slice(0, 2)) {
       topoLines.push('Finding ' + c.consistency!.status + ' · ' + clipText(c.id, 100));
     }
+    const irregularOverviewTables = getIrregularTables(this.layers).slice(0, 4);
+    for (const it of irregularOverviewTables.slice(0, 2)) {
+      const sample = it.sampleRows.slice(0, 4).map(r => `row ${r.row}=${r.fields}`).join(', ');
+      topoLines.push(`⚠ TABLE_ERROR ${it.path}: ${it.irregularRowCount} row(s) != ${it.expectedColumns} header cols (${sample})`);
+    }
+    const narrativeConflicts = getNarrativeConflicts(this.layers).slice(0, 4);
+    for (const nc of narrativeConflicts.slice(0, 2)) {
+      topoLines.push(`⚠ NARRATIVE_CONFLICT ${nc.path}: ${clipText(nc.summary, 140)}`);
+    }
     for (const sc of staleItems.slice(0, maxStale)) {
       topoLines.push(`⚠ ${sc.id}: "${clipText(sc.preview, 64)}" <= ${sc.stalePaths.join(', ')}`);
     }
     const wbManifest = this.summarizeWorkbookManifest(6);
     if (wbManifest) {
       topoLines.push(`  📚 ${clipText(wbManifest.sampleLine, 180)}`);
+    }
+    if (this.scratchFiles.length > 0 && includeMadeInTopo) {
+      const sample = this.scratchFiles.slice(0, 3).join(', ');
+      const more = this.scratchFiles.length > 3 ? ` (+${this.scratchFiles.length - 3})` : '';
+      topoLines.push(`Scratch: ${this.scratchFiles.length} unarchived file(s) (${sample}${more})`);
     }
     const nextCursor = this.encodeCursor(offset + linesSlice.length, orderedLines.length, 'overview');
     const hasPerspectiveAlert = this.perspective.person.connected
@@ -412,6 +429,8 @@ export function readOverview(this: Pick<HotWorkGraphPorts,
       ...(compactCoordination ? { coordination: compactCoordination } : {}),
       ...(this.pendingOperations.length ? { pendingOperations: this.pendingOperations.slice(0, 4) } : {}),
       ...(compactNotes.length ? { openNotes: compactNotes } : {}),
+      ...(irregularOverviewTables.length ? { irregularTables: irregularOverviewTables } : {}),
+      ...(narrativeConflicts.length ? { narrativeConflicts } : {}),
       ...(compactPerspective ? { perspective: compactPerspective } : {}),
       ...(wbManifest ? { workbookManifest: wbManifest } : {}),
       lines: linesSlice,
