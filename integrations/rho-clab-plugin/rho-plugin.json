@@ -167,7 +167,7 @@
     {
       "id": "delegate-team",
       "title": "发起多 Agent 只读协作",
-      "description": "按 Clab 协作模式派发 1–4 个只读（plan 模式）任务：支持多方案对比、独立盲审、分维度评审、跨厂商交叉验证、多视角辩论与并行分工，并自动检查厂商独立性。",
+      "description": "按 Clab 协作模式向 2–4 位 Agent 并行派发只读（plan 模式）协作批次：支持多方案对比、独立盲审、三维度评审、跨厂商交叉验证、多视角辩论与并行分工，并自动检查厂商独立性。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -176,7 +176,7 @@
           "mode": {
             "type": "string",
             "enum": ["compare", "blind-review", "review", "cross-check", "debate", "split"],
-            "description": "协作模式：compare(多方案对比) / blind-review(独立盲审) / review(分维度评审) / cross-check(跨厂商复核) / debate(多视角辩论) / split(并行分工)。compare、blind-review 和 debate 至少需要 2 位成员。"
+            "description": "协作模式：compare(多方案对比) / blind-review(独立盲审) / review(三维度评审) / cross-check(跨厂商复核) / debate(多视角辩论) / split(并行分工)。"
           },
           "prompt": {
             "type": "string",
@@ -461,6 +461,97 @@
             "action": "start",
             "prompt": "系统调研该研究问题的代表性文献与证据缺口。",
             "agents": ["codex", "claude"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "team-chat",
+      "title": "拉起多智能体团队相互沟通（实时群聊编排）",
+      "description": "直接通过 Clab 本地多智能体群聊编排引擎拉起 2–4 位就绪 Agent 组成真实互评团队（支持 debate 正反多轮辩论与裁判收敛、relay 顺序接力互评、leader 主控分工汇总、supervisor 督导验收返工、broadcast 并行对比、dispatch 智能分派），支持轮询每轮发言、查看共享黑板、向同一团队继续追问（send）与中止（stop）。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["start", "send", "poll", "stop", "list"],
+            "description": "操作类型：start(拉起新团队) / send(向已有团队追问或@成员) / poll(轮询最新互评发言与黑板) / stop(中止运行中团队) / list(列出近期团队会话)。"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16000,
+            "description": "团队讨论议题、任务或追问内容（start / send 必填）。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["debate", "relay", "leader", "supervisor", "broadcast", "dispatch"],
+            "default": "debate",
+            "description": "团队互评编排模式：debate(正反两轮互辩+裁判收敛，默认) / relay(顺序接力互评) / leader(主控拆解分工与汇总) / supervisor(督导分工+验收+返工+汇总) / broadcast(并行对比) / dispatch(主控分派汇总)。"
+          },
+          "agents": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 4,
+            "items": {
+              "oneOf": [
+                { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" },
+                {
+                  "type": "object",
+                  "properties": {
+                    "agentId": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,120}$" }
+                  },
+                  "required": ["agentId"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "description": "可选指定 2–4 位参与成员；省略时自动选取本机 Clab 全部已就绪的跨厂商 Agent。"
+          },
+          "teamRunId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "由 start / send 返回的团队运行 ID（poll / stop / send 使用）。"
+          },
+          "sessionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "description": "Clab 群聊会话 ID（send 追问或 poll 查库使用）。"
+          },
+          "title": { "type": "string", "maxLength": 120 },
+          "permission": {
+            "type": "string",
+            "enum": ["default", "plan", "acceptEdits"],
+            "default": "default",
+            "description": "团队权限档位：default(默认推荐，自动保护非只读写入) / plan(只读约束) / acceptEdits(自动编辑)。"
+          },
+          "reasoningEffort": {
+            "type": "string",
+            "enum": ["auto", "low", "medium", "high", "max"],
+            "default": "auto"
+          },
+          "waitMs": {
+            "type": "integer",
+            "minimum": 500,
+            "maximum": 15000,
+            "default": 8000,
+            "description": "本次调用最多等待新进展的毫秒数（500–15000）。"
+          },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 40, "default": 15 },
+          "allProjects": { "type": "boolean", "default": false },
+          "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
+        },
+        "required": ["action"],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "action": "start",
+            "mode": "debate",
+            "prompt": "请各位成员围绕当前研究方案的核心假设展开两轮辩论，最后由裁判收敛共识与风险。"
           }
         ]
       }

@@ -1,13 +1,12 @@
 {
   "name": "rho-plugin-lineex.clab",
-  "version": "1.0.1",
-  "description": "Rho integration for Clab A2A delegation, native ACP conversations, knowledge search and workspace inspection.",
+  "version": "1.0.3",
+  "description": "Best-in-class Rho plugin bridging Rimagination/clab A2A, multi-agent collaboration patterns, knowledge gateway, and local workspace inspection.",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lineex/Rho-research-workbench.git",
-    "directory": "integrations/rho-clab-plugin"
+    "url": "https://github.com/Rimagination/clab"
   },
   "engines": {
     "node": ">=20"

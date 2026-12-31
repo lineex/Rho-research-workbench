@@ -7,12 +7,14 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import {
   buildConfigOptions,
+  detectTeamIntent,
+  executeClabPrompt,
   parseRhoPrompt,
   parseSlashDirective,
   resolveTargetFromConfig,
+  streamClabWorkspaceTurn,
 } from '../lib/acp-bridge.mjs';
-import { GenericAcpConversation } from '../../../../Rho-plugins-integrated/plugins/agent/dist/conversation.js';
-import { fixtureEnv } from './fixture-env.mjs';
+import { GenericAcpConversation } from 'file:///D:/software/Rho/work/Rho-plugins-integrated/plugins/agent/dist/conversation.js';
 
 const acpBin = fileURLToPath(new URL('../bin/clab-acp.mjs', import.meta.url));
 const limits = {
@@ -62,11 +64,168 @@ test('parseSlashDirective parses collaboration, kb, agents, and status directive
     modeOverride: null,
     body: '',
   });
+  assert.deepEqual(parseSlashDirective('/team 讨论架构方案'), {
+    command: 'team',
+    modeOverride: 'debate',
+    body: '讨论架构方案',
+  });
+  assert.deepEqual(parseSlashDirective('/supervisor 拆解并验收'), {
+    command: 'supervisor',
+    modeOverride: 'supervisor',
+    body: '拆解并验收',
+  });
   assert.deepEqual(parseSlashDirective('普通问题'), {
     command: null,
     modeOverride: null,
     body: '普通问题',
   });
+});
+
+test('detectTeamIntent escalates natural-language multi-agent team requests without false positives', () => {
+  assert.equal(detectTeamIntent('请直接拉起一个多智能体的team进行相互沟通，讨论方法学方案'), 'debate');
+  assert.equal(detectTeamIntent('让多个智能体互相讨论一下这个统计模型'), 'debate');
+  assert.equal(detectTeamIntent('组建一个多智能体团队接力互评这份报告'), 'relay');
+  assert.equal(detectTeamIntent('启动多智能体团队督导验收这项重构'), 'supervisor');
+  assert.equal(detectTeamIntent('Launch a multi-agent team to debate this design'), 'debate');
+  assert.equal(detectTeamIntent('帮我解释一下线性回归的假设'), null);
+  assert.equal(detectTeamIntent('Synthesize the causal Inquiry Web for project X'), null);
+});
+
+test('streamClabWorkspaceTurn serializes concurrent parallel runs without interleaving tokens and labels multi-round headers', async () => {
+  const frames = [
+    { type: 'group_init', sessionId: 'gs-1', orchestration: 'broadcast' },
+    { type: 'run_start', runId: 'r1', sessionId: 'gs-1', agentId: 'codex', modelEffective: 'gpt-5.4' },
+    { type: 'run_start', runId: 'r2', sessionId: 'gs-1', agentId: 'deepseek-harness', modelEffective: 'deepseek-r1' },
+    { type: 'block_open', runId: 'r1', block: { id: 'b1', type: 'text', text: 'Codex part 1 ' } },
+    { type: 'block_open', runId: 'r2', block: { id: 'b2', type: 'text', text: 'DeepSeek part 1 ' } },
+    { type: 'block_delta', runId: 'r1', blockId: 'b1', channel: 'text', delta: 'Codex part 2.' },
+    { type: 'block_delta', runId: 'r2', blockId: 'b2', channel: 'text', delta: 'DeepSeek part 2.' },
+    { type: 'turn_done', runId: 'r2', agentId: 'deepseek-harness' },
+    { type: 'turn_done', runId: 'r1', agentId: 'codex' },
+    { type: 'run_start', runId: 'r3', sessionId: 'gs-1', agentId: 'codex', modelEffective: 'gpt-5.4' },
+    { type: 'block_open', runId: 'r3', block: { id: 'b3', type: 'text', text: 'Codex round 2 rebuttal.' } },
+    { type: 'turn_done', runId: 'r3', agentId: 'codex' },
+    { type: 'done' },
+  ];
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(frames.map(f => `data: ${JSON.stringify(f)}\n\n`).join(''));
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  try {
+    const chunks = [];
+    await streamClabWorkspaceTurn({
+      wsConfig: { workspaceUrl: `http://127.0.0.1:${server.address().port}`, workspaceToken: null },
+      endpoint: '/api/group-chat',
+      body: { message: 'test', agentIds: ['codex', 'deepseek-harness'], orchestration: 'broadcast' },
+      signal: new AbortController().signal,
+      isGroup: true,
+      onUpdate: u => { if (u.sessionUpdate === 'agent_message_chunk') chunks.push(u.content.text); },
+      requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+    });
+    const full = chunks.join('');
+    const idxC1 = full.indexOf('Codex part 1 ');
+    const idxC2 = full.indexOf('Codex part 2.');
+    const idxD1 = full.indexOf('DeepSeek part 1 ');
+    const idxD2 = full.indexOf('DeepSeek part 2.');
+    assert.ok(idxC1 >= 0 && idxC2 > idxC1 && idxD1 > idxC2 && idxD2 > idxD1, `Interleaved output:\n${full}`);
+    assert.match(full, /### Codex · `gpt-5\.4` · 第 2 轮/);
+    assert.match(full, /Codex round 2 rebuttal\./);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
+test('natural-language auto-team escalation, group-to-single continuity, and GraphSynthesizer fast path work cleanly', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rho-clab-auto-team-'));
+  const gsDir = path.join(dir, 'graph-synthesizer');
+  await mkdir(gsDir, { recursive: true });
+  const prevAppData = process.env.APPDATA;
+  const prevClabDir = process.env.CLAB_DATA_DIR;
+  process.env.APPDATA = dir;
+  process.env.CLAB_DATA_DIR = dir;
+  await writeFile(path.join(dir, 'harness-token.json'), JSON.stringify({ token: 'mock-token-length-16-plus', port: 42999 }));
+
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const endpoint = new URL(url).pathname;
+    if (endpoint === '/api/agents') {
+      return Response.json({
+        agents: [
+          { id: 'codex', name: 'Codex', vendor: 'OpenAI', status: { availability: 'ready', installed: true }, permissionSupport: { enforced: ['default', 'plan'] } },
+          { id: 'deepseek-harness', name: 'DeepSeek Harness', vendor: 'DeepSeek', status: { availability: 'ready', installed: true }, permissionSupport: { enforced: ['default'] } },
+          { id: 'antigravity', name: 'Antigravity CLI', vendor: 'Google', status: { availability: 'ready', installed: true }, permissionSupport: { enforced: ['default'] } },
+        ],
+      });
+    }
+    if (endpoint === '/api/model-catalog') return Response.json({});
+    const body = JSON.parse(options.body);
+    calls.push({ endpoint, body });
+    const stream = fs => new Response(fs.map(f => `data: ${JSON.stringify(f)}\n\n`).join(''));
+    if (endpoint === '/api/group-chat') {
+      return stream([
+        { type: 'group_init', sessionId: body.sessionId || 'auto-team-sess-1', orchestration: body.orchestration },
+        { type: 'run_start', runId: 'r1', sessionId: 'auto-team-sess-1', agentId: body.agentIds[0] },
+        { type: 'block_open', runId: 'r1', block: { id: 'b1', type: 'text', text: 'Team reply ok.' } },
+        { type: 'turn_done', runId: 'r1', agentId: body.agentIds[0] },
+        { type: 'done' },
+      ]);
+    }
+    return stream([
+      { type: 'run_start', runId: 'd1', sessionId: 'gs-direct-1', agentId: body.agentId },
+      { type: 'block_open', runId: 'd1', block: { id: 'db1', type: 'text', text: 'Fast single reply.' } },
+      { type: 'run_end', runId: 'd1' },
+    ]);
+  });
+
+  t.after(async () => {
+    if (prevAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = prevAppData;
+    if (prevClabDir === undefined) delete process.env.CLAB_DATA_DIR;
+    else process.env.CLAB_DATA_DIR = prevClabDir;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  // 1. Default single-agent session auto-escalates to 3-agent debate on team intent
+  const session = { cwd: dir, config: { model: 'agent:codex', mode: 'direct', permission: 'default', reasoning_effort: 'auto' } };
+  await executeClabPrompt({
+    session,
+    promptBlocks: [{ type: 'text', text: '请拉起一个多智能体team相互沟通：讨论回归模型选择' }],
+    signal: new AbortController().signal,
+    onUpdate() {},
+    requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+  });
+  assert.equal(calls[0].endpoint, '/api/group-chat');
+  assert.equal(calls[0].body.orchestration, 'debate');
+  assert.deepEqual(calls[0].body.agentIds, ['codex', 'deepseek-harness', 'antigravity']);
+  assert.equal(session.groupClabSessionId, 'auto-team-sess-1');
+
+  // 2. Switching to one member of that active team stays in the same Clab group session (no amnesia!)
+  session.config.model = 'agent:antigravity';
+  await executeClabPrompt({
+    session,
+    promptBlocks: [{ type: 'text', text: '继续验证刚才第二点' }],
+    signal: new AbortController().signal,
+    onUpdate() {},
+    requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+  });
+  assert.equal(calls[1].endpoint, '/api/group-chat');
+  assert.equal(calls[1].body.sessionId, 'auto-team-sess-1');
+  assert.deepEqual(calls[1].body.replyTarget, { agentId: 'antigravity' });
+
+  // 3. Rho background GraphSynthesizer stays fast single-agent /api/chat even when model is team:auto
+  const gsSession = { cwd: gsDir, config: { model: 'team:auto', mode: 'direct', permission: 'default', reasoning_effort: 'auto' } };
+  await executeClabPrompt({
+    session: gsSession,
+    promptBlocks: [{ type: 'text', text: 'Synthesize the causal Inquiry Web for workspace alpha' }],
+    signal: new AbortController().signal,
+    onUpdate() {},
+    requestPermission: async () => ({ outcome: { outcome: 'cancelled' } }),
+  });
+  assert.equal(calls[2].endpoint, '/api/chat');
+  assert.equal(calls[2].body.agentId, 'codex');
+  assert.equal(calls[2].body.permissionMode, 'plan');
 });
 
 test('buildConfigOptions & resolveTargetFromConfig construct grouped agents/teams/kb and expand group modes', () => {
@@ -202,7 +361,7 @@ test('clab-acp drives full ACP v1 lifecycle via GenericAcpConversation: inspect,
     'utf8',
   );
 
-  const env = { ...process.env, ...fixtureEnv(temp, clabDir) };
+  const env = { ...process.env, APPDATA: temp, CLAB_DATA_DIR: clabDir };
   let live = null;
   let reloaded = null;
   try {

@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { configPath, run } from '../host.mjs';
-import { isolateConfig } from './fixture-env.mjs';
 
 function startMockA2AServer({ token = 'mock-token-for-test-1234', failAgent = null } = {}) {
   const submitted = [];
@@ -224,7 +223,7 @@ function startMockA2AServer({ token = 'mock-token-for-test-1234', failAgent = nu
   return { server, submitted, canceled, tasks };
 }
 
-test('all 14 operations pass check dry-run mode without disk or network side effects', async () => {
+test('all 15 operations pass check dry-run mode without disk or network side effects', async () => {
   const ctx = { check: true, projectRoot: 'D:\\demo' };
   assert.equal((await run('status', {}, ctx)).dryRun, true);
   assert.equal((await run('sync-local-clab', {}, ctx)).dryRun, true);
@@ -235,6 +234,7 @@ test('all 14 operations pass check dry-run mode without disk or network side eff
     permissionMode: 'plan',
   });
   assert.equal((await run('delegate-team', { mode: 'blind-review', prompt: 'review', agents: ['codex', 'claude'] }, ctx)).dryRun, true);
+  assert.equal((await run('team-chat', { action: 'start', mode: 'debate', prompt: 'debate topic' }, ctx)).dryRun, true);
   assert.equal((await run('task-status', { taskId: 't1' }, ctx)).state, 'working');
   assert.equal((await run('wait-task', { taskId: 't1', timeoutMs: 1000 }, ctx)).state, 'working');
   assert.equal((await run('wait-batch', { batchId: 'b1' }, ctx)).dryRun, true);
@@ -248,7 +248,8 @@ test('all 14 operations pass check dry-run mode without disk or network side eff
 
 test('full A2A flow: status probe, submit-plan, multi-agent delegate-team, wait-batch, list-tasks, cancel-task, and knowledge-query', async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'rho-clab-a2a-'));
-  isolateConfig(t, temp);
+  const previousAppData = process.env.APPDATA;
+  process.env.APPDATA = temp;
 
   const secretToken = 'mock-token-for-test-1234';
   const mock = startMockA2AServer({ token: secretToken, failAgent: 'broken-agent' });
@@ -256,6 +257,8 @@ test('full A2A flow: status probe, submit-plan, multi-agent delegate-team, wait-
   await new Promise(resolve => mock.server.once('listening', resolve));
   t.after(async () => {
     await new Promise(resolve => mock.server.close(resolve));
+    if (previousAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previousAppData;
     await rm(temp, { recursive: true, force: true });
   });
 
@@ -363,8 +366,11 @@ test('full A2A flow: status probe, submit-plan, multi-agent delegate-team, wait-
 
 test('cold-start status and list-agents work cleanly when no config file exists yet', async t => {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'rho-clab-cold-'));
-  isolateConfig(t, temp);
+  const previousAppData = process.env.APPDATA;
+  process.env.APPDATA = temp;
   t.after(async () => {
+    if (previousAppData === undefined) delete process.env.APPDATA;
+    else process.env.APPDATA = previousAppData;
     await rm(temp, { recursive: true, force: true });
   });
 

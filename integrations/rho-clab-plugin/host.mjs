@@ -67,6 +67,13 @@ import {
   recordBatch,
   updateTasksInStore,
 } from './lib/batch-store.mjs';
+import {
+  TEAM_CHAT_MODES,
+  listTeamRuns,
+  pollTeamChat,
+  startOrSendTeamChat,
+  stopTeamChat,
+} from './lib/team-chat.mjs';
 
 export { configPath, validateConfig };
 const pluginVersion = createRequire(import.meta.url)('./package.json').version;
@@ -833,6 +840,45 @@ async function handleDeepResearch(input, context) {
   });
 }
 
+async function handleTeamChat(input, context) {
+  const action = input?.action;
+  if (!['start', 'send', 'poll', 'stop', 'list'].includes(action)) {
+    throw new Error('team-chat 的 action 必须是 start / send / poll / stop / list。');
+  }
+  if ((action === 'start' || action === 'send') && !String(input?.prompt ?? '').trim()) {
+    throw new Error(`team-chat(action="${action}") 必须提供讨论内容 prompt。`);
+  }
+  if (action === 'send' && !String(input?.sessionId ?? '').trim() && !String(input?.teamRunId ?? '').trim()) {
+    throw new Error('team-chat(action="send") 必须提供已有团队的 sessionId 或 teamRunId。');
+  }
+  if (action === 'poll' && !String(input?.teamRunId ?? '').trim() && !String(input?.sessionId ?? '').trim()) {
+    throw new Error('team-chat(action="poll") 必须提供 teamRunId 或 sessionId。');
+  }
+  if (action === 'stop' && !String(input?.teamRunId ?? '').trim()) {
+    throw new Error('team-chat(action="stop") 必须提供 teamRunId。');
+  }
+
+  if (context?.check) {
+    return {
+      dryRun: true,
+      action,
+      orchestration: TEAM_CHAT_MODES.includes(input?.mode) ? input.mode : 'debate',
+      ...(action === 'list' ? { teams: [] } : { teamRunId: 'check-team-run', sessionId: 'check-team-session', status: 'running' }),
+    };
+  }
+
+  if (action === 'list') {
+    const teams = await listTeamRuns({
+      projectRoot: input?.allProjects ? null : context?.projectRoot,
+      limit: input?.limit ?? 15,
+    });
+    return { teams };
+  }
+  if (action === 'poll') return pollTeamChat(input);
+  if (action === 'stop') return stopTeamChat(input);
+  return startOrSendTeamChat(input, context);
+}
+
 export async function run(operation, input = {}, context = {}) {
   switch (operation) {
     case 'status':
@@ -863,6 +909,8 @@ export async function run(operation, input = {}, context = {}) {
       return handleWorkspaceInspect(input, context);
     case 'deep-research':
       return handleDeepResearch(input, context);
+    case 'team-chat':
+      return handleTeamChat(input, context);
     default:
       throw new Error(`Unknown operation: ${operation}`);
   }

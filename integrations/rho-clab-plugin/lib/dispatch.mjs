@@ -3,7 +3,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-const parallelModes = new Set(['dispatch', 'leader', 'broadcast']);
+const parallelModes = new Set(['dispatch', 'leader', 'supervisor', 'broadcast']);
 const independentModes = new Set(['review', 'blind-review', 'ai-cross']);
 
 // A .git directory is not enough: an unborn HEAD cannot supply a worktree.
@@ -104,7 +104,8 @@ export async function planWorkspaceTurn({ target, roster, session, text, checkGi
     // Stay in the existing conversation when possible: a directed reply uses
     // the original transcript without re-entering Clab's task planner.
     if (kind === 'group') notes.push(`本轮由 ${members.get(ids[0]).name} 单独回复。`);
-    if (kind === 'group' && previousGroup && prior.includes(ids[0])) {
+    if (previousGroup && prior.includes(ids[0]) && (kind === 'group' || session.directClabAgentId !== ids[0] || !session.directClabSessionId)) {
+      kind = 'group';
       sessionId = previousGroup;
       replyTarget = { agentId: ids[0] };
       orchestration = 'dispatch';

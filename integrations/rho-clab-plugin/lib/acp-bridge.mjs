@@ -56,6 +56,7 @@ export const CLAB_MODE_OPTIONS = Object.freeze([
   { value: 'debate', name: 'Debate', description: '正反辩论与收敛：多轮质询暴露方案风险' },
   { value: 'relay', name: 'Relay', description: '接力协作：按顺序分工交接推进复杂任务' },
   { value: 'leader', name: 'Leader', description: '主控汇总：由主控拆解任务、调度执行并汇总' },
+  { value: 'supervisor', name: 'Supervisor', description: '督导协作：主控拆解与定验收标准 → 成员执行 → 验收返工 → 汇总' },
 ]);
 
 export const CLAB_PERMISSION_OPTIONS = Object.freeze([
@@ -73,6 +74,7 @@ export const CLAB_EFFORT_OPTIONS = Object.freeze([
 ]);
 
 export const CLAB_SLASH_COMMANDS = Object.freeze([
+  { name: 'team', description: '直接拉起多智能体团队相互沟通辩论（Clab debate）', input: { hint: '输入需要多智能体相互沟通讨论的问题' } },
   { name: 'compare', description: '多 Agent 并行方案对比（Clab broadcast）', input: { hint: '输入要对比的问题或方案' } },
   { name: 'blind-review', description: '跨厂商独立盲审（Clab blind-review）', input: { hint: '粘贴待审文稿或说明待审文件' } },
   { name: 'review', description: '三维度深度评审：事实 / 结构 / 语言（Clab review）', input: { hint: '输入待评审内容' } },
@@ -80,12 +82,14 @@ export const CLAB_SLASH_COMMANDS = Object.freeze([
   { name: 'debate', description: '多 Agent 正反辩论与收敛（Clab debate）', input: { hint: '输入需要权衡的技术/研究决策' } },
   { name: 'relay', description: '多 Agent 接力协作（Clab relay）', input: { hint: '输入需分步接力的任务' } },
   { name: 'leader', description: '主控带队拆解与汇总（Clab leader）', input: { hint: '输入复杂任务目标' } },
+  { name: 'supervisor', description: '督导模式：拆解、验收、返工与汇总（Clab supervisor）', input: { hint: '输入需要严格验收的复杂任务' } },
   { name: 'kb', description: '检索 Clab 本地知识库（论文证据 / 会话 / 记忆）', input: { hint: '输入检索关键词' } },
   { name: 'agents', description: '查看当前 Clab 本机就绪 Agent 名册', input: { hint: '' } },
   { name: 'status', description: '检查 Clab 本地工作区与 A2A 节点连通状态', input: { hint: '' } },
 ]);
 
 const SLASH_TO_MODE = new Map([
+  ['team', 'debate'],
   ['compare', 'broadcast'],
   ['broadcast', 'broadcast'],
   ['blind-review', 'blind-review'],
@@ -95,6 +99,7 @@ const SLASH_TO_MODE = new Map([
   ['debate', 'debate'],
   ['relay', 'relay'],
   ['leader', 'leader'],
+  ['supervisor', 'supervisor'],
   ['dispatch', 'direct'],
 ]);
 
@@ -178,6 +183,30 @@ export function parseSlashDirective(rawText) {
     return { command: cmd, modeOverride: SLASH_TO_MODE.get(cmd), body };
   }
   return { command: null, modeOverride: null, body: text };
+}
+
+/**
+ * Detects explicit natural-language requests to launch an interactive multi-agent
+ * team discussion (e.g. "拉起一个多智能体team相互沟通") so users don't get stuck
+ * with a single agent when the composer is still on default Auto/Direct mode.
+ */
+export function detectTeamIntent(rawText) {
+  const text = String(rawText ?? '').trim();
+  if (!text) return null;
+  const triggers = [
+    /(?:拉起|启动|组建|开启|召集|叫上|组织|创建|新建)[^\n。！？!?]{0,18}(?:多智能体|多\s*agent|智能体团队|agent\s*团队|team|群聊)/i,
+    /(?:多智能体|多\s*agent|几个\s*agent|多个\s*agent|智能体团队|agent\s*团队|多\s*ai)[^\n。！？!?]{0,18}(?:team|团队|相互|互相|讨论|沟通|辩论|互评|协作|交流|头脑风暴|商量|评审)/i,
+    /(?:让|请)[^\n。！？!?]{0,12}(?:多个|几位|几个|各位|多\s*)(?:智能体|agent|模型|成员)[^\n。！？!?]{0,16}(?:相互|互相|一起|共同|轮流|接力)(?:沟通|讨论|辩论|互评|交流|评审|协作)/i,
+    /(?:multi[-\s]?agent|agent\s+team)[^\n.!?]{0,24}(?:team|discuss|debate|communicat|collaborat|talk|review|chat)/i,
+  ];
+  if (!triggers.some(re => re.test(text))) return null;
+  if (/(?:督导|验收|返工|supervisor)/i.test(text)) return 'supervisor';
+  if (/(?:主控|带队|拆解汇总|leader)/i.test(text)) return 'leader';
+  if (/(?:接力|依次|轮流|relay)/i.test(text)) return 'relay';
+  if (/(?:盲审|blind[-\s]?review)/i.test(text)) return 'blind-review';
+  if (/(?:交叉复核|cross[-\s]?check|ai-cross)/i.test(text)) return 'ai-cross';
+  if (/(?:并行对比|多方案对比|compare|broadcast)/i.test(text)) return 'broadcast';
+  return 'debate';
 }
 
 /**
@@ -586,13 +615,16 @@ export async function streamClabWorkspaceTurn({
   const decoder = new TextDecoder();
   let buffer = '';
   let clabSessionId = body.sessionId ?? null;
-  let currentSpeaker = null;
   let printedAnyText = false;
   let noDispatch = false;
   let groupDone = false;
   let executionObserved = false;
   const blocks = new Map();
-  const runAgentNames = new Map();
+  const runState = new Map();
+  const agentRounds = new Map();
+  const queuedRunIds = [];
+  const pendingNotes = [];
+  let streamingRunId = null;
   const permissionTasks = [];
 
   const emitText = (text, messageId = 'clab-msg') => {
@@ -605,14 +637,89 @@ export async function streamClabWorkspaceTurn({
     });
   };
 
-  const ensureGroupSpeakerHeader = (agentId, model) => {
-    if (!isGroup || !agentId) return;
-    const key = `${agentId}:${model || ''}`;
-    if (currentSpeaker === key) return;
-    currentSpeaker = key;
-    const label = displayNameForAgent(agentId);
+  const emitNote = text => {
+    if (!text) return;
+    const prefix = printedAnyText ? '\n\n' : '';
+    emitText(`${prefix}> **Clab**：${text}\n\n`, `clab-note-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  };
+
+  const flushPendingNotes = () => {
+    while (pendingNotes.length > 0) emitNote(pendingNotes.shift());
+  };
+
+  const emitRunHeader = run => {
+    if (!isGroup || !run || run.headerEmitted) return;
+    run.headerEmitted = true;
+    const label = displayNameForAgent(run.agentId);
+    const roundSuffix = run.round > 1 ? ` · 第 ${run.round} 轮` : '';
     const prefix = printedAnyText ? '\n\n---\n\n' : '';
-    emitText(`${prefix}### ${label}${model ? ` · \`${model}\`` : ''}\n\n`, `hdr-${agentId}`);
+    emitText(`${prefix}### ${label}${run.model ? ` · \`${run.model}\`` : ''}${roundSuffix}\n\n`, `hdr-${run.runId}`);
+  };
+
+  const ensureRun = (runId, agentId, model) => {
+    if (!runId) return null;
+    let run = runState.get(runId);
+    if (!run) {
+      const aid = agentId || 'agent';
+      const round = (agentRounds.get(aid) || 0) + 1;
+      agentRounds.set(aid, round);
+      run = {
+        runId,
+        agentId: aid,
+        model: model || '',
+        round,
+        headerEmitted: false,
+        finished: false,
+        bufferedUpdates: [],
+      };
+      runState.set(runId, run);
+      if (isGroup) {
+        if (!streamingRunId) {
+          flushPendingNotes();
+          streamingRunId = runId;
+          emitRunHeader(run);
+        } else if (streamingRunId !== runId) {
+          queuedRunIds.push(runId);
+        }
+      }
+    } else if (model && !run.model) {
+      run.model = model;
+    }
+    return run;
+  };
+
+  const dispatchForRun = (runId, update) => {
+    if (!isGroup || !runId || !runState.has(runId) || runId === streamingRunId) {
+      if (isGroup && runId && runState.has(runId)) emitRunHeader(runState.get(runId));
+      if (update.sessionUpdate === 'agent_message_chunk' && update.content?.text) printedAnyText = true;
+      onUpdate(update);
+      return;
+    }
+    runState.get(runId).bufferedUpdates.push(update);
+  };
+
+  const advanceGroupQueue = (forceAll = false) => {
+    if (!isGroup) return;
+    streamingRunId = null;
+    flushPendingNotes();
+    while (queuedRunIds.length > 0) {
+      const nextId = queuedRunIds.shift();
+      const nextRun = runState.get(nextId);
+      if (!nextRun) continue;
+      streamingRunId = nextId;
+      emitRunHeader(nextRun);
+      for (const u of nextRun.bufferedUpdates) {
+        if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) printedAnyText = true;
+        onUpdate(u);
+      }
+      nextRun.bufferedUpdates.length = 0;
+      if (nextRun.finished || forceAll) {
+        streamingRunId = null;
+        flushPendingNotes();
+        continue;
+      }
+      break;
+    }
   };
 
   const handleFrame = frame => {
@@ -634,40 +741,45 @@ export async function streamClabWorkspaceTurn({
         clabSessionId = frame.sessionId;
         onSessionId?.(clabSessionId);
       }
-      if (frame.runId && frame.agentId) {
-        runAgentNames.set(frame.runId, { agentId: frame.agentId, model: frame.modelEffective || frame.model || '' });
-      }
-      if (isGroup && frame.agentId) {
-        ensureGroupSpeakerHeader(frame.agentId, frame.modelEffective || frame.model || '');
+      if (frame.runId) {
+        ensureRun(frame.runId, frame.agentId || 'agent', frame.modelEffective || frame.model || '');
       }
       return;
     }
 
     if (type === 'group_note' && typeof frame.text === 'string' && frame.text.trim()) {
-      if (frame.text.trim() === '没有符合本轮权限要求的执行成员，未派发任务。') noDispatch = true;
-      const prefix = printedAnyText ? '\n\n' : '';
-      emitText(`${prefix}> **Clab**：${frame.text.trim()}\n\n`, 'clab-note');
+      const noteText = frame.text.trim();
+      if (noteText === '没有符合本轮权限要求的执行成员，未派发任务。') noDispatch = true;
+      if (isGroup && streamingRunId) pendingNotes.push(noteText);
+      else emitNote(noteText);
       return;
     }
 
     if (type === 'block_open' && frame.block) {
       const b = frame.block;
-      blocks.set(b.id, { ...b, runId: frame.runId });
+      const runId = frame.runId || null;
+      blocks.set(b.id, { ...b, runId });
       if (b.type === 'text' && typeof b.text === 'string' && b.text) {
-        if (isGroup && frame.runId && runAgentNames.has(frame.runId)) {
-          const info = runAgentNames.get(frame.runId);
-          ensureGroupSpeakerHeader(info.agentId, info.model);
-        }
-        emitText(b.text, b.id);
+        dispatchForRun(runId, {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: b.id,
+          content: { type: 'text', text: b.text },
+        });
       } else if (b.type === 'note' && typeof b.text === 'string' && b.text.trim()) {
-        const prefix = printedAnyText ? '\n\n' : '';
-        emitText(`${prefix}> ${b.text.trim()}\n\n`, b.id);
+        dispatchForRun(runId, {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: b.id,
+          content: { type: 'text', text: `\n\n> ${b.text.trim()}\n\n` },
+        });
       } else if (b.type === 'error' && typeof b.message === 'string' && b.message.trim()) {
-        const prefix = printedAnyText ? '\n\n' : '';
-        emitText(`${prefix}**Clab 错误**：${redactSecrets(b.message.trim(), [wsConfig.workspaceToken])}\n`, b.id);
+        dispatchForRun(runId, {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: b.id,
+          content: { type: 'text', text: `\n\n**Clab 错误**：${redactSecrets(b.message.trim(), [wsConfig.workspaceToken])}\n` },
+        });
       } else if (b.type === 'tool') {
         const toolCallId = String(b.toolId || b.id);
-        onUpdate({
+        dispatchForRun(runId, {
           sessionUpdate: 'tool_call',
           toolCallId,
           title: String(b.name || 'Clab tool'),
@@ -683,12 +795,13 @@ export async function streamClabWorkspaceTurn({
     if (type === 'block_delta') {
       const b = blocks.get(frame.blockId);
       if (!b) return;
+      const runId = frame.runId || b.runId || null;
       if (b.type === 'text' && frame.channel === 'text' && typeof frame.delta === 'string') {
-        if (isGroup && frame.runId && runAgentNames.has(frame.runId)) {
-          const info = runAgentNames.get(frame.runId);
-          ensureGroupSpeakerHeader(info.agentId, info.model);
-        }
-        emitText(frame.delta, b.id);
+        dispatchForRun(runId, {
+          sessionUpdate: 'agent_message_chunk',
+          messageId: b.id,
+          content: { type: 'text', text: frame.delta },
+        });
       } else if (b.type === 'tool' && frame.channel === 'output' && typeof frame.delta === 'string') {
         b.output = (b.output || '') + frame.delta;
       }
@@ -702,7 +815,7 @@ export async function streamClabWorkspaceTurn({
       if (b.type === 'tool') {
         const toolCallId = String(b.toolId || b.id);
         const status = b.status === 'completed' ? 'completed' : b.status === 'failed' || b.isError ? 'failed' : 'in_progress';
-        onUpdate({
+        dispatchForRun(frame.runId || b.runId || null, {
           sessionUpdate: 'tool_call_update',
           toolCallId,
           title: String(b.name || 'Clab tool'),
@@ -719,7 +832,7 @@ export async function streamClabWorkspaceTurn({
       if (b.type === 'tool') {
         const toolCallId = String(b.toolId || b.id);
         const failed = frame.state === 'error' || frame.state === 'cancelled' || b.isError;
-        onUpdate({
+        dispatchForRun(frame.runId || b.runId || null, {
           sessionUpdate: 'tool_call_update',
           toolCallId,
           title: String(b.name || 'Clab tool'),
@@ -741,7 +854,12 @@ export async function streamClabWorkspaceTurn({
     }
 
     if (type === 'run_end') {
-      if (typeof frame.runId === 'string') activeRunIds.delete(frame.runId);
+      if (typeof frame.runId === 'string') {
+        activeRunIds.delete(frame.runId);
+        const run = runState.get(frame.runId);
+        if (run) run.finished = true;
+        if (isGroup && frame.runId === streamingRunId) advanceGroupQueue(false);
+      }
       if (typeof frame.tokens === 'number' && frame.tokens > 0) {
         onUpdate({
           sessionUpdate: 'usage_update',
@@ -755,6 +873,9 @@ export async function streamClabWorkspaceTurn({
 
     if (type === 'turn_done' && typeof frame.runId === 'string') {
       activeRunIds.delete(frame.runId);
+      const run = runState.get(frame.runId);
+      if (run) run.finished = true;
+      if (isGroup && frame.runId === streamingRunId) advanceGroupQueue(false);
     }
   };
 
@@ -789,6 +910,7 @@ export async function streamClabWorkspaceTurn({
         try { handleFrame(JSON.parse(line.slice(5).trim())); } catch { executionObserved = true; }
       }
     }
+    if (isGroup) advanceGroupQueue(true);
   } catch (err) {
     if (signal.aborted) {
       return { stopReason: 'cancelled', clabSessionId };
@@ -829,6 +951,7 @@ export async function runA2AFallbackTurn({ target, userText, cwd, signal, onUpda
       debate: 'debate',
       relay: 'compare',
       leader: 'compare',
+      supervisor: 'compare',
       dispatch: 'compare',
     };
     const teamMode = modeMap[target.orchestration] || 'compare';
@@ -921,7 +1044,38 @@ export async function executeClabPrompt({
     return { stopReason: 'end_turn' };
   }
 
-  const target = resolveTargetFromConfig(session.config, roster, directive.modeOverride);
+  // Keep Rho's internal background GraphSynthesizer fast and single-agent instead of spawning
+  // redundant multi-agent group chats in `state/graph-synthesizer`.
+  const isInternalGraphSynthesizer =
+    path.basename(session.cwd || '').toLowerCase() === 'graph-synthesizer'
+    && /^Synthesize the causal Inquiry Web\b/i.test(effectiveText);
+  if (isInternalGraphSynthesizer && wsConfig?.workspaceUrl && roster.live) {
+    const pick = roster.readyAgents.find(a => a.id === 'codex') || roster.readyAgents[0];
+    if (pick) {
+      const perm = pick.permissionModes?.includes('plan') ? 'plan' : 'default';
+      const res = await streamClabWorkspaceTurn({
+        wsConfig,
+        endpoint: '/api/chat',
+        isGroup: false,
+        signal,
+        onUpdate,
+        requestPermission,
+        body: {
+          message: effectiveText,
+          cwd: session.cwd,
+          agentId: pick.id,
+          permissionMode: perm,
+        },
+      });
+      return { stopReason: res.stopReason };
+    }
+  }
+
+  const inferredTeamMode = !directive.command && session.config.mode === 'direct'
+    ? detectTeamIntent(effectiveText)
+    : null;
+  const effectiveModeOverride = directive.modeOverride ?? inferredTeamMode;
+  const target = resolveTargetFromConfig(session.config, roster, effectiveModeOverride);
   const systemPrompt = rhoContext
     ? `${rhoContext}\n\n[Clab in Rho] 当前对话运行在 Rho 工作区目录 ${session.cwd} 内，请基于项目实际文件与工具核验结果作答。`
     : undefined;
@@ -933,6 +1087,9 @@ export async function executeClabPrompt({
       sessionUpdate: 'agent_message_chunk', messageId: 'clab-routing',
       content: { type: 'text', text: `> **Clab**：${text}\n\n` },
     });
+    if (inferredTeamMode && route.kind === 'group') {
+      notify(`已自动拉起多智能体团队（${route.ids.map(displayNameForAgent).join(' + ')} · 模式：${route.orchestration}）进行相互沟通。`);
+    }
     if (route.notes.length) notify(route.notes.join(''));
     const common = {
       message: route.message,
