@@ -50,7 +50,8 @@
 | --- | --- |
 | 应用仓库 | `test/record-store.test.mjs` 检查 Windows 上项目移除、租约消失时 SQLite 句柄释放。保留中文优先的双语图文 README、`docs/assets/` 和[微信图文教程](WECHAT-ARTICLE.md)。 |
 | 同级 `Rho-plugins-integrated` | 两组 `patches/rho-plugins-*.patch` 及同名 JSON。工作台补丁包括 Zotero、Markdown、媒体、中文词条、Windows 兼容和测试；R 快照视图 `rho.r.object.snapshot` 与实时对象 `rho.object` 分开。另一组保护 Codex 写入锁判断和 Antigravity 路径处理。 |
-| [独立插件 `lineex.clab` 1.0.1](https://github.com/lineex/Rho-research-workbench/tree/main/integrations/rho-clab-plugin) | 源码在 `integrations/rho-clab-plugin/`，独立安装。新会话的 Skill 提示按复杂度委派，默认只发问题与项目路径，可读项目，写入或执行另行确认。分别检查 A2A 配对、Workspace 连通性和成员登录状态。 |
+| [独立插件 `lineex.clab` 1.0.3](https://github.com/lineex/Rho-research-workbench/tree/main/integrations/rho-clab-plugin) | 源码在 `integrations/rho-clab-plugin/`，独立安装。支持 A2A 只读委派、本机工作区桥接与后台多轮团队讨论（`team-chat`：辩论/接力/主控/督导/并行对比/分派）。新会话的 Skill 提示按复杂度委派，默认只发问题与项目路径，可读项目，写入或执行另行确认。分别检查 A2A 配对、Workspace 连通性和成员登录状态。 |
+| 独立桌面端（Windows `.exe`） | 源码在 `desktop/`，打包脚本在 `scripts/build-win-desktop-release.mjs`。内置 Electron 45.8.2、Node 22.22.3、当前 Rho 工作台及 Windows `rho-core.exe`，不依赖外部浏览器。支持无边框 42px 标题栏、主题与语言同步、本地回环剪贴板与文件导出下载、原生右键菜单、子窗口弹出及服务重启/日志入口。 |
 | Clab 原生对话 | 保留 `bin/`、`lib/acp-bridge.mjs` 和 `lib/dispatch.mjs`。在临时项目复测旧团队仅一人可用时原群定向回复、无 Git 提交时顺序接力、独立评审人数不足时提示，以及断流或审批后不自动重发。迁移源码后更新 ACP 绝对路径。 |
 | Windows 启动环境 | 本地 `Start-Rho.ps1`、`Test-Rho.ps1`、`work/rho-env.ps1`、启动脚本、桌面快捷方式和图标不随主仓库自动安装。检查启动目标、Node、Core、R、Python 和状态目录，分别验证日常工作台和示例。 |
 

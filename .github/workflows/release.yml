@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   find:
-    if: github.event_name == 'push' || inputs.core == 'off'
+    if: github.repository == 'YuLab-SMU/Rho' && (github.event_name == 'push' || inputs.core == 'off')
     name: Find the tested candidate
     runs-on: ubuntu-24.04
     timeout-minutes: 5

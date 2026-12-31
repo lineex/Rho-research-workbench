@@ -43,6 +43,23 @@ const chinese = {
   'Save your work before restarting. Your current service and computations will keep running. Rho Desktop uses the new service the next time it starts one.':
     '请在重启前保存工作。当前服务和计算任务会继续运行。下次由桌面端启动服务时将使用新版本。',
   'Restart to Update': '重启以更新', Later: '稍后',
+  'New Workspace Window': '新建工作区窗口',
+  'Copy Link Address': '复制链接地址',
+  'Open Link Externally': '在外部打开链接',
+  'Toggle Developer Tools': '开发者工具',
+  'Restart Local Service…': '重启本地服务…',
+  'Stop Local Service & Quit…': '停止本地服务并退出…',
+  'Open Service Log': '打开服务日志',
+  'Restart local Rho service?': '重启本地 Rho 服务？',
+  'Save any pending document edits first. Active R and Python sessions are kept running while the Rho service restarts and reconnects.':
+    '请先保存未保存的文档编辑。重启期间已有的 R 和 Python 会话会尽量保留，服务启动后窗口将自动重新连接。',
+  'Restart Service': '重启服务',
+  'Stop local Rho service and quit?': '停止本地 Rho 服务并退出？',
+  'Save pending edits before stopping. Stopping the service closes the local backend for this profile.':
+    '停止前请先保存未保存的编辑。停止服务将关闭当前配置的本地后端。',
+  'Stop & Quit': '停止并退出',
+  'Could not restart the local Rho service.': '无法重启本地 Rho 服务。',
+  'Could not stop the local Rho service.': '无法停止本地 Rho 服务。',
 };
 
 function systemLanguage(tag) {

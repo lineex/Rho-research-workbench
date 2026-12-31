@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -59,7 +59,22 @@ function fixture() {
   }
   async function cleanup() {
     await Promise.all(pending);
-    rmSync(home, { recursive: true, force: true });
+    const remove = path => rmSync(path, { recursive: true, force: true, maxRetries: windows ? 5 : 0, retryDelay: 100 });
+    // Windows input methods can keep their own LocalLow files open after
+    // Electron exits. Always remove the isolated Rho profiles and projects.
+    if (windows && existsSync(join(home, 'AppData', 'LocalLow'))) {
+      for (const entry of readdirSync(home)) if (entry !== 'AppData') remove(join(home, entry));
+      for (const entry of readdirSync(join(home, 'AppData'))) {
+        if (entry !== 'LocalLow') remove(join(home, 'AppData', entry));
+      }
+      try { remove(home); }
+      catch (error) {
+        if (!['EBUSY', 'EPERM'].includes(error.code) || !existsSync(join(home, 'AppData', 'LocalLow'))) throw error;
+        assert.deepEqual(readdirSync(home), ['AppData']);
+        assert.deepEqual(readdirSync(join(home, 'AppData')), ['LocalLow']);
+        console.warn('External Windows input method still holds LocalLow in', home);
+      }
+    } else remove(home);
   }
   return { record, home, env, launch, quit, cleanup, executable, cli, expected: windows ? retained : executable };
 }
@@ -85,9 +100,17 @@ test('only a responding loopback service with the matching lock can supply a win
   assert.equal(place('#project=study&page=studio&workspace=one&pair=x&chrome=companion'), '#project=study&page=studio&workspace=one');
 });
 
-test('the packaged app opens and restores a new folder and leaves its service running', { timeout: 150000 + 2 * firstWindow.timeout }, async t => {
+// The pinned preview (0.5.38) predates WebUI localization. Exercise both
+// its native menus and the complete WebUI bridge against the current CLI.
+for (const current of [false, true]) test(current
+  ? 'the packaged app synchronizes language across windows and reconnects to the current WebUI'
+  : 'the packaged app opens and restores a new folder and leaves its service running', { timeout: 150000 + 2 * firstWindow.timeout }, async t => {
   const { record, home, env, launch, quit, cleanup, executable, cli, expected } = fixture();
-  const run = (...args) => execFileSync(executable, [cli, ...args], { env, cwd: home, encoding: 'utf8' });
+  const legacy = !current && record.rho.version === '0.5.38';
+  const executablePath = current ? process.execPath : executable;
+  const cliPath = current ? resolve('../dist/cli.js') : cli;
+  const versionUnderTest = current ? JSON.parse(readFileSync(resolve('../package.json'))).version : record.rho.version;
+  const run = (...args) => execFileSync(executablePath, [cliPath, ...args], { env, cwd: home, encoding: 'utf8', windowsHide: true });
   const status = () => JSON.parse(run('--status')).status;
   let app;
   t.after(async () => {
@@ -140,6 +163,10 @@ test('the packaged app opens and restores a new folder and leaves its service ru
   for (const tab of [page, child]) {
     assert.equal(await tab.evaluate(() => typeof process === 'undefined' && typeof require === 'undefined'), true);
   }
+  assert.equal(await page.evaluate(async () => {
+    try { await navigator.clipboard.writeText('rho-desktop-e2e-copy'); return true; }
+    catch { return false; }
+  }), true);
   await selectLanguage(app, 'zh-CN');
   for (const tab of [page, child]) await language(tab, legacy ? 'en' : 'zh-CN');
   assert.equal(await child.evaluate(() => typeof window.rhoLanguage?.set), 'function');
@@ -185,7 +212,7 @@ test('the packaged app opens and restores a new folder and leaves its service ru
   await language(restored, 'zh-CN');
   assert.equal(await restored.evaluate(() => localStorage.getItem('rho.language.v1')), 'zh-CN');
   assert.notEqual(status().pid, pid);
-  assert.equal(status().version, versionUnderTest);
+  assert.equal(status().version, record.rho.version);
 });
 
 test('opening a desktop build reuses the compatible CLI service with its own version', { timeout: 120000 + 2 * firstWindow.timeout }, async t => {
