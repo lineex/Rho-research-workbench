@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -29,8 +29,13 @@ async function source(project: Project, relative: string) {
 }
 
 async function powerShell() {
-  const candidates = process.env.RHO_PWSH ? [process.env.RHO_PWSH]
-    : (process.env.PATH ?? '').split(path.delimiter).map(dir => path.join(dir, 'pwsh.exe'));
+  const candidates = [
+    ...(process.env.RHO_PWSH ? [process.env.RHO_PWSH] : []),
+    ...(process.env.PATH ?? '').split(path.delimiter).filter(Boolean).map(dir => path.join(dir, 'pwsh.exe')),
+    'C:\\Program Files\\PowerShell\\7\\pwsh.exe',
+    'C:\\Program Files (x86)\\PowerShell\\7\\pwsh.exe',
+    path.join(homedir(), '.cache', 'codex-runtimes', 'codex-primary-runtime', 'dependencies', 'native', 'powershell', 'pwsh.exe'),
+  ];
   for (const file of candidates) {
     if (path.isAbsolute(file) && path.basename(file).toLowerCase() === 'pwsh.exe' && await fs.stat(file).then(s => s.isFile(), () => false)) return file;
   }

@@ -154,6 +154,7 @@ export interface ShellMainStageProps {
   addMenu: (into?: string, pageId?: string) => ReactNode;
   pageAdd: ReactNode;
   applyWorkspaceTemplate: (template: WorkspaceTemplateInput, createNew?: boolean) => Promise<void>;
+  directDocx: string | null;
   fileOnScreen: SourceItem | undefined;
   sources: Record<SourceRow, SourceItem[]> | null;
   files: ReturnType<typeof useProjectFiles>;
@@ -270,8 +271,8 @@ export function ShellMainStage(p: ShellMainStageProps) {
     );
   }
   if (playback.section === 'file' && routes.shownFile) {
-    return p.fileOnScreen ? <Suspense fallback={<Loading text={uiText("Opening file…")} />}><FilePreview client={conn.client} snapshot={p.snapshot} item={p.fileOnScreen} items={p.sources![routes.shownFile.row]} kind={t[routes.shownFile.row]} principalId={conn.connection.principalId} workspace={routes.sharedWorkspace} onExplore={canExplore(p.snapshot) ? actions.exploreFile : undefined} onHistory={routes.showFileHistory}
-      onMove={item => routes.showFile(routes.shownFile!.row, item)} onStudio={routes.layout} onList={() => routes.showSources(routes.shownFile!.row)} onAbout={routes.about} /></Suspense>
+    return p.fileOnScreen ? <Suspense fallback={<Loading text={uiText("Opening file…")} />}><FilePreview client={conn.client} snapshot={p.snapshot} item={p.fileOnScreen} items={p.directDocx ? [p.fileOnScreen] : (p.sources?.[routes.shownFile.row] ?? [p.fileOnScreen])} kind={t[routes.shownFile.row]} principalId={conn.connection.principalId} workspace={routes.sharedWorkspace} onExplore={canExplore(p.snapshot) ? actions.exploreFile : undefined} onHistory={routes.showFileHistory}
+      onWordCopy={!conn.link ? path => { p.files.refresh(); routes.showPath(path); } : undefined} onMove={item => routes.showFile(routes.shownFile!.row, item)} onStudio={routes.layout} onList={() => routes.showSources(routes.shownFile!.row)} onAbout={routes.about} /></Suspense>
       : !p.sources ? <Loading text={uiText("Reading the project folders…")} />
       : <div className="studio-empty"><span className="empty-symbol"><Icon name="file" size={26} stroke={1.5} /></span><h2>{uiText("This file is no longer in the project")}</h2><p>{routes.shownFile.key.replace(/^\w+:/, '')} {uiText("was not found when the folders were last read. It may have been moved or removed.")}</p><div className="empty-actions"><button onClick={() => routes.showSources(routes.shownFile!.row)}>{uiText("All")} {sourceLabels[routes.shownFile.row].toLowerCase()}</button></div></div>;
   }

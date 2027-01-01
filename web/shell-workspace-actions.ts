@@ -14,6 +14,7 @@ import { address } from './shell-address.js';
 import type { ShellNoticeSetter } from './shell-collab.js';
 import type { shellServices } from './shell-services.js';
 import { tablePath } from './sources.js';
+import { isWordDocument } from './docx.js';
 import { comparisonSource, requestTableCompare, staleTable } from './table-compare-link.js';
 import type { TextRequest } from './table-text.js';
 
@@ -120,6 +121,10 @@ export function useWorkspaceActions({
   async function openIn(workspace: string, target: string | ResourceTarget | ServerFileTarget, into?: string) {
     if (!snapshot) return;
     const path = typeof target === 'string' ? target : target.path;
+    if (!(typeof target !== 'string' && 'server' in target) && isWordDocument(path)) {
+      openLinked(path);
+      return;
+    }
     const request = ++fileNavigationRef.current;
     const current = () => request === fileNavigationRef.current && currentProjectRef.current?.id === snapshot.project.id;
     try {

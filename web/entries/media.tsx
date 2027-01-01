@@ -25,6 +25,7 @@ import { resolveNoteLiveActivity, subscribeStickyFocus } from '../sticky-meta.js
 import { consumePdfPage, subscribePdfPage } from '../shell-routes.js';
 import { ImageZoom, type ImageScale } from './image-zoom.js';
 import { readingStateCache } from './selection.js';
+import { isWordDocument } from '../docx.js';
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -70,12 +71,26 @@ function Media(props: UiViewProps) {
   if (mimeType?.startsWith('application/vnd.openxmlformats-officedocument.')) {
     const local = props.principalId === 'browser:local' && mediaPath && !mediaPath.startsWith('@')
       && props.snapshot.catalog.operations.some(o => o.method === 'project.reveal' && o.authorized && o.state === 'available');
-    return <MediaView errorAction={local && <><button type="button" onClick={async () => {
-      setRevealError('');
-      try { await props.client.call('project.reveal', { projectId: props.projectId }); }
-      catch (error) { setRevealError(error instanceof Error ? error.message : String(error)); }
-    }}>{uiText("Reveal project folder")}</button> {revealError}</>} view={props.view} projectId={props.projectId} client={props.client} active={props.active}
-      maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes} mimeType={mimeType} />;
+    const canOpenWord = Boolean(mediaPath && isWordDocument(mediaPath) && props.shell?.openPath);
+    return <>
+      {props.active && props.headerTarget && canOpenWord && createPortal(
+        <span className="media-controls">
+          <button type="button" className="rho-view-notes-btn" onClick={() => props.shell?.openPath?.(mediaPath!)}>
+            <Icon name="pencil" size={12} /><span>{uiText("Open tracked-changes editor")}</span>
+          </button>
+        </span>,
+        props.headerTarget,
+      )}
+      <MediaView errorAction={<>
+        {canOpenWord && <button type="button" onClick={() => props.shell?.openPath?.(mediaPath!)}>{uiText("Open tracked-changes editor")}</button>}
+        {local && <><button type="button" onClick={async () => {
+          setRevealError('');
+          try { await props.client.call('project.reveal', { projectId: props.projectId }); }
+          catch (error) { setRevealError(error instanceof Error ? error.message : String(error)); }
+        }}>{uiText("Reveal project folder")}</button> {revealError}</>}
+      </>} view={props.view} projectId={props.projectId} client={props.client} active={props.active}
+        maxReadBytes={(props.snapshot.limits.resources as { maxReadBytes?: number } | undefined)?.maxReadBytes} mimeType={mimeType} />
+    </>;
   }
   return <FigureMedia {...props} resource={resource} mediaPath={mediaPath} mimeType={mimeType} />;
 }

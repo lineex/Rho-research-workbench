@@ -9,7 +9,7 @@ import type { Section, SourceRow } from './project.js';
 import { studioViewId } from './process-context.js';
 import { type Language, addNewNotebook, addProjectNotebook, notebookNames, type SessionView, type Tool } from './explore.js';
 import { sourceRowOrder, type SourceItem } from './sources.js';
-import { isDocxDocument } from './docx.js';
+import { isWordDocument } from './docx.js';
 import { askCell } from '@rho-workspace/plugin-kernel/ui-light';
 import { workAgent, workSessions, MCP_SESSION_WHERE } from '../src/external-work.js';
 import type { useProjectPanels, useShellConnection, useStudioPlayback } from './shell-state.js';
@@ -385,10 +385,9 @@ export function useShellRoutes(opts: {
   function showVariables() { if (envRef.current.arrangeable && envRef.current.sessions) envRef.current.sessionViewOnPage(sharedWorkspace(), 'variables'); else showSection('notebook'); }
   function showSources(next: SourceRow) { if (envRef.current.arrangeable) { setFilesFilter(next); envRef.current.toolOnPage(sharedWorkspace(), 'files'); } else { setCategory(next); showSection('sources'); } }
   function showFile(row: SourceRow, item: SourceItem) {
-    // DOCX has a dedicated in-app editor and must stay in the file preview route.
-    // The generic workspace placer intentionally has no DOCX owner component, so
-    // sending it through openIn would silently leave the user on the current page.
-    if (isDocxDocument(item.path) || !envRef.current.arrangeable) {
+    // Word documents (.docx / .doc) have a dedicated tracked-changes editor / converter
+    // and must stay in the file preview route rather than generic Studio media views.
+    if (isWordDocument(item.path) || !envRef.current.arrangeable) {
       setShownFile({ row, key: item.key }); setCategory(row); showSection('file');
     } else void envRef.current.openIn(sharedWorkspace(), item.resource ?? item.path);
   }
@@ -413,13 +412,16 @@ export function useShellRoutes(opts: {
   function showPath(rawPath: string, options?: { page?: number }) {
     const { path, page } = parsePdfPathAndPage(rawPath, options?.page);
     if (isPdfPath(path)) { void openPdfPath(sharedWorkspace(), path, page); return; }
-    // DOCX is rendered by the dedicated file-preview editor rather than a
-    // Studio composition (there is no generic DOCX owner component).
-    if (isDocxDocument(path)) {
+    // Word documents (.docx / .doc) open in the dedicated tracked-changes editor /
+    // converter rather than a Studio composition. Keep the direct-docx fallback so
+    // linked, newly converted (.rho.docx), or out-of-walk files always open cleanly.
+    if (isWordDocument(path)) {
       for (const row of sourceRowOrder) {
         const item = envRef.current.sources?.[row]?.find(entry => entry.path === path);
         if (item) { showFile(row, item); return; }
       }
+      setShownFile({ row: 'notes', key: 'direct-docx:' + path }); setCategory('notes'); showSection('file');
+      return;
     }
     if (envRef.current.arrangeable) { void envRef.current.openIn(sharedWorkspace(), path); return; }
     for (const row of sourceRowOrder) {
@@ -433,6 +435,7 @@ export function useShellRoutes(opts: {
   function openLinked(rawPath: string, options?: { page?: number }) {
     const here = studioOpen ? composition?.compositionId ?? compositionId : '';
     const { path, page } = parsePdfPathAndPage(rawPath, options?.page);
+    if (isWordDocument(path)) { showPath(path); return; }
     if (isPdfPath(path)) {
       const workspaceId = here && here !== draftAgentWorkspace && !processConversation(here) ? here : sharedWorkspace();
       void openPdfPath(workspaceId, path, page);

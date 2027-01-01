@@ -135,7 +135,7 @@ export async function viewFor(client: BrowserClient, snapshot: WorkspaceSnapshot
   }
   const path = target;
   const projectId = snapshot.project.id, title = path.split('/').at(-1) ?? path;
-  if (/\.docx$/i.test(path)) return null;
+  if (/\.docx?$/i.test(path)) return null;
   if (capturable(path) && canCapture(snapshot)) {
     const resource = await client.call('agent.activity.capture', { projectId, path });
     const owner = component(snapshot, resource.kind === 'table' ? 'rho.table' : 'rho.media')!;

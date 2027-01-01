@@ -38,6 +38,13 @@ function LegacyWord({ client, projectId, path, open }: {
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const copy = path.slice(0, -4) + '.rho.docx';
+  useEffect(() => {
+    if (!open || path.startsWith('@')) return;
+    let live = true;
+    setExists(false);
+    void client.docxStatus(projectId, copy).then(() => { if (live) setExists(true); }, () => {});
+    return () => { live = false; };
+  }, [client, projectId, copy, open, path]);
   async function convert() {
     if (!open || busy || !window.confirm(uiText("Only convert trusted files. Open {0} in desktop Word with macros disabled and create {1}?", path, copy))) return;
     setBusy(true); setProblem('');

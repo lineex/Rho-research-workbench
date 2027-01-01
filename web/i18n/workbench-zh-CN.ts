@@ -2877,6 +2877,7 @@ export const zhCN = {
   "Open each file separately to inspect it.": "请逐个打开文件进行检查。",
   "Open elsewhere": "在其他窗口打开",
   "Open existing DOCX copy": "打开现有 DOCX 副本",
+  "Open tracked-changes editor": "打开修订留痕编辑器",
   "Open figure": "打开图形",
   "Open file": "打开文件",
   "Open Files": "打开文件",

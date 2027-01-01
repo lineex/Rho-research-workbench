@@ -28,7 +28,7 @@ import { refreshKey } from '../src/observation.js';
 import { projectName as name, ProjectSheet } from './home.js';
 import { isDocumentImeCancelBlocked } from './platform.js';
 import { toolOn, canExplore, notebookOn, sessionViewOn } from './explore.js';
-import { type SourceItem, useProjectFiles, useProjectManuscript, sourceRowOrder, sourceItems } from './sources.js';
+import { type SourceItem, useProjectFiles, useProjectManuscript, sourceRowOrder, sourceItems, folderName } from './sources.js';
 import { isWordDocument } from './docx.js';
 import { useExternalConversations, ExternalConversationsContext } from './external-conversations.js';
 import { useServerSources, type StudioTools, StudioToolsContext } from './studio-tools-context.js';
@@ -314,7 +314,12 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
   const openFileHistoryRef = useRef<(path: string) => void>(() => undefined); openFileHistoryRef.current = showFileHistory;
   const shell = useMemo(() => shellServices(client, () => shellNow.current, path => linkedRef.current(path), (id, anchor) => reviewNavigation.current(id, anchor), ask => askFigure.current(ask), dataset => openFigureTable.current(dataset), claim => compareStaleClaimRef.current(claim),
     link ? undefined : (id, message) => draftAgent.current(id, message), path => openFileHistoryRef.current(path)), [client, link]);
-  const fileOnScreen = section === 'file' && shownFile ? sources?.[shownFile.row].find(item => item.key === shownFile.key) : undefined;
+  const directDocx = section === 'file' && shownFile?.key.startsWith('direct-docx:') ? shownFile.key.slice('direct-docx:'.length) : null;
+  const fileOnScreen: SourceItem | undefined = section === 'file' && shownFile
+    ? directDocx && project
+      ? { key: shownFile.key, path: directDocx, name: directDocx.split('/').at(-1)!, folder: folderName(directDocx, project), bytes: null, category: null }
+      : sources?.[shownFile.row].find(item => item.key === shownFile.key)
+    : undefined;
   const here = screen === 'plugins' ? 'plugins' : screen !== 'project' ? '' : studioOpen ? 'studio:' + (composition?.compositionId ?? compositionId) : section === 'app' && apps.activeAppId ? 'app:' + apps.activeAppId : section === 'sources' ? 'sources:' + category : section === 'file' && shownFile ? 'file:' + shownFile.row + ':' + shownFile.key : section === 'documents' ? 'files' : section === 'agent' ? 'agents' : section;
   const openConversation = (id: string) => { setSelectedConversation(id); setAgentOpen(true); setContext(false); };
   const showAgentActivity = () => { if (arrangeable) toolOnPage(sharedWorkspace(), 'agents'); else showAgentPage('conversations'); };
@@ -332,7 +337,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
       sessions={!sessions ? 'unavailable' : sessionViewOn('sessions', targetViews) ? 'present' : 'absent'} variables={!sessions ? 'unavailable' : sessionViewOn('variables', targetViews) ? 'present' : 'absent'} plots={!sessions ? 'unavailable' : sessionViewOn('plots', targetViews) ? 'present' : 'absent'} flow={!sessions ? 'unavailable' : sessionViewOn('flow', targetViews) ? 'present' : 'absent'}
       servers={!sessions ? 'unavailable' : sessionViewOn('servers', targetViews) ? 'present' : 'absent'}
       console={toolOn('console', targetViews) ? 'present' : 'absent'} files={toolOn('files', targetViews) ? 'present' : 'absent'} agents={toolOn('agents', targetViews) ? 'present' : 'absent'} onTool={tool => { if (tool === 'files') { setFilesFilter('all'); toolOnPage(pageId, tool, into); } else if (tool === 'console' && toolOn('console', targetViews)) newTerminalOnPage(pageId, into); else toolOnPage(pageId, tool, into); }}
-      onNotebook={() => notebookOn(targetViews) ? newNotebookOnPage(pageId, into) : notebookOnPage(pageId, into)} onSessionView={kind => sessionViewOnPage(pageId, kind, into)} onFile={path => openIn(pageId, path, into)} onAll={row => { setFilesFilter(row); toolOnPage(pageId, 'files', into); }} /></Suspense>;
+      onNotebook={() => notebookOn(targetViews) ? newNotebookOnPage(pageId, into) : notebookOnPage(pageId, into)} onSessionView={kind => sessionViewOnPage(pageId, kind, into)} onFile={path => isWordDocument(path) ? showPath(path) : openIn(pageId, path, into)} onAll={row => { setFilesFilter(row); toolOnPage(pageId, 'files', into); }} /></Suspense>;
   };
   const pageAdd = addMenu();
   const inProject = !!project && screen !== 'home' && screen !== 'processes';
@@ -624,7 +629,7 @@ function App({ initialLink, linkNotice }: { initialLink: BrowserConnection | nul
                 arrangeable={arrangeable} sessions={sessions} studioAgents={studioAgents} agentSessions={agentSessions} agentNow={agentNow}
                 followingHere={followingHere} presences={presences} prepared={prepared} setPrepared={setPrepared}
                 setLayoutCommands={setLayoutCommands} setLayoutGallery={setLayoutGallery} addMenu={addMenu} pageAdd={pageAdd}
-                applyWorkspaceTemplate={applyWorkspaceTemplate} fileOnScreen={fileOnScreen} sources={sources} files={files}
+                applyWorkspaceTemplate={applyWorkspaceTemplate} directDocx={directDocx} fileOnScreen={fileOnScreen} sources={sources} files={files}
                 values={values} notes={notes} notebookForm={notebookForm} setNotebookForm={setNotebookForm} shell={shell}
                 hasPlugin={hasPlugin} remoteRefresh={() => remote.refresh()} removeProject={removeProject}
                 openConversation={openConversation} showAgentActivity={showAgentActivity} toggleConnect={toggleConnect}
