@@ -12,14 +12,15 @@
  */
 
 import fs from 'node:fs/promises';
-import { displayNameForAgent, resolveAgentVendor } from '../lib/catalog.mjs';
+import { displayNameForAgent, formatModelLabel, resolveAgentVendor } from '../lib/catalog.mjs';
 import {
   atomicWriteJson,
   loadOptionalWorkspaceConfig,
   redactSecrets,
 } from '../lib/config.mjs';
-import { discoverLocalAcpAgents } from '../lib/local-acp.mjs';
+import { discoverLocalAcpAgents, runLocalAcpTurn } from '../lib/local-acp.mjs';
 import { runStandaloneTeam } from '../lib/standalone-orchestrator.mjs';
+import { normalizeContinuousMode, resolveMaxContinuousCycles, runContinuousTaskLoop } from '../lib/continuous-loop.mjs';
 
 const stateFile = process.argv[2];
 if (!stateFile) process.exit(2);
@@ -113,7 +114,7 @@ async function main() {
         agentId: agentId || 'unknown',
         displayName: displayNameForAgent(agentId || 'unknown'),
         vendor: resolveAgentVendor(agentId || 'unknown', model),
-        model: model || null,
+        model: formatModelLabel(model) || null,
         round: Number.isInteger(meta.round) && meta.round > 0 ? meta.round : count,
         phase: typeof meta.phase === 'string' && meta.phase ? meta.phase : null,
         status: 'running',
@@ -264,6 +265,11 @@ async function main() {
       const turn = runId ? turnByRunId.get(runId) : null;
       if (turn) {
         turn.status = frame.status === 'error' ? 'failed' : frame.status === 'aborted' ? 'stopped' : 'completed';
+        if (typeof frame.firstTextMs === 'number') turn.firstTextMs = frame.firstTextMs;
+        if (typeof frame.tokensPerSecond === 'number') turn.tokensPerSecond = frame.tokensPerSecond;
+        if (typeof frame.tokens === 'number' && frame.tokens > 0) turn.tokens = frame.tokens;
+        if (frame.recovered) turn.recovered = true;
+        if (frame.failoverFrom) turn.failoverFrom = frame.failoverFrom;
         turn.endedAt = new Date().toISOString();
         dirty = true;
       }
@@ -288,24 +294,79 @@ async function main() {
       if (finalAgents.length === 0) {
         throw new Error('内置独立多智能体引擎未发现本机可用的 ACP CLI（Codex / Antigravity / DeepSeek Harness / Gemini）。');
       }
-      await runStandaloneTeam({
-        agents: finalAgents,
-        orchestration: state.orchestration || 'discussion',
-        prompt: requestBody.message,
-        title: state.title,
-        cwd: state.projectRoot || process.cwd(),
-        permissionMode: state.permissionMode || 'default',
-        readOnlyGuard: Boolean(state.readOnlyGuard),
-        reasoningEffort: requestBody.reasoningEffort || 'auto',
-        maxTurns: requestBody.maxTurns ?? null,
-        sessionId: state.sessionId || requestBody.sessionId || null,
-        teamRunId: state.teamRunId,
-        signal: ac.signal,
-        onFrame: frame => {
-          handleFrame(frame);
-          void flush(false);
-        },
-      });
+      const continuousMode = normalizeContinuousMode(
+        state.continuousMode || requestBody.continuousMode || 'off',
+        { reasoningEffort: requestBody.reasoningEffort || 'auto', permissionMode: state.permissionMode || 'default' },
+      );
+      const runTeamCycle = async (promptText, cycleAutoVerify) => {
+        const res = await runStandaloneTeam({
+          agents: finalAgents,
+          orchestration: state.orchestration || 'discussion',
+          prompt: promptText,
+          title: state.title,
+          cwd: state.projectRoot || process.cwd(),
+          permissionMode: state.permissionMode || 'default',
+          readOnlyGuard: Boolean(state.readOnlyGuard),
+          reasoningEffort: requestBody.reasoningEffort || 'auto',
+          answerLanguage: requestBody.answerLanguage || 'auto',
+          autoVerify: cycleAutoVerify,
+          maxTurns: requestBody.maxTurns ?? null,
+          sessionId: state.sessionId || requestBody.sessionId || null,
+          teamRunId: state.teamRunId,
+          signal: ac.signal,
+          onFrame: frame => {
+            handleFrame(frame);
+            void flush(false);
+          },
+        });
+        const lastGood = [...(res?.turns || [])].reverse().find(t => t.text && !t.error);
+        return { text: lastGood?.text || '' };
+      };
+
+      if (continuousMode !== 'off') {
+        const maxCycles = resolveMaxContinuousCycles();
+        const requireVerify = continuousMode === 'until-verified' || state.permissionMode === 'autoReview';
+        state.notes.push(`已启用持续任务模式（上限 ${maxCycles} 阶段${requireVerify ? ' · 自动审查验收' : ''}），将持续推进直到全部目标完成。`);
+        dirty = true;
+        await flush(true);
+        await runContinuousTaskLoop({
+          originalPrompt: requestBody.message,
+          maxCycles,
+          requireVerify,
+          signal: ac.signal,
+          onProgress: ev => {
+            if (ev.type === 'cycle_start' && ev.cycle > 1) {
+              state.notes.push(`持续任务模式：自动进入第 ${ev.cycle}/${ev.maxCycles} 阶段继续推进…`);
+              dirty = true;
+              void flush(true);
+            } else if (ev.type === 'blocked') {
+              state.notes.push(`持续任务模式：第 ${ev.cycle} 阶段需要人工确认：${ev.detail || '见上方说明'}`);
+              dirty = true;
+              void flush(true);
+            } else if (ev.type === 'stalled') {
+              state.notes.push('持续任务模式：连续 2 个阶段未产生新进展，已自动停止。');
+              dirty = true;
+              void flush(true);
+            }
+          },
+          executeCycle: ({ prompt: cyclePrompt }) => runTeamCycle(cyclePrompt, false),
+          verifyCycle: async ({ summary, lastOutput }) => {
+            const reviewer = finalAgents.find(a => a.id !== finalAgents[0].id) || finalAgents[0];
+            const r = await runLocalAcpTurn({
+              agent: reviewer,
+              cwd: state.projectRoot || process.cwd(),
+              prompt: `请以只读方式独立验收以下团队交付是否已完全满足用户目标，并在末尾返回 JSON {"verdict":"pass|issues|unverified","summary":"..."}：\n\n【总目标】\n${requestBody.message}\n\n【待验收结果】\n${(lastOutput || summary).slice(0, 5000)}`,
+              permissionMode: 'plan',
+              reasoningEffort: requestBody.reasoningEffort || 'auto',
+              answerLanguage: requestBody.answerLanguage || 'auto',
+              signal: ac.signal,
+            });
+            return { text: r.text || '' };
+          },
+        });
+      } else {
+        await runTeamCycle(requestBody.message, Boolean(requestBody.autoVerify));
+      }
       for (const turn of state.turns) {
         if (turn.status === 'running') {
           turn.status = 'completed';

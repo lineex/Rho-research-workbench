@@ -125,6 +125,9 @@ function formatTaskForApi(task) {
     ...(task.error ? { error: task.error } : {}),
     ...(task.tokens ? { tokens: task.tokens } : {}),
     ...(task.durationMs ? { durationMs: task.durationMs } : {}),
+    ...(task.firstTextMs != null ? { firstTextMs: task.firstTextMs } : {}),
+    ...(task.tokensPerSecond != null ? { tokensPerSecond: task.tokensPerSecond } : {}),
+    ...(task.recovered ? { recovered: true } : {}),
     timestamp: task.updatedAt || task.createdAt,
   };
 }
@@ -136,6 +139,7 @@ export async function submitStandalonePlan({
   agentId = null,
   model = null,
   focus = 'plan',
+  answerLanguage = 'auto',
   env = process.env,
 }) {
   const local = await discoverLocalAcpAgents({ env });
@@ -161,6 +165,7 @@ export async function submitStandalonePlan({
     roleLabel: focus,
     prompt,
     permissionMode: 'plan',
+    answerLanguage,
     state: 'submitted',
     statusMessage: substituted
       ? `已由内置引擎使用本机就绪成员 ${agent.name} 替代未安装的 ${agentId} 执行只读规划`
@@ -207,13 +212,14 @@ export async function submitStandalonePlan({
     batchId,
     focus,
     profile: 'standalone',
-    note: `已通过 Rho 内置独立引擎提交给本机 ${record.displayName}（只读 plan 模式，无需 Clab.exe）。请使用 wait-task(taskId="${taskId}") 获取结果。`,
+    note: `已通过 Rho 原生多智能体执行引擎提交给本机 ${record.displayName}（只读 plan 模式）。请使用 wait-task(taskId="${taskId}") 获取结果。`,
   };
 }
 
 export async function submitStandaloneBatch({
   plan,
   projectRoot,
+  answerLanguage = 'auto',
   env = process.env,
 }) {
   const local = await discoverLocalAcpAgents({ env });
@@ -253,6 +259,7 @@ export async function submitStandaloneBatch({
       roleLabel: job.roleLabel,
       prompt: job.prompt,
       permissionMode: 'plan',
+      answerLanguage,
       state: 'submitted',
       statusMessage: substituted
         ? `本机未安装 ${job.agentId}，已自动由 ${chosen.name} 补位执行（只读 plan）`
@@ -312,7 +319,7 @@ export async function submitStandaloneBatch({
     independence: plan.independence,
     counts: { total: tasks.length, completed: 0, running: tasks.length, failed: 0, canceled: 0, other: 0 },
     tasks,
-    note: `已通过 Rho 内置独立引擎向 ${tasks.length} 位本机 ACP 成员并行提交只读 plan 任务（无需 Clab.exe）。请使用 wait-batch(batchId="${batchId}") 轮询对比结果。`,
+    note: `已通过 Rho 原生多智能体执行引擎向 ${tasks.length} 位本机 ACP 成员并行提交只读 plan 任务。请使用 wait-batch(batchId="${batchId}") 轮询对比结果。`,
   };
 }
 

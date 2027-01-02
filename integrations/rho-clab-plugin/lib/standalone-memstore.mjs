@@ -519,6 +519,11 @@ export async function recordRunMetric(event = {}, env = process.env) {
     tokens: Number(event.tokens) || 0,
     cost: typeof event.cost === 'number' ? event.cost : null,
     durationMs: Number(event.durationMs) || 0,
+    firstTextMs: typeof event.firstTextMs === 'number' && Number.isFinite(event.firstTextMs) ? Math.round(event.firstTextMs) : null,
+    tokensPerSecond: typeof event.tokensPerSecond === 'number' && Number.isFinite(event.tokensPerSecond) ? Number(event.tokensPerSecond.toFixed(1)) : null,
+    recovered: Boolean(event.recovered),
+    failoverFrom: event.failoverFrom || null,
+    failureCategory: event.failureCategory || null,
     cwd: event.cwd || null,
     at: new Date().toISOString(),
   });
@@ -526,49 +531,91 @@ export async function recordRunMetric(event = {}, env = process.env) {
   await atomicWriteJson(file, { version: 1, updatedAt: new Date().toISOString(), events: trimmed }).catch(() => {});
 }
 
+function percentile(sortedNums, p) {
+  if (!sortedNums.length) return null;
+  const idx = Math.min(sortedNums.length - 1, Math.max(0, Math.ceil((p / 100) * sortedNums.length) - 1));
+  return sortedNums[idx];
+}
+
 export async function getStandaloneMetrics(env = process.env) {
   const data = await readJsonSafe(metricsPath(env), { version: 1, updatedAt: null, events: [] });
   const events = Array.isArray(data.events) ? data.events : [];
   const byAgent = {};
   const byMode = {};
+  const allFirstText = [];
+  const allSpeeds = [];
   let totalTokens = 0;
   let totalCost = 0;
   let totalDurationMs = 0;
   let okCount = 0;
   let errorCount = 0;
+  let recoveryCount = 0;
+  let failoverCount = 0;
 
   for (const e of events) {
     const ok = e.status === 'ok' || e.status === 'completed';
     if (ok) okCount += 1;
     else errorCount += 1;
+    if (e.recovered) recoveryCount += 1;
+    if (e.failoverFrom) failoverCount += 1;
     totalTokens += Number(e.tokens) || 0;
     if (typeof e.cost === 'number') totalCost += e.cost;
     totalDurationMs += Number(e.durationMs) || 0;
+    if (typeof e.firstTextMs === 'number' && Number.isFinite(e.firstTextMs)) allFirstText.push(e.firstTextMs);
+    if (typeof e.tokensPerSecond === 'number' && Number.isFinite(e.tokensPerSecond)) allSpeeds.push(e.tokensPerSecond);
 
     if (!byAgent[e.agentId]) {
-      byAgent[e.agentId] = { agentId: e.agentId, turns: 0, ok: 0, errors: 0, tokens: 0, cost: 0, totalDurationMs: 0, lastModel: null };
+      byAgent[e.agentId] = {
+        agentId: e.agentId,
+        turns: 0,
+        ok: 0,
+        errors: 0,
+        recoveries: 0,
+        failovers: 0,
+        tokens: 0,
+        cost: 0,
+        totalDurationMs: 0,
+        firstTextSamples: [],
+        speedSamples: [],
+        lastModel: null,
+      };
     }
     const a = byAgent[e.agentId];
     a.turns += 1;
     if (ok) a.ok += 1;
     else a.errors += 1;
+    if (e.recovered) a.recoveries += 1;
+    if (e.failoverFrom) a.failovers += 1;
     a.tokens += Number(e.tokens) || 0;
     if (typeof e.cost === 'number') a.cost += e.cost;
     a.totalDurationMs += Number(e.durationMs) || 0;
+    if (typeof e.firstTextMs === 'number' && Number.isFinite(e.firstTextMs)) a.firstTextSamples.push(e.firstTextMs);
+    if (typeof e.tokensPerSecond === 'number' && Number.isFinite(e.tokensPerSecond)) a.speedSamples.push(e.tokensPerSecond);
     if (e.model) a.lastModel = e.model;
 
     byMode[e.mode] = (byMode[e.mode] || 0) + 1;
   }
 
-  const agents = Object.values(byAgent).map(a => ({
-    agentId: a.agentId,
-    turns: a.turns,
-    successRate: a.turns > 0 ? Number((a.ok / a.turns).toFixed(3)) : 0,
-    tokens: a.tokens,
-    cost: Number(a.cost.toFixed(6)),
-    avgDurationMs: a.turns > 0 ? Math.round(a.totalDurationMs / a.turns) : 0,
-    lastModel: a.lastModel,
-  }));
+  allFirstText.sort((x, y) => x - y);
+  const agents = Object.values(byAgent).map(a => {
+    a.firstTextSamples.sort((x, y) => x - y);
+    return {
+      agentId: a.agentId,
+      turns: a.turns,
+      successRate: a.turns > 0 ? Number((a.ok / a.turns).toFixed(3)) : 0,
+      tokens: a.tokens,
+      cost: Number(a.cost.toFixed(6)),
+      avgDurationMs: a.turns > 0 ? Math.round(a.totalDurationMs / a.turns) : 0,
+      p50FirstTextMs: percentile(a.firstTextSamples, 50),
+      p95FirstTextMs: percentile(a.firstTextSamples, 95),
+      avgTokensPerSecond: a.speedSamples.length
+        ? Number((a.speedSamples.reduce((s, v) => s + v, 0) / a.speedSamples.length).toFixed(1))
+        : null,
+      recoveries: a.recoveries,
+      failovers: a.failovers,
+      lastModel: a.lastModel,
+    };
+  });
 
   return {
     engine: 'standalone',
@@ -581,6 +628,13 @@ export async function getStandaloneMetrics(env = process.env) {
       totalTokens,
       totalCost: Number(totalCost.toFixed(6)),
       avgDurationMs: events.length > 0 ? Math.round(totalDurationMs / events.length) : 0,
+      p50FirstTextMs: percentile(allFirstText, 50),
+      p95FirstTextMs: percentile(allFirstText, 95),
+      avgTokensPerSecond: allSpeeds.length
+        ? Number((allSpeeds.reduce((s, v) => s + v, 0) / allSpeeds.length).toFixed(1))
+        : null,
+      recoveryCount,
+      failoverCount,
     },
     byAgent: agents,
     byMode,

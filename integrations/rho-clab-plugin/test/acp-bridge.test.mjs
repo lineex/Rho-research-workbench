@@ -397,12 +397,13 @@ test('clab-acp drives full ACP v1 lifecycle via GenericAcpConversation: inspect,
     assert.ok(modelOpt?.values?.some(v => v.value === 'team:auto'));
     assert.ok(modelOpt?.values?.some(v => v.value === 'kb:all'));
 
-    // 2. Direct streaming chat + permission forwarding
+    // 2. Direct streaming chat + permission forwarding (explicitly testing external Clab bridge engine)
     live = new GenericAcpConversation({
       cwd: projectRoot,
       mcpServers: [],
       limits,
       env,
+      config: { engine: 'clab' },
       command: { file: process.execPath, args: [acpBin] },
       instructions: 'Project working folder (cwd): ' + projectRoot + '\n\n# Installed Rho plugin Skill: Clab\nDO NOT LOOP',
     });

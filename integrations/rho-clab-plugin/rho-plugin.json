@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "lineex.clab",
   "title": "多智能体执行引擎 / Multi-Agent Engine",
-  "description": "面向 Rho 的原生多智能体执行引擎插件（v4.0）：内置零依赖 ACP v1 调度内核，直连本机 Codex / Antigravity / DeepSeek Harness / Gemini 等 CLI 开展 10 种多轮互评协作（自由讨论、正反辩论、顺序接力、主控分工、督导验收返工、独立盲审、分维度评审、跨厂商复核与动态分派）、自主 4 阶段深度研究、Zotero MCP 文献知识库与逐字证据核验、持久化长期记忆治理及运行检查点分叉。",
+  "description": "面向 Rho 的原生多智能体执行引擎插件（v5.0）：内置零依赖 ACP v1 调度内核，具备首字超时护栏、零产出自动恢复与只读故障转移、成员角色上下文装配、不可信交接隔离、任务要点蒸馏与约束保留压缩、可选跨厂商自动验收；支持 10 种多轮互评协作、可复现本地 R/Python 实验 DAG 增量缓存执行（research-experiment.json）、带引用审计与非破坏性勘误修订的自主深度研究、只读文件落地证据核对、Zotero MCP 文献知识库与长期记忆治理。",
   "host": "host.mjs",
   "operations": [
     {
@@ -113,6 +113,30 @@
             "type": "string",
             "maxLength": 256,
             "description": "Zotero MCP 服务器端点（默认 http://127.0.0.1:23120/mcp；填 disabled 可禁用）。"
+          },
+          "answerLanguage": {
+            "type": "string",
+            "enum": ["auto", "zh", "en"],
+            "description": "全局回答语言偏好（auto 自动 / zh 简体中文 / en English）。"
+          },
+          "autoVerify": {
+            "type": "boolean",
+            "description": "团队完成讨论或执行后是否自动触发一次跨厂商只读独立验收（默认 false，不重复验收评审类模式）。"
+          },
+          "defaultPermission": {
+            "type": "string",
+            "enum": ["default", "plan", "acceptEdits", "autoReview", "fullAccess"],
+            "description": "全局默认执行权限档位（default 默认询问 / plan 只读规划 / acceptEdits 自动编辑 / autoReview 自动审查模式 / fullAccess 完全权限模式）。"
+          },
+          "defaultEffort": {
+            "type": "string",
+            "enum": ["auto", "off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+            "description": "全局默认思考深度档位（auto / off / low / medium / high / xhigh / max / ultra / persistent）。"
+          },
+          "defaultContinuousMode": {
+            "type": "string",
+            "enum": ["off", "until-done", "until-verified"],
+            "description": "全局默认持续任务模式（off 单次执行 / until-done 持续推进直到完成 / until-verified 持续推进并自动审查验收）。"
           }
         },
         "additionalProperties": false,
@@ -167,6 +191,11 @@
           "engine": {
             "type": "string",
             "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
+          "answerLanguage": {
+            "type": "string",
+            "enum": ["auto", "zh", "en"],
             "default": "auto"
           },
           "profile": {
@@ -258,6 +287,11 @@
           "engine": {
             "type": "string",
             "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
+          "answerLanguage": {
+            "type": "string",
+            "enum": ["auto", "zh", "en"],
             "default": "auto"
           },
           "profile": {
@@ -497,7 +531,7 @@
     {
       "id": "workspace-inspect",
       "title": "工作区与执行引擎全量只读观测",
-      "description": "只读检查多智能体团队会话（sessions / session）、共享任务黑板（blackboard）、成员通信时间线与检查点（timeline）、Zotero MCP 知识库与文献视图（knowledge-status / library）、长期记忆（memstore）、深度研究进度（research）、任务看板（task-board）、待处理提醒（attention）、执行耗时与 Token 指标（metrics）、本机 ACP 运行时体检（runtimes）及项目验证命令（verify-commands）。",
+      "description": "只读检查多智能体团队会话与任务要点（sessions / session）、共享任务黑板（blackboard）、成员通信时间线与检查点（timeline）、Zotero MCP 知识库与文献视图（knowledge-status / library）、长期记忆（memstore）、深度研究进度与引用审计（research）、可复现实验 DAG 状态（experiments）、只读文件落地核对（file-evidence）、任务看板（task-board）、待处理提醒（attention）、首字耗时/输出速率与 Token 指标（metrics）、本机 ACP 运行时体检（runtimes）及项目验证命令（verify-commands）。",
       "effect": "read",
       "methods": [],
       "inputSchema": {
@@ -518,13 +552,33 @@
               "memstore",
               "timeline",
               "runtimes",
-              "verify-commands"
+              "verify-commands",
+              "experiments",
+              "file-evidence"
             ]
           },
           "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "runId": { "type": "string", "minLength": 1, "maxLength": 120 },
           "query": { "type": "string", "maxLength": 500 },
           "paperId": { "type": "string", "maxLength": 120 },
           "collection": { "type": "string", "maxLength": 64 },
+          "fileClaims": {
+            "type": "array",
+            "maxItems": 40,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string", "minLength": 1, "maxLength": 260 },
+                "kind": { "type": "string", "enum": ["write", "edit", "exists"] },
+                "oldText": { "type": "string", "maxLength": 8000 },
+                "newText": { "type": "string", "maxLength": 8000 },
+                "content": { "type": "string", "maxLength": 40000 }
+              },
+              "required": ["path"],
+              "additionalProperties": false
+            },
+            "description": "kind=file-evidence 时待只读核对的磁盘文件变更声明列表。"
+          },
           "status": { "type": "string", "maxLength": 40 },
           "scope": { "type": "string", "maxLength": 40 },
           "type": { "type": "string", "maxLength": 40 },
@@ -545,8 +599,8 @@
     },
     {
       "id": "deep-research",
-      "title": "启动或控制自主 4 阶段深度研究",
-      "description": "由内置多智能体引擎在后台独立执行 4 阶段只读深度研究（规划并检索 Zotero MCP → 跨厂商并行取证 → 独立审阅与缺口补查 → 引文综合报告）；进度用 workspace-inspect(kind=research) 查询，支持 stop 与断点 resume。",
+      "title": "启动、修订或控制自主深度研究",
+      "description": "由内置多智能体引擎执行只读自主深度研究（支持 deep 4 阶段全流程或 quick 快速引证简答；自动关联 Zotero MCP 文献库与已验证本地实验 DAG 产物 [[A-...]]，生成报告后执行引用完整性审计）；支持 stop、断点 resume 与非破坏性勘误修订 revise（保留原稿供对照）。",
       "effect": "native",
       "methods": [],
       "inputSchema": {
@@ -554,9 +608,12 @@
         "properties": {
           "action": {
             "type": "string",
-            "enum": ["start", "stop", "resume"]
+            "enum": ["start", "stop", "resume", "revise"]
           },
           "prompt": { "type": "string", "minLength": 1, "maxLength": 12000 },
+          "correction": { "type": "string", "minLength": 1, "maxLength": 6000, "description": "action=revise 时指出的具体勘误或数据更正说明。" },
+          "depth": { "type": "string", "enum": ["deep", "quick"], "default": "deep", "description": "deep(4 阶段并行取证，默认) / quick(证据充足时直接给出带引用简答)。" },
+          "answerLanguage": { "type": "string", "enum": ["auto", "zh", "en"], "default": "auto" },
           "title": { "type": "string", "maxLength": 120 },
           "sessionId": { "type": "string", "minLength": 1, "maxLength": 120 },
           "agents": {
@@ -568,6 +625,11 @@
           "engine": {
             "type": "string",
             "enum": ["auto", "standalone", "clab"],
+            "default": "auto"
+          },
+          "answerLanguage": {
+            "type": "string",
+            "enum": ["auto", "zh", "en"],
             "default": "auto"
           },
           "profile": { "type": "string", "pattern": "^[a-zA-Z0-9._-]{1,64}$" }
@@ -675,14 +737,31 @@
           "title": { "type": "string", "maxLength": 120 },
           "permission": {
             "type": "string",
-            "enum": ["default", "plan", "acceptEdits"],
+            "enum": ["default", "plan", "acceptEdits", "autoReview", "fullAccess"],
             "default": "default",
-            "description": "权限档位：default(默认，自动拦截写操作) / plan(严格只读约束) / acceptEdits(允许编辑，非 Git 目录自动转顺序接力)。"
+            "description": "权限档位：default(默认询问) / plan(只读规划) / acceptEdits(自动编辑) / autoReview(自动审查模式) / fullAccess(完全权限模式)。"
           },
           "reasoningEffort": {
             "type": "string",
-            "enum": ["auto", "low", "medium", "high", "max"],
-            "default": "auto"
+            "enum": ["auto", "off", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
+            "default": "auto",
+            "description": "思考深度档位（auto / off / low / medium / high / xhigh / max / ultra / persistent）。"
+          },
+          "continuousMode": {
+            "type": "string",
+            "enum": ["off", "until-done", "until-verified"],
+            "default": "off",
+            "description": "持续任务模式（off 单次 / until-done 持续推进直到完成 / until-verified 持续推进并自动审查验收）。"
+          },
+          "answerLanguage": {
+            "type": "string",
+            "enum": ["auto", "zh", "en"],
+            "default": "auto",
+            "description": "本轮回答语言偏好（auto / zh / en）。"
+          },
+          "autoVerify": {
+            "type": "boolean",
+            "description": "完成后是否自动触发一次跨厂商独立只读验收（评审类模式不重复验收）。"
           },
           "waitMs": {
             "type": "integer",
@@ -773,6 +852,50 @@
         "additionalProperties": false,
         "examples": [
           { "action": "pin", "sessionId": "rho-team-xxxx", "kind": "decision", "text": "主分析采用分层 Cox 模型" }
+        ]
+      }
+    },
+    {
+      "id": "experiment-run",
+      "title": "运行或校验可复现本地实验 DAG",
+      "description": "读取项目内声明式实验清单（默认 research-experiment.json），校验 R/Python 分析脚本拓扑依赖与输入文件，按 SHA-256 内容哈希执行增量缓存复现（dependency 模式自动跳过未改动步骤，full 模式全量重跑），支持隔离暂存运行、断点续跑、表格摘要抽取与 [[A-<ID>]] 可引用产物登记。",
+      "effect": "native",
+      "methods": [],
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["validate", "run", "status", "history"],
+            "default": "status",
+            "description": "validate(只读校验拓扑与运行时) / run(启动增量或全量 DAG 执行) / status(查看最新产物与运行进度) / history(查看历史运行记录)。"
+          },
+          "manifestPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 220,
+            "default": "research-experiment.json",
+            "description": "项目内相对实验清单路径（默认 research-experiment.json）。"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["dependency", "full"],
+            "default": "dependency",
+            "description": "dependency(仅重跑输入/脚本变动的步骤及其下游，默认) / full(全量重新执行全部步骤)。"
+          },
+          "syncOutputs": {
+            "type": "boolean",
+            "default": false,
+            "description": "是否将校验通过的产物文件同步复制到项目声明的相对输出路径（默认 false，仅保存在内容寻址缓存库中）。"
+          },
+          "runId": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "waitMs": { "type": "integer", "minimum": 500, "maximum": 22000, "default": 18000 }
+        },
+        "required": ["action"],
+        "additionalProperties": false,
+        "examples": [
+          { "action": "validate" },
+          { "action": "run", "mode": "dependency" }
         ]
       }
     }

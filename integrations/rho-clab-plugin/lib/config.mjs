@@ -164,6 +164,21 @@ export function validateConfig(raw) {
     const normalized = validateZoteroMcpUrl(raw.zoteroMcpUrl);
     out.zoteroMcpUrl = normalized ?? '';
   }
+  if (typeof raw.answerLanguage === 'string' && ['auto', 'zh', 'en'].includes(raw.answerLanguage.trim().toLowerCase())) {
+    out.answerLanguage = raw.answerLanguage.trim().toLowerCase();
+  }
+  if (typeof raw.autoVerify === 'boolean') {
+    out.autoVerify = raw.autoVerify;
+  }
+  if (typeof raw.defaultPermission === 'string' && ['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess'].includes(raw.defaultPermission.trim())) {
+    out.defaultPermission = raw.defaultPermission.trim();
+  }
+  if (typeof raw.defaultEffort === 'string' && ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].includes(raw.defaultEffort.trim().toLowerCase())) {
+    out.defaultEffort = raw.defaultEffort.trim().toLowerCase();
+  }
+  if (typeof raw.defaultContinuousMode === 'string' && ['off', 'until-done', 'until-verified'].includes(raw.defaultContinuousMode.trim().toLowerCase())) {
+    out.defaultContinuousMode = raw.defaultContinuousMode.trim().toLowerCase();
+  }
   return out;
 }
 
@@ -238,6 +253,11 @@ export function resolveProfileFromRaw(raw, requestedProfile) {
     defaultTimeoutMs: raw.defaultTimeoutMs,
     executionEngine: raw.executionEngine,
     zoteroMcpUrl: raw.zoteroMcpUrl,
+    answerLanguage: raw.answerLanguage,
+    autoVerify: raw.autoVerify,
+    defaultPermission: raw.defaultPermission,
+    defaultEffort: raw.defaultEffort,
+    defaultContinuousMode: raw.defaultContinuousMode,
     ...entry,
   };
   const validated = validateConfig(merged);
@@ -449,7 +469,22 @@ export async function atomicWriteJson(filename, data) {
   const tmp = `${filename}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   const payload = JSON.stringify(data, null, 2) + '\n';
   await fs.writeFile(tmp, payload, { encoding: 'utf8', mode: 0o600 });
-  await fs.rename(tmp, filename);
+  let lastErr = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      await fs.rename(tmp, filename);
+      lastErr = null;
+      break;
+    } catch (err) {
+      lastErr = err;
+      if (!['EPERM', 'EBUSY', 'EACCES'].includes(err?.code) || attempt === 5) break;
+      await new Promise(r => setTimeout(r, 15 * (attempt + 1) + Math.floor(Math.random() * 15)));
+    }
+  }
+  if (lastErr) {
+    await fs.rm(tmp, { force: true }).catch(() => {});
+    throw lastErr;
+  }
   try {
     await fs.chmod(filename, 0o600);
   } catch {
@@ -651,6 +686,43 @@ export async function updateNonSecretSettings(patch, options = {}) {
       container.zoteroMcpUrl = normalized ?? 'disabled';
     }
   }
+  if (patch.answerLanguage !== undefined) {
+    const lang = String(patch.answerLanguage ?? '').trim().toLowerCase();
+    if (!lang || lang === 'auto') {
+      delete container.answerLanguage;
+    } else if (['zh', 'en'].includes(lang)) {
+      container.answerLanguage = lang;
+    } else {
+      throw new Error('answerLanguage 必须是 auto / zh / en。');
+    }
+  }
+  if (patch.autoVerify !== undefined) {
+    if (typeof patch.autoVerify !== 'boolean') {
+      throw new Error('autoVerify 必须是布尔值。');
+    }
+    container.autoVerify = patch.autoVerify;
+  }
+  if (patch.defaultPermission !== undefined) {
+    const p = String(patch.defaultPermission ?? '').trim();
+    if (!['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess'].includes(p)) {
+      throw new Error('defaultPermission 必须是 default / plan / acceptEdits / autoReview / fullAccess。');
+    }
+    container.defaultPermission = p;
+  }
+  if (patch.defaultEffort !== undefined) {
+    const e = String(patch.defaultEffort ?? '').trim().toLowerCase();
+    if (!['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].includes(e)) {
+      throw new Error('defaultEffort 必须是 auto / off / low / medium / high / xhigh / max / ultra / persistent。');
+    }
+    container.defaultEffort = e;
+  }
+  if (patch.defaultContinuousMode !== undefined) {
+    const c = String(patch.defaultContinuousMode ?? '').trim().toLowerCase();
+    if (!['off', 'until-done', 'until-verified'].includes(c)) {
+      throw new Error('defaultContinuousMode 必须是 off / until-done / until-verified。');
+    }
+    container.defaultContinuousMode = c;
+  }
 
   await atomicWriteJson(filename, next);
   return sanitizeConfigForDisplay(next, filename, targetProfile ?? next.activeProfile ?? 'default');
@@ -675,6 +747,11 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
       executionEngine: 'auto',
       zoteroMcpUrl: null,
+      answerLanguage: 'auto',
+      autoVerify: false,
+      defaultPermission: 'default',
+      defaultEffort: 'auto',
+      defaultContinuousMode: 'off',
       validationError: null,
     };
   }
@@ -701,6 +778,11 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       defaultTimeoutMs: resolved.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS,
       executionEngine: resolved.executionEngine ?? 'auto',
       zoteroMcpUrl: resolved.zoteroMcpUrl !== undefined ? resolved.zoteroMcpUrl : null,
+      answerLanguage: resolved.answerLanguage ?? 'auto',
+      autoVerify: Boolean(resolved.autoVerify),
+      defaultPermission: resolved.defaultPermission ?? 'default',
+      defaultEffort: resolved.defaultEffort ?? 'auto',
+      defaultContinuousMode: resolved.defaultContinuousMode ?? 'off',
       validationError: null,
     };
   } catch (error) {
@@ -724,6 +806,11 @@ export function sanitizeConfigForDisplay(raw, filename, requestedProfile) {
       defaultTimeoutMs: clampTimeout(entry.defaultTimeoutMs),
       executionEngine: ['auto', 'standalone', 'clab'].includes(entry.executionEngine) ? entry.executionEngine : 'auto',
       zoteroMcpUrl: typeof entry.zoteroMcpUrl === 'string' ? entry.zoteroMcpUrl.trim() : null,
+      answerLanguage: ['auto', 'zh', 'en'].includes(entry.answerLanguage) ? entry.answerLanguage : 'auto',
+      autoVerify: Boolean(entry.autoVerify),
+      defaultPermission: ['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess'].includes(entry.defaultPermission) ? entry.defaultPermission : 'default',
+      defaultEffort: ['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].includes(entry.defaultEffort) ? entry.defaultEffort : 'auto',
+      defaultContinuousMode: ['off', 'until-done', 'until-verified'].includes(entry.defaultContinuousMode) ? entry.defaultContinuousMode : 'off',
       validationError: error instanceof Error ? error.message : String(error),
     };
   }

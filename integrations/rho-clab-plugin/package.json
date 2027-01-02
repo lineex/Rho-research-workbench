@@ -1,7 +1,7 @@
 {
   "name": "rho-plugin-lineex.clab",
-  "version": "4.0.0",
-  "description": "Native multi-agent execution engine plugin for Rho: built-in ACP v1 stdio orchestrator (10 collaboration modes), autonomous 4-phase deep research, Zotero MCP knowledge base & verbatim evidence verification, persistent MemStore, and run checkpoint forking.",
+  "version": "5.0.0",
+  "description": "Native multi-agent execution engine plugin for Rho: built-in ACP v1 stdio orchestrator (10 modes, first-token guard, zero-output failover, task highlights, constraint-preserving compaction, auto-verify), reproducible local experiment DAG runner (R/Python SHA-256 cache), autonomous deep research with citation audit & errata revisions, read-only file-evidence verification, Zotero MCP knowledge base, and run checkpoint forking.",
   "type": "module",
   "license": "MIT",
   "engines": {

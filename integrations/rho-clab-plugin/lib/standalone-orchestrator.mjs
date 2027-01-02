@@ -1,21 +1,34 @@
 /**
- * Self-contained Clab 0.2.4.1 Multi-Agent Orchestration Engine for Rho (`lineex.clab` v2.0).
+ * Native Standalone Multi-Agent Orchestration Engine for Rho (`lineex.clab` v5.0).
  *
  * Runs directly inside Rho using locally installed ACP CLIs (`lib/local-acp.mjs`)
- * with ZERO dependency on external Clab Desktop (`Clab.exe`), while mirroring
- * Clab 0.2.4.1's orchestration modes, group-chat skills, shared blackboard,
- * inter-agent communication timeline, and live mid-flight steering.
- *
- * Supported orchestrations:
- *   discussion | debate | relay | leader | supervisor | broadcast | blind-review | review | ai-cross | dispatch
+ * with ZERO external desktop dependency, featuring:
+ * - 10 orchestration modes: discussion | debate | relay | leader | supervisor |
+ *   broadcast | blind-review | review | ai-cross | dispatch
+ * - Per-member role context assembly & untrusted `<handoff>` anti-injection framing
+ * - Honest failure propagation + zero-output read-only failover across ready members
+ * - Automatic Task Highlights distillation & constraint-preserving context compaction
+ * - Optional cross-vendor Auto-Verify acceptance gate + live TTFT / tok-s telemetry
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { displayNameForAgent, resolveAgentVendor } from './catalog.mjs';
+import { displayNameForAgent, formatModelLabel, resolveAgentVendor } from './catalog.mjs';
 import { atomicWriteJson, pluginConfigDir } from './config.mjs';
 import { runLocalAcpTurn } from './local-acp.mjs';
+import {
+  assembleMemberContext,
+  buildCompactedSessionContext,
+  classifyAcpFailure,
+  distillTaskHighlights,
+  formatHandoffFailure,
+  isWriteCapablePermission,
+  normalizeAnswerLanguage,
+  normalizePermissionMode,
+  wrapHandoffBlock,
+} from './engine-guards.mjs';
+import { parseReviewVerdict } from './continuous-loop.mjs';
 import {
   archiveBlackboardToMemstore,
   recordRunMetric,
@@ -167,29 +180,21 @@ function formatTranscriptForPrompt(entries, maxChars = 14000) {
   if (!entries.length) return '（暂无前序发言）';
   const blocks = entries.map(e => {
     const label = `${displayNameForAgent(e.agentId)}（${resolveAgentVendor(e.agentId, e.model)}${e.phase ? ` · ${e.phase}` : ''}，第 ${e.round} 轮）`;
-    return `### ${label}\n${e.text}`;
+    if (e.error) {
+      return `### ${label}\n${formatHandoffFailure(displayNameForAgent(e.agentId), e.error)}`;
+    }
+    return `### ${label}\n${wrapHandoffBlock(displayNameForAgent(e.agentId), e.text)}`;
   });
   let joined = blocks.join('\n\n');
   if (joined.length > maxChars) joined = '…[较早发言已省略]\n\n' + joined.slice(-maxChars);
   return joined;
 }
 
-function formatBlackboardForPrompt(bb) {
-  if (!bb) return '';
-  const parts = [];
-  if (bb.decisions?.length) parts.push(`已定决策：${bb.decisions.map(d => typeof d === 'string' ? d : d.text).join('；')}`);
-  if (bb.questions?.length) parts.push(`未决问题：${bb.questions.map(q => typeof q === 'string' ? q : q.text).join('；')}`);
-  if (bb.notes?.length) parts.push(`备注：${bb.notes.map(n => typeof n === 'string' ? n : n.text).join('；')}`);
-  return parts.length ? `\n\n【共享任务黑板 v${bb.version || 1}】\n${parts.join('\n')}` : '';
-}
-
 function buildPriorSessionContext(session) {
-  if (!session?.messages?.length) return '';
-  const recent = session.messages.slice(-8).map(m => {
-    const who = m.role === 'user' ? '用户' : `${displayNameForAgent(m.author_agent_id || 'agent')}`;
-    return `[${who}] ${String(m.content || '').slice(0, 1400)}`;
+  return buildCompactedSessionContext(session, {
+    maxChars: 7200,
+    displayNameFn: displayNameForAgent,
   });
-  return `【本群聊历史上下文】\n${recent.join('\n\n')}${formatBlackboardForPrompt(session.blackboard)}\n\n`;
 }
 
 function parseAssignments(text, members) {
@@ -250,6 +255,9 @@ export async function runStandaloneTeam({
   permissionMode = 'default',
   readOnlyGuard = false,
   reasoningEffort = 'auto',
+  answerLanguage = 'auto',
+  autoVerify = false,
+  readOnlyFailover = true,
   maxTurns = null,
   sessionId = null,
   teamRunId = null,
@@ -259,13 +267,19 @@ export async function runStandaloneTeam({
   env = process.env,
   onFrame = () => {},
   onPermission = null,
+  sessionGrants = null,
+  promptReferencedPaths = null,
   runTurnFn = runLocalAcpTurn,
 }) {
   if (!Array.isArray(agents) || agents.length === 0) {
-    throw new Error('本地独立多智能体引擎未找到可用的 ACP Agent（请确认本机已安装 Codex / Antigravity / DeepSeek Harness / Gemini CLI）。');
+    throw new Error('内置多智能体执行引擎未找到可用的本机 ACP Agent（请确认已安装 Codex / Antigravity / DeepSeek Harness / Gemini CLI）。');
   }
 
   const mode = orchestration || 'discussion';
+  const effectivePermission = normalizePermissionMode(permissionMode, 'default');
+  const effectiveLang = normalizeAnswerLanguage(answerLanguage);
+  const isReadOnly = Boolean(readOnlyGuard || effectivePermission === 'plan');
+  const effectiveAutoVerify = Boolean(autoVerify || effectivePermission === 'autoReview');
   const roundId = `standalone-round-${randomUUID().slice(0, 8)}`;
   let session = sessionId ? await readStandaloneSession(sessionId, env) : null;
   const effectiveSessionId = session?.id || sessionId || `rho-team-${randomUUID().slice(0, 12)}`;
@@ -274,19 +288,50 @@ export async function runStandaloneTeam({
   if (!session) {
     session = {
       id: effectiveSessionId,
-      title: (title || `[Rho Standalone:${mode}] ${prompt.slice(0, 48)}`).slice(0, 120),
+      title: (title || `[Team:${mode}] ${prompt.slice(0, 48)}`).slice(0, 120),
       kind: 'group',
       engine: 'standalone',
       orchestration: mode,
       members: agents.map(a => a.id),
       cwd,
-      permissionMode,
+      permissionMode: effectivePermission,
       messages: [],
       timeline: [],
       blackboard: { version: 1, decisions: [], questions: [], notes: [], resolved: false },
+      highlights: {
+        originalGoal: String(prompt || '').trim().slice(0, 160),
+        userCorrections: [],
+        decisions: [],
+        openQuestions: [],
+        memberProgress: [],
+        stallCount: 0,
+        handoffs: [],
+      },
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
+  } else {
+    // Record structured handoff when mode or member roster changes across turns
+    const prevMembers = Array.isArray(session.members) ? session.members : [];
+    const nextMembers = agents.map(a => a.id);
+    const modeChanged = session.orchestration && session.orchestration !== mode;
+    const rosterChanged = prevMembers.join(',') !== nextMembers.join(',');
+    if (modeChanged || rosterChanged) {
+      session.highlights = session.highlights || { handoffs: [] };
+      session.highlights.handoffs = [
+        ...(Array.isArray(session.highlights.handoffs) ? session.highlights.handoffs.slice(-11) : []),
+        {
+          id: `ho-${randomUUID().slice(0, 6)}`,
+          fromMode: session.orchestration,
+          toMode: mode,
+          fromMembers: prevMembers,
+          toMembers: nextMembers,
+          at: new Date().toISOString(),
+        },
+      ];
+      session.orchestration = mode;
+      session.members = nextMembers;
+    }
   }
   session.messages.push({
     id: `u-${randomUUID().slice(0, 8)}`,
@@ -309,15 +354,22 @@ export async function runStandaloneTeam({
   const roundTranscript = [];
   const steeringHistory = [];
   const agentRoundCount = new Map();
+  const permanentlyFailedAgents = new Map();
   let stepSeq = 0;
 
-  const readOnlyClause = readOnlyGuard || permissionMode === 'plan'
+  const readOnlyClause = isReadOnly
     ? '【只读约束】严禁修改、新建或删除工作区文件，仅聚焦分析、互评与结论收敛。\n'
     : '';
-  const sysPrefix = systemPrompt ? `${systemPrompt}\n\n` : '';
+  const teamNoteGuard = '【多智能体协作约束】若需写入 `project-notes.md`，请勿用单轮个人标题（如「第 1 轮独立立论 — 某成员」）覆盖本会话总标题，始终以整体研究/任务主题作为小节标题。\n';
+  const sysPrefix = systemPrompt ? `${systemPrompt}\n\n${teamNoteGuard}` : teamNoteGuard;
 
-  const invokeMember = async (agent, memberPrompt, { phase = 'work', stepName = null, targetAgentId = null } = {}) => {
+  const invokeMember = async (agent, memberPrompt, { phase = 'work', stepName = null, targetAgentId = null, allowFailover = true, forceReadOnly = false, suppressToolFrames = false } = {}) => {
     if (signal?.aborted) throw new Error('Cancelled');
+    // Skip agents that already hit a permanent auth/not-installed error earlier in this run
+    if (permanentlyFailedAgents.has(agent.id)) {
+      const prevReason = permanentlyFailedAgents.get(agent.id);
+      return { runId: `skip-${++stepSeq}-${agent.id}`, agentId: agent.id, phase, round: (agentRoundCount.get(agent.id) || 0) + 1, text: '', skipped: true, error: prevReason };
+    }
     const newlySteered = await drainSteerDirectives(teamRunId, env);
     for (const s of newlySteered) {
       steeringHistory.push(s);
@@ -332,6 +384,15 @@ export async function runStandaloneTeam({
     const round = (agentRoundCount.get(agent.id) || 0) + 1;
     agentRoundCount.set(agent.id, round);
     const blockId = `blk-${runId}`;
+    const roleHeader = assembleMemberContext({
+      agentId: agent.id,
+      name: agent.name || displayNameForAgent(agent.id),
+      mode,
+      phase,
+      round,
+      memberCount: agents.length,
+    });
+    const rolePrefix = roleHeader ? `${roleHeader}\n\n` : '';
 
     onFrame({
       type: 'group_progress',
@@ -344,53 +405,124 @@ export async function runStandaloneTeam({
       canCancel: false,
       canSteer: true,
     });
+    const displayModel = formatModelLabel(agent.defaultModel || '') || null;
     onFrame({
       type: 'run_start',
       runId,
       sessionId: effectiveSessionId,
       agentId: agent.id,
-      model: agent.defaultModel || null,
-      modelEffective: agent.defaultModel || null,
+      model: displayModel,
+      modelEffective: displayModel,
       phase,
       round,
     });
 
     let openedText = false;
+    let activeAgent = agent;
+    let failoverFrom = null;
+    const turnPerm = (forceReadOnly || isReadOnly) ? 'plan' : effectivePermission;
     try {
-      const result = await runTurnFn({
-        agent,
-        cwd,
-        prompt: `${sysPrefix}${readOnlyClause}${priorContext}${memberPrompt}${steerSection}`.trim(),
-        permissionMode: readOnlyGuard ? 'plan' : permissionMode,
-        reasoningEffort,
-        signal,
-        onTextDelta: delta => {
-          if (!openedText) {
-            openedText = true;
-            onFrame({ type: 'block_open', runId, block: { id: blockId, type: 'text', text: delta, state: 'streaming' } });
-          } else {
-            onFrame({ type: 'block_delta', runId, blockId, channel: 'text', delta });
-          }
-        },
-        onToolEvent: u => {
-          const tid = String(u.toolCallId || `tool-${runId}`);
-          if (u.sessionUpdate === 'tool_call') {
-            onFrame({
-              type: 'block_open',
-              runId,
-              block: { id: tid, type: 'tool', toolId: tid, name: u.name || u.title || 'tool', input: u.rawInput, status: 'running' },
-            });
-          } else {
-            onFrame({
-              type: 'block_close',
-              runId,
-              blockId: tid,
-              state: u.status === 'failed' ? 'error' : 'done',
-            });
-          }
-        },
-        onPermission,
-      });
+      let result;
+      try {
+        result = await runTurnFn({
+          agent: activeAgent,
+          cwd,
+          prompt: `${sysPrefix}${readOnlyClause}${rolePrefix}${priorContext}${memberPrompt}${steerSection}`.trim(),
+          permissionMode: turnPerm,
+          reasoningEffort,
+          answerLanguage: effectiveLang,
+          signal,
+          onRecovery: rec => {
+            if (rec?.notice) onFrame({ type: 'group_note', text: rec.notice });
+          },
+          onTextDelta: delta => {
+            if (!openedText) {
+              openedText = true;
+              onFrame({ type: 'block_open', runId, block: { id: blockId, type: 'text', text: delta, state: 'streaming' } });
+            } else {
+              onFrame({ type: 'block_delta', runId, blockId, channel: 'text', delta });
+            }
+          },
+          onToolEvent: suppressToolFrames ? undefined : u => {
+            const tid = String(u.toolCallId || `tool-${runId}`);
+            if (u.sessionUpdate === 'tool_call') {
+              onFrame({
+                type: 'block_open',
+                runId,
+                block: { id: tid, type: 'tool', toolId: tid, name: u.name || u.title || 'tool', kind: u.kind, title: u.title, input: u.rawInput, status: 'running' },
+              });
+            } else {
+              onFrame({
+                type: 'block_close',
+                runId,
+                blockId: tid,
+                state: u.status === 'failed' ? 'error' : 'done',
+              });
+            }
+          },
+          onPermission,
+          sessionGrants,
+          promptReferencedPaths,
+        });
+      } catch (primaryErr) {
+        const errMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
+        const category = primaryErr?.category || classifyAcpFailure(errMsg);
+        if (category === 'auth' || /not installed|ENOENT/i.test(errMsg)) {
+          permanentlyFailedAgents.set(agent.id, errMsg);
+        }
+        // Safe zero-side-effect failover: ONLY when zero visible output & zero tool side effects occurred
+        const zeroOutput = !openedText && !primaryErr?.firstTokenSeen;
+        const canFailover = allowFailover && readOnlyFailover && zeroOutput && !signal?.aborted && agents.length >= 2 && (isReadOnly || forceReadOnly || category === 'auth');
+        if (!canFailover) throw primaryErr;
+        const primaryVendor = resolveAgentVendor(agent.id, agent.defaultModel);
+        const eligibleBackups = agents.filter(a => a.id !== agent.id && !permanentlyFailedAgents.has(a.id));
+        const backup = eligibleBackups.find(a => resolveAgentVendor(a.id, a.defaultModel) !== primaryVendor)
+          || eligibleBackups[0];
+        if (!backup) throw primaryErr;
+        failoverFrom = agent.id;
+        activeAgent = backup;
+        onFrame({
+          type: 'group_note',
+          text: `${agent.name} 零产出失败（${errMsg.slice(0, 140)}），已自动切换备用成员 ${backup.name} 接替本步（原步骤未产生副作用）。`,
+        });
+        result = await runTurnFn({
+          agent: backup,
+          cwd,
+          prompt: `${sysPrefix}${readOnlyClause}${rolePrefix}${priorContext}${memberPrompt}${steerSection}`.trim(),
+          permissionMode: turnPerm,
+          reasoningEffort,
+          answerLanguage: effectiveLang,
+          signal,
+          onTextDelta: delta => {
+            if (!openedText) {
+              openedText = true;
+              onFrame({ type: 'block_open', runId, block: { id: blockId, type: 'text', text: delta, state: 'streaming' } });
+            } else {
+              onFrame({ type: 'block_delta', runId, blockId, channel: 'text', delta });
+            }
+          },
+          onToolEvent: suppressToolFrames ? undefined : u => {
+            const tid = String(u.toolCallId || `tool-${runId}`);
+            if (u.sessionUpdate === 'tool_call') {
+              onFrame({
+                type: 'block_open',
+                runId,
+                block: { id: tid, type: 'tool', toolId: tid, name: u.name || u.title || 'tool', input: u.rawInput, status: 'running' },
+              });
+            } else {
+              onFrame({
+                type: 'block_close',
+                runId,
+                blockId: tid,
+                state: u.status === 'failed' ? 'error' : 'done',
+              });
+            }
+          },
+          onPermission,
+          sessionGrants,
+          promptReferencedPaths,
+        });
+      }
 
       if (!openedText && result.text) {
         openedText = true;
@@ -402,14 +534,18 @@ export async function runStandaloneTeam({
         status: 'ok',
         tokens: result.tokens || 0,
         ...(result.cost != null ? { cost: result.cost } : {}),
+        ...(result.firstTextMs != null ? { firstTextMs: result.firstTextMs } : {}),
+        ...(result.tokensPerSecond != null ? { tokensPerSecond: result.tokensPerSecond } : {}),
+        ...(result.recovered ? { recovered: true } : {}),
+        ...(failoverFrom ? { failoverFrom } : {}),
       });
-      onFrame({ type: 'turn_done', runId, agentId: agent.id });
+      onFrame({ type: 'turn_done', runId, agentId: activeAgent.id });
       onFrame({
         type: 'group_progress',
         roundId,
         taskId: runId,
-        agentId: agent.id,
-        name: stepName || `${agent.name} (${phase})`,
+        agentId: activeAgent.id,
+        name: stepName || `${activeAgent.name} (${phase})`,
         mode,
         status: 'completed',
         canCancel: false,
@@ -418,34 +554,44 @@ export async function runStandaloneTeam({
 
       const entry = {
         runId,
-        agentId: agent.id,
-        model: result.model || agent.defaultModel || null,
+        agentId: activeAgent.id,
+        model: formatModelLabel(result.model || activeAgent.defaultModel || '') || null,
         phase,
         round,
         text: result.text || '',
         durationMs: result.durationMs,
+        firstTextMs: result.firstTextMs ?? null,
+        tokensPerSecond: result.tokensPerSecond ?? null,
+        ...(result.recovered ? { recovered: true } : {}),
+        ...(failoverFrom ? { failoverFrom } : {}),
       };
       roundTranscript.push(entry);
       session.messages.push({
         id: `m-${runId}`,
         role: 'assistant',
-        author_agent_id: agent.id,
+        author_agent_id: activeAgent.id,
         model: entry.model,
         phase,
         content: entry.text,
+        ...(failoverFrom ? { failoverFrom } : {}),
+        ...(entry.firstTextMs != null ? { firstTextMs: entry.firstTextMs } : {}),
+        ...(entry.tokensPerSecond != null ? { tokensPerSecond: entry.tokensPerSecond } : {}),
         created_at: new Date().toISOString(),
       });
       session.timeline.push({
         id: `ev-${runId}`,
         kind: phase,
-        from: agent.id,
+        from: activeAgent.id,
         to: targetAgentId || 'team',
         round,
         durationMs: result.durationMs,
+        firstTextMs: entry.firstTextMs,
+        tokensPerSecond: entry.tokensPerSecond,
+        ...(failoverFrom ? { failoverFrom } : {}),
         at: new Date().toISOString(),
       });
       await recordRunMetric({
-        agentId: agent.id,
+        agentId: activeAgent.id,
         model: entry.model,
         mode,
         phase,
@@ -453,33 +599,48 @@ export async function runStandaloneTeam({
         tokens: result.tokens || 0,
         cost: result.cost ?? null,
         durationMs: result.durationMs || 0,
+        firstTextMs: entry.firstTextMs,
+        tokensPerSecond: entry.tokensPerSecond,
+        recovered: Boolean(result.recovered),
+        failoverFrom,
         cwd,
       }, env).catch(() => {});
       return entry;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const category = err?.category || classifyAcpFailure(msg);
+      if (category === 'auth' || /not installed|ENOENT/i.test(msg)) {
+        permanentlyFailedAgents.set(activeAgent.id, msg);
+        onFrame({
+          type: 'group_note',
+          text: `${activeAgent.name} 凭据未配置或认证失效（${msg.slice(0, 140)}），本轮后续环节将自动跳过该成员。`,
+        });
+      }
       onFrame({ type: 'block_open', runId, block: { id: `err-${runId}`, type: 'error', message: msg } });
       onFrame({ type: 'run_end', runId, status: signal?.aborted ? 'aborted' : 'error' });
-      onFrame({ type: 'turn_done', runId, agentId: agent.id, status: 'error' });
+      onFrame({ type: 'turn_done', runId, agentId: activeAgent.id, status: 'error' });
       onFrame({
         type: 'group_progress',
         roundId,
         taskId: runId,
-        agentId: agent.id,
-        name: stepName || `${agent.name} (${phase})`,
+        agentId: activeAgent.id,
+        name: stepName || `${activeAgent.name} (${phase})`,
         mode,
         status: 'failed',
       });
       await recordRunMetric({
-        agentId: agent.id,
-        model: agent.defaultModel || null,
+        agentId: activeAgent.id,
+        model: formatModelLabel(activeAgent.defaultModel || '') || null,
         mode,
         phase,
         status: signal?.aborted ? 'aborted' : 'error',
         durationMs: 0,
+        failureCategory: category,
         cwd,
       }, env).catch(() => {});
-      return { runId, agentId: agent.id, phase, round, text: '', error: msg };
+      const failEntry = { runId, agentId: activeAgent.id, phase, round, text: '', error: msg };
+      roundTranscript.push(failEntry);
+      return failEntry;
     }
   };
 
@@ -541,7 +702,7 @@ export async function runStandaloneTeam({
         agent: a,
         prompt: `你正在参加一个由 ${rosterNames} 组成的多智能体自由讨论（当前第 1 轮：独立思考）。\n规则：区分事实与推断，给出你的核心观点、具体依据以及可能改变你判断的条件；不要替其他成员发言。\n\n【讨论议题】\n${prompt}`,
       }));
-      if (permissionMode === 'acceptEdits') {
+      if (isWriteCapablePermission(effectivePermission)) {
         for (const item of r1Prompts) await invokeMember(item.agent, item.prompt, { phase: 'debate', stepName: `${item.agent.name} 独立思考` });
       } else {
         await Promise.all(r1Prompts.map(item => invokeMember(item.agent, item.prompt, { phase: 'debate', stepName: `${item.agent.name} 独立思考` })));
@@ -641,7 +802,7 @@ export async function runStandaloneTeam({
         const wp = `你是执行成员 ${w.name}，承接主控 ${leader.name} 分派的子任务「${tk.title}」。\n验收标准：${tk.criteria || '依据充分、结论可复核'}\n请交付可直接用于整合的结果，并标明依据与未决问题。\n\n【总目标】\n${prompt}\n\n【你的子任务】\n${tk.prompt}`;
         return { worker: w, task: tk, prompt: wp };
       });
-      if (permissionMode === 'acceptEdits') {
+      if (isWriteCapablePermission(effectivePermission)) {
         for (const wr of workerRuns) await invokeMember(wr.worker, wr.prompt, { phase: 'work', stepName: `${wr.worker.name}: ${wr.task.title}`, targetAgentId: leader.id });
       } else {
         await Promise.all(workerRuns.map(wr => invokeMember(wr.worker, wr.prompt, { phase: 'work', stepName: `${wr.worker.name}: ${wr.task.title}`, targetAgentId: leader.id })));
@@ -724,9 +885,52 @@ export async function runStandaloneTeam({
         ),
       ));
     }
+
+    // Optional Auto-Verify / Auto-Review Independent Acceptance Gate (never double-verifies review/cross modes)
+    const ALREADY_VERIFIED_MODES = new Set(['ai-cross', 'blind-review', 'review', 'supervisor']);
+    const successfulTurns = roundTranscript.filter(t => !t.error && t.text);
+    if (effectiveAutoVerify && !ALREADY_VERIFIED_MODES.has(mode) && successfulTurns.length > 0 && !signal?.aborted) {
+      const lastAuthor = successfulTurns[successfulTurns.length - 1];
+      const lastVendor = resolveAgentVendor(lastAuthor.agentId, lastAuthor.model);
+      const healthyAgents = agents.filter(a => !permanentlyFailedAgents.has(a.id));
+      const crossVerifiers = healthyAgents.filter(a => a.id !== lastAuthor.agentId && resolveAgentVendor(a.id, a.defaultModel) !== lastVendor);
+      const otherVerifiers = healthyAgents.filter(a => a.id !== lastAuthor.agentId && resolveAgentVendor(a.id, a.defaultModel) === lastVendor);
+      const verifiers = [...crossVerifiers, ...otherVerifiers];
+      let reviewEntry = null;
+      for (const verifier of verifiers) {
+        if (signal?.aborted) break;
+        onFrame({ type: 'group_review', agentId: verifier.id });
+        onFrame({ type: 'group_note', text: `自动审查模式已触发：由独立成员 ${verifier.name}（${resolveAgentVendor(verifier.id, verifier.defaultModel)}）执行只读复核与验收。` });
+        const attempt = await invokeMember(
+          verifier,
+          `你是本轮「自动审查模式」独立审查者（${verifier.name}）。严格保持只读，逐项核查上方最终结论、代码或文件变更是否忠实满足用户目标、是否存在未经证实的推断、逻辑漏洞或遗漏边界；仅在关键验收点均有充分依据时给 pass，并在末尾附上 JSON：{"verdict":"pass|issues|unverified","summary":"一句结论与关键依据或待办"}。\n\n【原始目标】\n${prompt}\n\n【待验收结果】\n${formatTranscriptForPrompt(successfulTurns.slice(-3))}`,
+          { phase: 'auto-verify', stepName: `${verifier.name} 自动审查`, targetAgentId: lastAuthor.agentId, allowFailover: false, forceReadOnly: true, suppressToolFrames: true },
+        );
+        if (!attempt?.error && attempt?.text) {
+          reviewEntry = attempt;
+          break;
+        }
+      }
+      if (reviewEntry) {
+        const parsedVerdict = parseReviewVerdict(reviewEntry.text || '');
+        if (effectivePermission === 'autoReview' && (parsedVerdict.verdict === 'issues' || parsedVerdict.verdict === 'rework') && !signal?.aborted) {
+          const fixer = healthyAgents.find(a => a.id === lastAuthor.agentId) || healthyAgents[0];
+          if (fixer) {
+            onFrame({ type: 'group_note', text: `自动审查发现待修问题（${parsedVerdict.summary.slice(0, 120) || '见上方审查意见'}），已自动交由 ${fixer.name} 执行精准返工修正。` });
+            await invokeMember(
+              fixer,
+              `独立自动审查发现了以下缺陷，请仅针对审查指出的问题执行精准修正并重新核验：\n\n【独立审查意见】\n${reviewEntry.text}\n\n【原始目标】\n${prompt}`,
+              { phase: 'rework', stepName: `${fixer.name} 自动审查返工`, targetAgentId: reviewEntry.agentId, allowFailover: false },
+            );
+          }
+        }
+      }
+    }
   } finally {
     const failedCount = roundTranscript.filter(t => Boolean(t.error)).length;
     const completedOk = !signal?.aborted && failedCount === 0 && roundTranscript.length > 0;
+    // Deterministically distill Task Highlights (goal, corrections, decisions, open questions, stallCount)
+    session.highlights = distillTaskHighlights(session, { steeringHistory, roundTranscript });
     if (!completedOk) {
       session.recovery = {
         ticket: `rec-${randomUUID().slice(0, 8)}`,
@@ -760,6 +964,7 @@ export async function runStandaloneTeam({
     engine: 'standalone',
     turns: roundTranscript,
     blackboard: session.blackboard,
+    highlights: session.highlights,
     timeline: { events: session.timeline },
   };
 }

@@ -83,6 +83,33 @@ export function displayNameForAgent(agentId) {
 }
 
 /**
+ * Formats raw model identifiers for human-readable UI & transcript headings.
+ * Cleanly unpacks JSON-encoded provider/model tuples such as DeepSeek Harness's
+ * `["deepseek-official","deepseek-v4-flash"]` into `deepseek-v4-flash`.
+ */
+export function formatModelLabel(rawModel) {
+  if (rawModel == null) return '';
+  if (Array.isArray(rawModel)) {
+    const parts = rawModel.map(v => String(v ?? '').trim()).filter(Boolean);
+    return parts.length ? parts[parts.length - 1] : '';
+  }
+  const text = String(rawModel).trim();
+  if (!text) return '';
+  if (text.startsWith('[') && text.endsWith(']')) {
+    try {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) {
+        const parts = parsed.map(v => String(v ?? '').trim()).filter(Boolean);
+        if (parts.length > 0) return parts[parts.length - 1];
+      }
+    } catch {
+      // Keep raw string if not valid JSON array.
+    }
+  }
+  return text;
+}
+
+/**
  * Assesses cross-vendor independence for blind-review and cross-check modes.
  * Mirrors Clab docs/group-collaboration.md honesty rules: never claim
  * cross-vendor independence when concrete vendors cannot be verified.

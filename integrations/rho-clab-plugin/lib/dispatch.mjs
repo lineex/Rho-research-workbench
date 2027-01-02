@@ -30,7 +30,14 @@ export function savedTeam(model) {
 }
 
 export function canDispatch(agent, permission) {
-  return agent?.availability === 'ready' && !agent.runtimeFailed && agent.permissionModes?.includes(permission) === true;
+  if (agent?.availability !== 'ready' || agent.runtimeFailed) return false;
+  const modes = agent.permissionModes;
+  if (!Array.isArray(modes)) return false;
+  if (modes.includes(permission)) return true;
+  // External Clab workspaces only advertise ['default', 'plan', 'acceptEdits']; map
+  // extended Rho modes (`autoReview` / `fullAccess`) to `acceptEdits` when eligible.
+  if ((permission === 'autoReview' || permission === 'fullAccess') && modes.includes('acceptEdits')) return true;
+  return false;
 }
 
 // In Clab 0.2.3 a live @mention takes precedence even over replyTarget,
@@ -127,10 +134,13 @@ export async function planWorkspaceTurn({ target, roster, session, text, checkGi
     }
   }
   const effort = session.config.reasoning_effort;
+  const externalPermission = (permission === 'autoReview' || permission === 'fullAccess') ? 'acceptEdits' : permission;
   return {
-    kind, ids, orchestration, sessionId, replyTarget, message, notes, permission,
-    // The Codex adapter forwards this field verbatim; "max" is not its enum.
-    effort: effort === 'max' && ids.includes('codex') ? (ids.length === 1 ? 'xhigh' : 'high')
-      : effort === 'auto' ? undefined : effort,
+    kind, ids, orchestration, sessionId, replyTarget, message, notes, permission: externalPermission,
+    // The external Clab Codex adapter forwards this field verbatim; map extended tiers cleanly.
+    effort: effort === 'auto' ? undefined
+      : (effort === 'max' || effort === 'ultra' || effort === 'persistent') && ids.includes('codex')
+        ? (ids.length === 1 ? 'xhigh' : 'high')
+        : effort,
   };
 }

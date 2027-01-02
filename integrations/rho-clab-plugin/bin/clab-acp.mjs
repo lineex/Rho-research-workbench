@@ -10,6 +10,7 @@
 
 import readline from 'node:readline';
 import path from 'node:path';
+import { configPath, readRawConfigFile, sanitizeConfigForDisplay } from '../lib/config.mjs';
 import { savedTeam } from '../lib/dispatch.mjs';
 import {
   CLAB_ACP_VERSION,
@@ -93,9 +94,18 @@ async function handleRequest(msg) {
     }
 
     if (method === 'session/new') {
-      const roster = await discoverClabRoster();
+      const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+      const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+      const initEngine = dispCfg.executionEngine || 'standalone';
+      const roster = await discoverClabRoster({ engine: initEngine, preferStandalone: initEngine !== 'clab' });
       const sessionId = createSessionId();
-      const configOptions = buildConfigOptions(roster, {});
+      const configOptions = buildConfigOptions(roster, {
+        engine: initEngine,
+        permission: dispCfg.defaultPermission || 'default',
+        reasoning_effort: dispCfg.defaultEffort || 'auto',
+        continuous_mode: dispCfg.defaultContinuousMode || 'off',
+        answer_language: dispCfg.answerLanguage || 'auto',
+      });
       const config = Object.fromEntries(configOptions.map(o => [o.id, o.currentValue]));
       const session = {
         sessionId,
@@ -105,6 +115,7 @@ async function handleRequest(msg) {
         directClabSessionId: null,
         directClabAgentId: null,
         groupClabSessionId: null,
+        approvedPermissions: new Set(),
         activeAbort: null,
       };
       sessions.set(sessionId, session);
@@ -131,7 +142,10 @@ async function handleRequest(msg) {
       const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : (cached?.cwd || process.cwd());
       // A moved Rho project must never resume a Clab session bound to another folder.
       const stored = cached?.cwd && path.relative(cached.cwd, cwd) === '' ? cached : null;
-      const roster = await discoverClabRoster({ engine: stored?.config?.engine || 'auto' });
+      const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+      const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+      const loadEngine = stored?.config?.engine || dispCfg.executionEngine || 'standalone';
+      const roster = await discoverClabRoster({ engine: loadEngine, preferStandalone: loadEngine !== 'clab' });
       const configOptions = buildConfigOptions(roster, stored?.config ?? {});
       const config = Object.fromEntries(configOptions.map(o => [o.id, o.currentValue]));
       const session = {
@@ -143,6 +157,7 @@ async function handleRequest(msg) {
         directClabAgentId: stored?.directClabAgentId ?? null,
         groupClabSessionId: stored?.groupClabSessionId ?? null,
         groupClabAgentIds: stored?.groupClabAgentIds ?? savedTeam(stored?.config?.model),
+        approvedPermissions: new Set(),
         activeAbort: null,
       };
       sessions.set(sessionId, session);
@@ -167,8 +182,19 @@ async function handleRequest(msg) {
         return;
       }
       session.config[params.configId] = params.value;
-      const roster = await discoverClabRoster({ engine: session.config.engine || 'auto' });
+      // Selecting Codex-style `persistent` effort automatically enables continuous task mode.
+      if (params.configId === 'reasoning_effort' && params.value === 'persistent' && (!session.config.continuous_mode || session.config.continuous_mode === 'off')) {
+        session.config.continuous_mode = session.config.permission === 'autoReview' ? 'until-verified' : 'until-done';
+      }
+      if (params.configId === 'permission' && params.value === 'autoReview' && session.config.continuous_mode === 'until-done') {
+        session.config.continuous_mode = 'until-verified';
+      }
+      const roster = await discoverClabRoster({
+        engine: session.config.engine || 'auto',
+        preferStandalone: session.config.engine !== 'clab',
+      });
       session.configOptions = buildConfigOptions(roster, session.config);
+      session.config = Object.fromEntries(session.configOptions.map(o => [o.id, o.currentValue]));
       await saveStoredSession(session.sessionId, {
         cwd: session.cwd,
         config: session.config,
@@ -177,6 +203,10 @@ async function handleRequest(msg) {
         groupClabSessionId: session.groupClabSessionId,
         groupClabAgentIds: session.groupClabAgentIds,
       }).catch(() => {});
+      notifySessionUpdate(session.sessionId, {
+        sessionUpdate: 'config_option_update',
+        configOptions: session.configOptions,
+      });
       sendResult(id, { configOptions: session.configOptions });
       return;
     }
@@ -199,11 +229,16 @@ async function handleRequest(msg) {
           promptBlocks: params.prompt,
           signal: controller.signal,
           onUpdate: update => notifySessionUpdate(session.sessionId, update),
-          requestPermission: perm =>
-            requestClient('session/request_permission', {
+          // CRITICAL: child ACP agents embed their OWN `sessionId` inside `perm`;
+          // always enforce the parent Clab session's `sessionId` AFTER spreading `perm`
+          // so Rho's AcpConversation never rejects forwarded permission prompts!
+          requestPermission: perm => {
+            const { sessionId: _childSessionId, ...rest } = (perm && typeof perm === 'object') ? perm : {};
+            return requestClient('session/request_permission', {
+              ...rest,
               sessionId: session.sessionId,
-              ...perm,
-            }),
+            });
+          },
         });
         await saveStoredSession(session.sessionId, {
           cwd: session.cwd,

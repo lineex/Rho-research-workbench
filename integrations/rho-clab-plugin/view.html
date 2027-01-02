@@ -128,6 +128,8 @@ input[type="text"], input[type="url"], input[type="number"], textarea, select {
 input::placeholder, textarea::placeholder { color: var(--text-placeholder); }
 textarea { min-height: 76px; resize: vertical; line-height: 1.55; }
 code, pre { font-family: var(--font-mono); font-size: 12px; }
+table { max-width: 100%; border-collapse: collapse; }
+.prose-box { overflow-x: auto; }
 
 .topbar {
   display: flex;
@@ -606,9 +608,29 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       wsArchiveBtn: '归档黑板到记忆',
       teamPermLabel: '权限档位',
       teamPerms: {
-        default: 'default · 推荐（完整团队互评，自动拦截写操作）',
-        plan: 'plan · 严格只读规划约束',
-        acceptEdits: 'acceptEdits · 允许编辑（非 Git 目录自动接力）',
+        default: 'default · 默认询问（完整团队互评，修改/执行需确认）',
+        plan: 'plan · 严格只读规划约束（自动放行只读工具）',
+        acceptEdits: 'acceptEdits · 自动编辑（非 Git 目录自动顺序接力）',
+        autoReview: 'autoReview · 自动审查模式（执行后自动跨厂商只读复核与返工）',
+        fullAccess: 'fullAccess · 完全权限模式（免审批直通，映射 agent-full-access / yolo）',
+      },
+      teamEffortLabel: '思考深度',
+      teamEfforts: {
+        auto: 'Auto · 跟随成员默认思考深度',
+        off: 'Off · 关闭深度思考（极速直答）',
+        low: 'Low · 轻量思考',
+        medium: 'Medium · 均衡推理',
+        high: 'High · 深度推理',
+        xhigh: 'XHigh · 超高推理（Antigravity / Codex）',
+        max: 'Max · 最大常规推理',
+        ultra: 'Ultra · 极致推理（Codex Ultra）',
+        persistent: 'Persistent · 持续思考（自动联动持续任务模式）',
+      },
+      teamContinuousLabel: '持续任务模式（类 Codex）',
+      teamContinuousModes: {
+        off: '单次执行 · 标准单轮完成',
+        'until-done': '持续任务模式 · 自动多阶段推进直到任务完成',
+        'until-verified': '持续任务 + 自动审查 · 推进并独立验收通过才结束',
       },
       standaloneReadyPill: '执行引擎就绪',
       teamNoCliWarn: '暂未探测到本机已安装的 ACP CLI，请先在系统中配置 Codex / Antigravity / DeepSeek Harness / Gemini CLI。',
@@ -744,9 +766,29 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       wsArchiveBtn: 'Archive to Memory',
       teamPermLabel: 'Permission mode',
       teamPerms: {
-        default: 'default · Recommended (full team, writes auto-blocked)',
+        default: 'default · Ask before edits / shell commands',
         plan: 'plan · Strict read-only guard',
-        acceptEdits: 'acceptEdits · Allow edits (serial relay outside Git)',
+        acceptEdits: 'acceptEdits · Auto-accept workspace edits',
+        autoReview: 'autoReview · Auto-Review mode (auto cross-vendor audit & rework)',
+        fullAccess: 'fullAccess · Full Access mode (unattended agent-full-access / yolo)',
+      },
+      teamEffortLabel: 'Reasoning depth',
+      teamEfforts: {
+        auto: 'Auto · Follow member default',
+        off: 'Off · Fast direct reply',
+        low: 'Low · Lightweight reasoning',
+        medium: 'Medium · Balanced depth',
+        high: 'High · Deep reasoning',
+        xhigh: 'XHigh · Extra-high reasoning',
+        max: 'Max · Maximum standard reasoning',
+        ultra: 'Ultra · Codex Ultra (auto-mapped on others)',
+        persistent: 'Persistent · Continuous reasoning (auto-enables continuous loop)',
+      },
+      teamContinuousLabel: 'Continuous task mode',
+      teamContinuousModes: {
+        off: 'Single Turn · Standard single run',
+        'until-done': 'Continuous · Keep progressing until done',
+        'until-verified': 'Continuous + Review · Progress until audit passes',
       },
       standaloneReadyPill: 'Engine ready',
       teamNoCliWarn: 'No local ACP CLI detected yet. Install Codex / Antigravity / DeepSeek Harness / Gemini CLI to run multi-agent teams.',
@@ -842,6 +884,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       mode: saved.draft?.mode || 'team-chat',
       teamOrch: saved.draft?.teamOrch || 'discussion',
       teamPerm: saved.draft?.teamPerm || 'default',
+      teamEffort: saved.draft?.teamEffort || 'auto',
+      teamContinuous: saved.draft?.teamContinuous || 'off',
       teamEngine: saved.draft?.teamEngine || 'auto',
       teamFollowup: saved.draft?.teamFollowup || '',
       teamSteer: saved.draft?.teamSteer || '',
@@ -1044,7 +1088,15 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       defaultTimeoutMs: cfg.defaultTimeoutMs || 12000,
       executionEngine: cfg.executionEngine || 'auto',
       zoteroMcpUrl: cfg.zoteroMcpUrl ?? 'http://127.0.0.1:23120/mcp',
+      answerLanguage: cfg.answerLanguage || 'auto',
+      autoVerify: Boolean(cfg.autoVerify),
+      defaultPermission: cfg.defaultPermission || 'default',
+      defaultEffort: cfg.defaultEffort || 'auto',
+      defaultContinuousMode: cfg.defaultContinuousMode || 'off',
     };
+    if (!saved.draft?.teamPerm && cfg.defaultPermission) state.draft.teamPerm = cfg.defaultPermission;
+    if (!saved.draft?.teamEffort && cfg.defaultEffort) state.draft.teamEffort = cfg.defaultEffort;
+    if (!saved.draft?.teamContinuous && cfg.defaultContinuousMode) state.draft.teamContinuous = cfg.defaultContinuousMode;
     if (!saved.draft?.agents) {
       const liveReady = readyAgentIds();
       if (liveReady.length >= 2) {
@@ -1127,7 +1179,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
   async function loadWorkspaceSessions() {
     const profileArg = state.profile ? { profile: state.profile } : {};
     try {
-      const [sessionsVal, boardVal, metricsVal, memstoreVal, runtimesVal, verifyVal, attentionVal] = await Promise.all([
+      const [sessionsVal, boardVal, metricsVal, memstoreVal, runtimesVal, verifyVal, attentionVal, expVal] = await Promise.all([
         callOp('workspace-inspect', {
           ...profileArg,
           kind: 'sessions',
@@ -1140,6 +1192,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
         callOp('workspace-inspect', { ...profileArg, kind: 'runtimes' }).catch(() => null),
         callOp('workspace-inspect', { ...profileArg, kind: 'verify-commands' }).catch(() => null),
         callOp('workspace-inspect', { ...profileArg, kind: 'attention' }).catch(() => null),
+        callOp('workspace-inspect', { ...profileArg, kind: 'experiments' }).catch(() => null),
       ]);
       if (sessionsVal) state.wsSessions = sessionsVal;
       if (boardVal) state.wsBoard = boardVal;
@@ -1148,6 +1201,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       if (runtimesVal) state.wsRuntimes = runtimesVal;
       if (verifyVal) state.wsVerifyCmds = verifyVal;
       if (attentionVal) state.wsAttention = attentionVal;
+      if (expVal) state.wsExperiments = expVal;
     } catch (err) {
       showFlash(err.message, 'err');
     }
@@ -1155,7 +1209,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
 
   function renderChrome() {
     $('#app-title').textContent = t('appTitle');
-    $('#foot-left').textContent = `v4.0.0 · ${t('footer')}`;
+    $('#foot-left').textContent = `v5.0.0 · ${t('footer')}`;
     $('#lang-zh').className = `btn-compact${state.lang === 'zh' ? ' btn-brand' : ''}`;
     $('#lang-en').className = `btn-compact${state.lang === 'en' ? ' btn-brand' : ''}`;
     const btnRef = $('#btn-refresh');
@@ -1301,6 +1355,38 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             <label for="set-timeout">${esc(t('timeoutMs'))}</label>
             <input type="number" id="set-timeout" min="1000" max="20000" step="1000" value="${esc(sd.defaultTimeoutMs)}">
           </div>
+          <div class="field">
+            <label for="set-answer-lang">${state.lang === 'zh' ? '全局回答语言' : 'Answer Language'}</label>
+            <select id="set-answer-lang">
+              <option value="auto"${(sd.answerLanguage || 'auto') === 'auto' ? ' selected' : ''}>Auto (Default)</option>
+              <option value="zh"${sd.answerLanguage === 'zh' ? ' selected' : ''}>简体中文 (Simplified Chinese)</option>
+              <option value="en"${sd.answerLanguage === 'en' ? ' selected' : ''}>English</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-default-perm">${esc(t('teamPermLabel'))}</label>
+            <select id="set-default-perm">
+              ${['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess'].map(p => `<option value="${p}"${(sd.defaultPermission || 'default') === p ? ' selected' : ''}>${esc(t('teamPerms.' + p))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-default-effort">${esc(t('teamEffortLabel'))}</label>
+            <select id="set-default-effort">
+              ${['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map(e => `<option value="${e}"${(sd.defaultEffort || 'auto') === e ? ' selected' : ''}>${esc(t('teamEfforts.' + e))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label for="set-default-continuous">${esc(t('teamContinuousLabel'))}</label>
+            <select id="set-default-continuous">
+              ${['off', 'until-done', 'until-verified'].map(c => `<option value="${c}"${(sd.defaultContinuousMode || 'off') === c ? ' selected' : ''}>${esc(t('teamContinuousModes.' + c))}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-top:18px">
+              <input type="checkbox" id="set-auto-verify" ${sd.autoVerify ? 'checked' : ''} style="width:auto;min-height:auto">
+              <span>${state.lang === 'zh' ? '完成后自动跨厂商只读验收 (Auto-Verify)' : 'Auto cross-vendor read-only verify after completion'}</span>
+            </label>
+          </div>
           <div class="field wide">
             <label>${esc(t('defaultTeam'))}</label>
             <div class="chips" id="set-team-chips">
@@ -1333,6 +1419,11 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       state.settingsDraft.defaultModel = $('#set-model').value.trim();
       state.settingsDraft.defaultTimeoutMs = Number($('#set-timeout').value) || 12000;
       state.settingsDraft.zoteroMcpUrl = $('#set-zotero-url')?.value?.trim() ?? 'http://127.0.0.1:23120/mcp';
+      state.settingsDraft.answerLanguage = $('#set-answer-lang')?.value || 'auto';
+      state.settingsDraft.autoVerify = Boolean($('#set-auto-verify')?.checked);
+      state.settingsDraft.defaultPermission = $('#set-default-perm')?.value || 'default';
+      state.settingsDraft.defaultEffort = $('#set-default-effort')?.value || 'auto';
+      state.settingsDraft.defaultContinuousMode = $('#set-default-continuous')?.value || 'off';
       state.busy = 'settings';
       renderChrome();
       try {
@@ -1343,6 +1434,11 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           defaultAgents: state.settingsDraft.defaultAgents,
           zoteroMcpUrl: state.settingsDraft.zoteroMcpUrl,
           defaultTimeoutMs: state.settingsDraft.defaultTimeoutMs,
+          answerLanguage: state.settingsDraft.answerLanguage,
+          autoVerify: state.settingsDraft.autoVerify,
+          defaultPermission: state.settingsDraft.defaultPermission,
+          defaultEffort: state.settingsDraft.defaultEffort,
+          defaultContinuousMode: state.settingsDraft.defaultContinuousMode,
           executionEngine: 'standalone',
         }, 'engine-settings-' + Date.now());
         showFlash(t('savedOk'), 'ok');
@@ -1431,7 +1527,9 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
               <article class="hit-card">
                 <div class="hit-meta">
                   <strong>${esc(turn.displayName || turn.agentId)}</strong>
-                  <span class="muted">${esc(turn.vendor || '')}${turn.model ? ` · <code>${esc(turn.model)}</code>` : ''}${turn.round > 1 ? ` · Round ${turn.round}` : ''}${turn.phase ? ` · ${esc(turn.phase)}` : ''}</span>
+                  <span class="muted">${esc(turn.vendor || '')}${turn.model ? ` · <code>${esc(turn.model)}</code>` : ''}${turn.round > 1 ? ` · Round ${turn.round}` : ''}${turn.phase ? ` · ${esc(turn.phase)}` : ''}${turn.firstTextMs != null ? ` · TTFT ${(turn.firstTextMs / 1000).toFixed(1)}s` : ''}${turn.tokensPerSecond != null ? ` · ${turn.tokensPerSecond} tok/s` : ''}</span>
+                  ${turn.failoverFrom ? `<span class="pill warn">failover ← ${esc(turn.failoverFrom)}</span>` : ''}
+                  ${turn.recovered ? `<span class="pill ok">self-healed</span>` : ''}
                   <span class="pill ${stateBadgeClass(turn.status)}">${esc(turn.status || 'done')}</span>
                 </div>
                 ${turn.error ? `<div class="muted" style="color:var(--err)">${esc(turn.error)}</div>` : ''}
@@ -1440,6 +1538,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             `).join('')}
           </div>
         ` : `<div class="empty">${running ? '团队已启动，等待首位成员发言…' : esc(t('teamEmpty'))}</div>`}
+        ${run.highlights ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Task Highlights & Constraints${run.highlights.stallCount ? ` (stall ${run.highlights.stallCount})` : ''}</summary><pre class="pre-box">${esc(JSON.stringify(run.highlights, null, 2))}</pre></details>` : ''}
         ${run.timeline ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Inter-Agent Communication Timeline</summary><pre class="pre-box">${esc(JSON.stringify(run.timeline, null, 2))}</pre></details>` : ''}
         ${run.blackboard ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Shared Blackboard (JSON)</summary><pre class="pre-box">${esc(JSON.stringify(run.blackboard, null, 2))}</pre></details>` : ''}
         ${running && run.sessionId && run.roundId ? `
@@ -1612,7 +1711,19 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             <div class="field">
               <label for="team-perm">${esc(t('teamPermLabel'))}</label>
               <select id="team-perm">
-                ${['default', 'plan', 'acceptEdits'].map(p => `<option value="${p}"${d.teamPerm === p ? ' selected' : ''}>${esc(t('teamPerms.' + p))}</option>`).join('')}
+                ${['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess'].map(p => `<option value="${p}"${d.teamPerm === p ? ' selected' : ''}>${esc(t('teamPerms.' + p))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="team-effort">${esc(t('teamEffortLabel'))}</label>
+              <select id="team-effort">
+                ${['auto', 'off', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'].map(e => `<option value="${e}"${(d.teamEffort || 'auto') === e ? ' selected' : ''}>${esc(t('teamEfforts.' + e))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="team-continuous">${esc(t('teamContinuousLabel'))}</label>
+              <select id="team-continuous">
+                ${['off', 'until-done', 'until-verified'].map(c => `<option value="${c}"${(d.teamContinuous || 'off') === c ? ' selected' : ''}>${esc(t('teamContinuousModes.' + c))}</option>`).join('')}
               </select>
             </div>
           ` : ''}
@@ -1672,6 +1783,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
     const d = state.draft;
     if ($('#team-orch')) d.teamOrch = $('#team-orch').value;
     if ($('#team-perm')) d.teamPerm = $('#team-perm').value;
+    if ($('#team-effort')) d.teamEffort = $('#team-effort').value;
+    if ($('#team-continuous')) d.teamContinuous = $('#team-continuous').value;
     if ($('#team-engine')) d.teamEngine = $('#team-engine').value;
     if ($('#team-followup')) d.teamFollowup = $('#team-followup').value;
     if ($('#team-steer')) d.teamSteer = $('#team-steer').value;
@@ -1776,6 +1889,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             mode: d.teamOrch || 'discussion',
             engine: 'standalone',
             permission: d.teamPerm || 'default',
+            reasoningEffort: d.teamEffort || 'auto',
+            continuousMode: d.teamContinuous || 'off',
             prompt: d.prompt.trim(),
             ...(d.title.trim() ? { title: d.title.trim() } : {}),
             ...(d.agents.length ? { agents: d.agents } : {}),
@@ -2008,6 +2123,8 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
           teamRunId: state.activeTeamRun.teamRunId,
           mode: state.draft.teamOrch || state.activeTeamRun.orchestration || 'debate',
           permission: state.draft.teamPerm || 'default',
+          reasoningEffort: state.draft.teamEffort || 'auto',
+          continuousMode: state.draft.teamContinuous || 'off',
           agents: state.activeTeamRun.members || state.draft.agents,
           prompt: followText,
           waitMs: 5000,
@@ -2606,6 +2723,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
             <dl class="kv">
               <dt>Board</dt><dd>${board?.counts ? `${board.counts.total} total · ${board.counts.running} running · ${board.counts.completed} done` : board ? `${board.projects?.length ?? 0} projects · ${board.tasks?.length ?? 0} active` : '—'}</dd>
               <dt>Turns & Success</dt><dd>${saSummary ? `${saSummary.totalTurns} turns · ${(saSummary.successRate * 100).toFixed(0)}% ok · avg ${(saSummary.avgDurationMs / 1000).toFixed(1)}s` : ov ? `${ov.tasks?.runsFinished ?? 0}/${ov.tasks?.runsTotal ?? 0}` : '—'}</dd>
+              <dt>TTFT / Speed</dt><dd>${saSummary ? `${saSummary.p50FirstTextMs != null ? `p50 ${(saSummary.p50FirstTextMs / 1000).toFixed(1)}s` : '—'} · ${saSummary.avgTokensPerSecond != null ? `${saSummary.avgTokensPerSecond} tok/s` : '—'} · heal/failover ${saSummary.recoveryCount ?? 0}/${saSummary.failoverCount ?? 0}` : '—'}</dd>
               <dt>Tokens / Alerts</dt><dd>${saSummary ? `${saSummary.totalTokens} tokens` : '—'} · ${alerts.length} alerts</dd>
             </dl>
             ${channels.length ? `
@@ -2663,6 +2781,27 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
               ${verifyCmds.map(c => `<span class="pill">${esc(c.label)}: <code>${esc(c.command)}</code></span>`).join('')}
             </div>
           ` : ''}
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>${state.lang === 'zh' ? '可复现实验 DAG 引擎（research-experiment.json）' : 'Reproducible Experiment DAG Runner'}</h2>
+            <div class="toolbar">
+              <span class="pill ${state.wsExperiments?.manifestExists ? 'ok' : ''}">${state.wsExperiments?.manifestExists ? esc(state.wsExperiments.manifestPath || 'research-experiment.json') : 'No manifest yet'}</span>
+              <button type="button" class="btn-compact" id="btn-exp-validate" ${state.busy ? 'disabled' : ''}>Validate</button>
+              <button type="button" class="btn-brand btn-compact" id="btn-exp-run" ${state.busy ? 'disabled' : ''}>Run (Incremental)</button>
+              <button type="button" class="btn-compact" id="btn-exp-full" ${state.busy ? 'disabled' : ''}>Run (Full)</button>
+            </div>
+          </div>
+          ${state.wsExperiments?.latest ? `
+            <dl class="kv">
+              <dt>Latest Run</dt><dd><code>${esc(state.wsExperiments.latest.runId)}</code> · ${esc(state.wsExperiments.latest.mode)} · ran ${state.wsExperiments.latest.summary?.ranSteps ?? 0} / cached ${state.wsExperiments.latest.summary?.cachedSteps ?? 0} · ${((state.wsExperiments.latest.summary?.durationMs ?? 0) / 1000).toFixed(1)}s</dd>
+            </dl>
+            <div class="chips" style="margin-top:8px">
+              ${(state.wsExperiments.latest.artifacts || []).slice(0, 12).map(a => `<span class="pill ${a.cached ? '' : 'ok'}">[[${esc(a.citationId)}]] ${esc(a.path)} · ${esc(String(a.version || '').slice(0, 8))}</span>`).join('')}
+            </div>
+          ` : `<p class="muted" style="margin:0">${state.lang === 'zh' ? '在项目根目录放置 research-experiment.json 后，可按 SHA-256 内容哈希执行 R/Python 增量缓存复现，并在深度研究中直接以 [[A-ID]] 引用表格与图表。' : 'Add research-experiment.json to run SHA-256 cached R/Python DAGs and cite outputs via [[A-ID]] in Deep Research.'}</p>`}
+          ${state.expOutput ? `<pre class="pre-box">${esc(JSON.stringify(state.expOutput, null, 2).slice(0, 4000))}</pre>` : ''}
         </section>
 
         <section class="card">
@@ -2728,6 +2867,7 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
                   <span class="muted">${detail.messages?.length ?? 0} / ${detail.totalMessages ?? 0} msg</span>
                 </div>
               </div>
+              ${detail.highlights ? `<details style="margin-bottom:8px"><summary class="muted" style="cursor:pointer">Task Highlights & User Constraints</summary><pre class="pre-box">${esc(JSON.stringify(detail.highlights, null, 2))}</pre></details>` : ''}
               ${detail.blackboard ? `<pre class="pre-box">Blackboard:\n${esc(JSON.stringify(detail.blackboard, null, 2))}</pre>` : ''}
               ${checkpoints.length ? `
                 <div style="margin-top:8px">
@@ -2761,6 +2901,25 @@ code, pre { font-family: var(--font-mono); font-size: 12px; }
       await loadWorkspaceSessions();
       render();
     });
+    const runExpAction = async (action, mode) => {
+      state.busy = 'exp';
+      showFlash('');
+      renderChrome();
+      try {
+        const res = await callOp('experiment-run', { action, ...(mode ? { mode } : {}) }, action === 'run' ? 'exp-run-' + Date.now() : undefined);
+        state.expOutput = res;
+        showFlash(action === 'validate' ? (res.valid ? '实验 DAG 校验通过。' : '实验 DAG 校验发现缺失项。') : (res.note || '实验 DAG 已完成。'), res.valid === false ? 'warn' : 'ok');
+        await loadWorkspaceSessions();
+      } catch (err) {
+        showFlash(err.message, 'err');
+      } finally {
+        state.busy = '';
+        render();
+      }
+    };
+    $('#btn-exp-validate')?.addEventListener('click', () => runExpAction('validate'));
+    $('#btn-exp-run')?.addEventListener('click', () => runExpAction('run', 'dependency'));
+    $('#btn-exp-full')?.addEventListener('click', () => runExpAction('run', 'full'));
     $('#chk-proj-only')?.addEventListener('change', async e => {
       state.wsProjectOnly = e.target.checked;
       persistState();

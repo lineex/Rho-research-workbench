@@ -43,6 +43,7 @@ async function runSingleTask(taskId, agentMap) {
       prompt: task.prompt,
       permissionMode: 'plan',
       model: task.model || undefined,
+      answerLanguage: task.answerLanguage || 'auto',
       timeoutMs: 180_000,
     });
 
@@ -59,7 +60,10 @@ async function runSingleTask(taskId, agentMap) {
     task.tokens = res.tokens || 0;
     task.cost = res.cost ?? null;
     task.durationMs = res.durationMs || (Date.now() - startedAt);
-    task.statusMessage = `已完成（${Math.round(task.durationMs / 1000)}s）`;
+    task.firstTextMs = res.firstTextMs ?? null;
+    task.tokensPerSecond = res.tokensPerSecond ?? null;
+    if (res.recovered) task.recovered = true;
+    task.statusMessage = `已完成（${Math.round(task.durationMs / 1000)}s${task.tokensPerSecond ? ` · ${task.tokensPerSecond} tok/s` : ''}）`;
     await writeStandaloneTask(task);
     await updateTasksInStore(new Map([[taskId, { state: 'completed', text: task.text }]])).catch(() => {});
     await recordRunMetric({
@@ -71,6 +75,9 @@ async function runSingleTask(taskId, agentMap) {
       tokens: task.tokens,
       cost: task.cost,
       durationMs: task.durationMs,
+      firstTextMs: task.firstTextMs,
+      tokensPerSecond: task.tokensPerSecond,
+      recovered: Boolean(res.recovered),
       cwd: task.projectRoot,
     });
   } catch (err) {

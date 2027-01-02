@@ -19,7 +19,9 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { displayNameForAgent, resolveAgentVendor } from './catalog.mjs';
+import { displayNameForAgent, formatModelLabel, resolveAgentVendor } from './catalog.mjs';
+import { isWriteCapablePermission, normalizeEffortLevel, normalizePermissionMode } from './engine-guards.mjs';
+import { normalizeContinuousMode } from './continuous-loop.mjs';
 import {
   AGENT_ID_PATTERN,
   atomicWriteJson,
@@ -56,7 +58,7 @@ export const TEAM_CHAT_MODES = Object.freeze([
   'dispatch',
 ]);
 
-export const TEAM_CHAT_PERMISSIONS = Object.freeze(['default', 'plan', 'acceptEdits']);
+export const TEAM_CHAT_PERMISSIONS = Object.freeze(['default', 'plan', 'acceptEdits', 'autoReview', 'fullAccess']);
 
 const PARALLEL_MODES = new Set(['broadcast', 'leader', 'supervisor', 'dispatch']);
 const RUNNER_SCRIPT = fileURLToPath(new URL('../bin/team-runner.mjs', import.meta.url));
@@ -178,7 +180,7 @@ export async function planTeamChatLaunch({
   discoverLocal = discoverLocalAcpAgents,
 }) {
   const mode = TEAM_CHAT_MODES.includes(requestedMode) ? requestedMode : 'discussion';
-  const permission = TEAM_CHAT_PERMISSIONS.includes(requestedPermission) ? requestedPermission : 'default';
+  const permission = normalizePermissionMode(requestedPermission, 'default');
   const wantEngine = ['auto', 'standalone', 'clab'].includes(requestedEngine) ? requestedEngine : 'auto';
 
   let engine = wantEngine === 'standalone' ? 'standalone' : 'clab';
@@ -206,7 +208,7 @@ export async function planTeamChatLaunch({
     const local = await discoverLocal();
     roster = { agents: local.agents };
     if (wantEngine === 'standalone') {
-      notes.push('已启用 Rho 内置独立多智能体引擎（直接调度本机 ACP CLI，不依赖外部 Clab.exe）。');
+      notes.push('已启用 Rho 原生多智能体执行引擎（直接调度本机 ACP CLI）。');
     }
   }
 
@@ -231,7 +233,9 @@ export async function planTeamChatLaunch({
   const canUse = (agent, perm) => {
     if (!agent || agent.availability !== 'ready') return false;
     if (Array.isArray(agent.permissionModes) && agent.permissionModes.length > 0) {
-      return agent.permissionModes.includes(perm);
+      if (agent.permissionModes.includes(perm)) return true;
+      if ((perm === 'autoReview' || perm === 'fullAccess') && agent.permissionModes.includes('acceptEdits')) return true;
+      return false;
     }
     return true;
   };
@@ -278,9 +282,9 @@ export async function planTeamChatLaunch({
   // Non-git safety: discussion, debate & relay are naturally serial (no concurrent file writes).
   let orchestration = mode;
   const isGit = await checkGit(projectRoot);
-  if (!isGit && PARALLEL_MODES.has(orchestration) && effectivePermission === 'acceptEdits') {
+  if (!isGit && PARALLEL_MODES.has(orchestration) && isWriteCapablePermission(effectivePermission)) {
     orchestration = 'relay';
-    notes.push('当前目录未初始化 Git 提交且开启了自动编辑，为避免并发写冲突已转为顺序接力（relay）。');
+    notes.push('当前目录未初始化 Git 提交且开启了可写权限，为避免并发写冲突已转为顺序接力（relay）。');
   }
 
   return {
@@ -292,7 +296,7 @@ export async function planTeamChatLaunch({
         id,
         name: a?.name || displayNameForAgent(id),
         vendor: a?.vendor || resolveAgentVendor(id),
-        defaultModel: a?.defaultModel ?? null,
+        defaultModel: a?.defaultModel ? formatModelLabel(a.defaultModel) : null,
       };
     }),
     orchestration,
@@ -314,7 +318,8 @@ function buildTeamSummaryResponse(state, extra = {}) {
   }
   for (const t of turns) {
     const phaseTag = t.phase ? ` · ${t.phase}` : '';
-    const label = `${t.displayName || displayNameForAgent(t.agentId)}${t.model ? ` · \`${t.model}\`` : ''}${t.round ? `（第 ${t.round} 轮${phaseTag}）` : phaseTag}`;
+    const modelLabel = formatModelLabel(t.model);
+    const label = `${t.displayName || displayNameForAgent(t.agentId)}${modelLabel ? ` · \`${modelLabel}\`` : ''}${t.round ? `（第 ${t.round} 轮${phaseTag}）` : phaseTag}`;
     transcriptLines.push(`### ${label} [${t.status || 'done'}]`);
     transcriptLines.push('');
     transcriptLines.push(t.text || t.error || '（进行中…）');
@@ -384,17 +389,19 @@ export async function startOrSendTeamChat(input, context) {
     requestedEngine,
     requestedAgents: Array.isArray(input?.agents) && input.agents.length > 0 ? input.agents : inheritedMembers,
     requestedMode: input?.mode || inheritedMode || 'discussion',
-    requestedPermission: input?.permission || 'default',
+    requestedPermission: input?.permission || displayCfg.defaultPermission || 'default',
     projectRoot,
   });
 
   const teamRunId = `team-${plan.orchestration}-${randomUUID().slice(0, 8)}`;
   const title = (typeof input?.title === 'string' && input.title.trim())
     || `[Rho Team:${plan.orchestration}] ${prompt.slice(0, 48)}`;
-  const effort = typeof input?.reasoningEffort === 'string' && input.reasoningEffort !== 'auto'
-    ? input.reasoningEffort
-    : undefined;
-  const effectiveEffort = effort === 'max' && plan.members.includes('codex') ? 'high' : effort;
+  const effort = normalizeEffortLevel(input?.reasoningEffort || displayCfg.defaultEffort || 'auto', 'auto');
+  const effectiveEffort = effort === 'auto'
+    ? undefined
+    : (plan.engine === 'clab' && ['max', 'ultra', 'persistent'].includes(effort) && plan.members.includes('codex'))
+      ? 'high'
+      : effort;
   const maxTurns = Number.isInteger(Number(input?.maxTurns)) && Number(input?.maxTurns) >= 1
     ? Math.min(20, Math.floor(Number(input.maxTurns)))
     : undefined;
@@ -402,6 +409,17 @@ export async function startOrSendTeamChat(input, context) {
   const messageText = plan.readOnlyGuard
     ? `【只读多智能体讨论】请各位成员聚焦分析、互评与结论收敛，不要修改或写入项目文件。\n\n${prompt}`
     : prompt;
+
+  const effectiveLang = ['auto', 'zh', 'en'].includes(input?.answerLanguage)
+    ? input.answerLanguage
+    : (displayCfg.answerLanguage || 'auto');
+  const effectiveAutoVerify = typeof input?.autoVerify === 'boolean'
+    ? input.autoVerify
+    : Boolean(displayCfg.autoVerify || plan.permissionMode === 'autoReview');
+  const effectiveContinuousMode = normalizeContinuousMode(
+    input?.continuousMode || displayCfg.defaultContinuousMode || 'off',
+    { reasoningEffort: effort, permissionMode: plan.permissionMode },
+  );
 
   const stateFile = teamRunStatePath(teamRunId);
   const initialState = {
@@ -420,6 +438,10 @@ export async function startOrSendTeamChat(input, context) {
     requestedMode: plan.requestedMode,
     permissionMode: plan.permissionMode,
     readOnlyGuard: plan.readOnlyGuard,
+    reasoningEffort: effort,
+    continuousMode: effectiveContinuousMode,
+    answerLanguage: effectiveLang,
+    autoVerify: effectiveAutoVerify,
     members: plan.members,
     memberDetails: plan.memberDetails,
     requestBody: {
@@ -429,7 +451,12 @@ export async function startOrSendTeamChat(input, context) {
       agentIds: plan.members,
       orchestration: plan.orchestration,
       cwd: projectRoot,
-      permissionMode: plan.permissionMode,
+      permissionMode: plan.engine === 'clab' && (plan.permissionMode === 'autoReview' || plan.permissionMode === 'fullAccess')
+        ? 'acceptEdits'
+        : plan.permissionMode,
+      answerLanguage: effectiveLang,
+      autoVerify: effectiveAutoVerify,
+      continuousMode: effectiveContinuousMode,
       ...(maxTurns !== undefined ? { maxTurns } : {}),
       ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}),
     },
@@ -549,6 +576,7 @@ export async function pollTeamChat(input) {
           blackboard = localSess.blackboard ?? null;
           sessionMessages = localSess.messages ?? null;
           timeline = { events: localSess.timeline ?? [] };
+          highlights = localSess.highlights ?? null;
           recovery = localSess.recovery && !localSess.recovery.resolved ? localSess.recovery : null;
           checkpoints = cps;
         }
@@ -594,6 +622,7 @@ export async function pollTeamChat(input) {
         session: localSess,
         messages: localSess.messages ?? [],
         timeline: { events: localSess.timeline ?? [] },
+        ...(localSess.highlights ? { highlights: localSess.highlights } : {}),
         ...(localSess.blackboard ? { blackboard: localSess.blackboard } : {}),
       };
     }

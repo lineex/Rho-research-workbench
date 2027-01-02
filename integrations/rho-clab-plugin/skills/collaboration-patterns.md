@@ -1,6 +1,6 @@
-# 多智能体协作模式、深度研究与 Zotero 证据手册
+# 多智能体协作模式、可复现实验与 Zotero 证据手册
 
-本手册说明 Rho 原生多智能体执行引擎的 10 种团队协作编排、自主 4 阶段深度研究流水线，以及基于 Zotero MCP 的文献检索与证据核验规范。
+本手册说明 Rho 原生多智能体执行引擎（`v5.0`）的 10 种团队协作编排、高可靠调度护栏、可复现实验 DAG 流水线、自主深度研究与勘误修订，以及基于 Zotero MCP 的文献检索与证据核验规范。
 
 ## 1. 实时多智能体互评模式（`team-chat`）
 
@@ -17,29 +17,44 @@
 | `ai-cross` | 关键结论、公式与代码的跨厂商复核 | 执行者交付带依据的候选产出 → 异厂审校者只读核验并返回 `pass / issues / unverified` 判定 |
 | `dispatch` | 简单与复杂任务混合的日常对话 | 简单问题或 `@成员名` 点名由单专家直答；复杂多视角任务自动召集团队互评收敛 |
 
-### 跨厂商独立性建议
-- 推荐跨厂商组合：`["codex", "deepseek-harness"]`、`["codex", "deepseek-harness", "antigravity"]`、`["codex", "gemini", "deepseek-harness"]`。
-- 在持续讨论中，直接发送 `@Codex ...`、`@DeepSeek ...`、`@Antigravity ...` 可在保留完整群聊历史与共享黑板的前提下定向追问指定成员。
+### 执行引擎护栏与治理特性
+- **角色上下文装配与不可信交接隔离**：每轮按成员角色裁剪指令，所有上游成员输出包裹在 `<handoff from="..." untrusted="true">` 内，防止外部文档提示注入；上游失败时显式传播失败声明，禁止下游编造缺失结果。
+- **首字超时护栏与零产出故障转移**：仅在 `firstTokenSeen === false` 时允许握手重连、覆盖模型回退或只读成员故障转移；一旦产生可见输出或工具活动，绝不重放。
+- **任务要点与约束保留压缩**：自动提炼初始目标、用户补充/实时引导、已定决策与未决问题；多轮压缩上下文时始终置顶保留这些约束。
+- **可选自动验收（`autoVerify`）**：开启后在非评审模式结束时自动由跨厂商成员执行一次只读独立验收（绝不重复验收 `ai-cross` / `blind-review` / `review` / `supervisor`）。
 
-## 2. 自主 4 阶段深度研究（`deep-research`）
+## 2. 可复现本地实验 DAG（`experiment-run`）
 
-1. **`research-plan`**：协调人先通过 Zotero MCP 检索一手文献与批注，再制定跨厂商分工取证方案。
-2. **`research-search`**：各成员按独立视角并行核查文献出处、数据口径与反例，沉淀结构化证据台账（`evidenceLedger`）。
-3. **`research-review`**：独立审阅者审计证据台账，区分来源数量与独立样本；若发现决定性缺口，自动触发一轮定向补查。
-4. **`research-report`**：将核心结论与 `zotero:<itemKey>` / 文件出处一一对应，保留局限性与未决问题，并自动写入会话黑板与长期记忆库（MemStore）。
+在项目根目录创建 `research-experiment.json`：
+```json
+{
+  "data": [{ "id": "cohort", "path": "data/cohort.csv" }],
+  "steps": [
+    {
+      "id": "fit",
+      "script": "scripts/fit.py",
+      "inputs": ["cohort"],
+      "outputs": [{ "id": "summary_tbl", "path": "results/summary.csv", "kind": "table" }]
+    }
+  ]
+}
+```
+- `experiment-run(action="validate")`：只读校验相对路径安全、DAG 拓扑无环、输入文件存在与本机 `Rscript` / `python` 运行时可用性。
+- `experiment-run(action="run", mode="dependency")`：按 `(步骤声明 + 脚本 SHA-256 + 运行时指纹 + 输入 SHA-256)` 缓存命中；仅重跑变动步骤及其下游，自动保存断点检查点与表格前 3600 字节摘要。
+- 所有产物获得稳定引用编号 `[[A-<OUTPUT_ID>]]`，可在深度研究中直接引用与核对。
 
-## 3. Zotero MCP 文献知识库与逐字证据核验
+## 3. 自主深度研究、快速引证与勘误修订（`deep-research`）
+
+1. **`depth="deep"`（默认 4 阶段）**：`research-plan`（自动检索 Zotero MCP + 本地知识库 + 已验证实验产物构建 `[[S#]]` / `[[A-...]]` 证据登记表）→ 并行 `research-search` → 独立 `research-review`（含缺口自动补查）→ `research-report`（自动运行 `citationAudit` 引用完整性审计并归档记忆）。
+2. **`depth="quick"`（快速引证）**：当 Zotero MCP / 本地知识库 / 实验产物已提供足够证据（≥2 条）时，单步生成严格带 `[[S#]]` / `[[A-...]]` 引用的简答。
+3. **`action="revise"`（非破坏性勘误修订）**：指出数据或论断更正后，完整保留初稿原件，追溯受影响的计算/比较/结论，补充核查 Zotero MCP 并生成版本化修订稿（`revisions[]`）。
+
+## 4. 只读磁盘文件落地核对（`workspace-inspect(kind="file-evidence")`）
+
+向 `fileClaims` 传入声明的文件写入/修改记录（`path`、`kind: "write" | "edit" | "exists"`、`oldText`、`newText`、`content`），只读比对磁盘真实内容，保守判定 `landed` / `landed_then_modified` / `not_landed` / `ambiguous` / `missing` / `ephemeral` / `skipped`，杜绝“声称已修改但磁盘未落地”。
+
+## 5. Zotero MCP 文献知识库与逐字证据核验
 
 - **默认端点**：`http://127.0.0.1:23120/mcp`（可通过 `update-settings(zoteroMcpUrl=...)` 自定义）。
-- **联合检索（`knowledge-query`）**：并行结合 Zotero 全文缓存库、语义向量检索与 PDF 批注/高亮，并与多智能体历史会话及 MemStore 融合返回；支持 `collection`（收藏夹 key）与 `yearRange` 筛选。
-- **逐字证据核验（`evidence-verify`）**：输入 `claims: [{ claim, quote?, spanIds? }]`，针对 Zotero 全文库与语义块诚实输出 `verified` / `partial` / `quote_mismatch` / `unverified` 判定与 `zotero://select/library/items/<key>` 直达链接。
-- **Zotero 管理（`kb-manage`）**：支持 `zotero-status`、`zotero-collections`、`zotero-item`（元数据/全文预览/批注/引文）、`zotero-annotations`、`zotero-cite`（CSL/BibTeX/BibLaTeX/CSL-JSON）及 `zotero-write-note`（写回笔记）。
-- **优雅降级**：若 Zotero Desktop 未打开，自动平滑切换至插件内置离线项目文档库与记忆库。
-
-## 4. 在 Studio 中常驻工作台面板
-
-若希望在 Rho Studio 布局中直接打开多智能体执行引擎工作台，先调用 `extension.describe` 获取 `expectedDigest`，再经 `composition.read` 与 `composition.apply` 添加：
-- `component`: `"rho.extension.html"`
-- `version`: `"1"`
-- `bindings`: `{}`
-- `props`: `{ "title": "Multi-Agent Workbench", "pluginId": "lineex.clab", "expectedDigest": "<64-char digest>", "entryId": "workbench" }`
+- **联合检索（`knowledge-query`）**：融合 Zotero 全文库、语义向量、PDF 批注、团队历史会话与长期记忆库，支持收藏夹与年份区间过滤。
+- **逐字证据核验（`evidence-verify`）**：针对 Zotero 全文与语义块返回 `verified` / `partial` / `quote_mismatch` / `unverified` 与 `zotero://` 直达链接。

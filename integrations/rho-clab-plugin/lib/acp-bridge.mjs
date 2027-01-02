@@ -19,6 +19,7 @@ import { randomUUID } from 'node:crypto';
 import {
   CLAB_BUILTIN_AGENTS,
   displayNameForAgent,
+  formatModelLabel,
   resolveAgentVendor,
 } from './catalog.mjs';
 import {
@@ -46,12 +47,20 @@ import {
 } from './a2a.mjs';
 import { buildPlanPrompt, buildTeamJobs } from './protocols.mjs';
 import { canDispatch, planWorkspaceTurn, savedTeam } from './dispatch.mjs';
-import { discoverLocalAcpAgents, runLocalAcpTurn, sanitizeLocalAgentsForDisplay } from './local-acp.mjs';
+import { discoverLocalAcpAgents, extractExplicitPathsFromText, runLocalAcpTurn, sanitizeLocalAgentsForDisplay } from './local-acp.mjs';
 import { runStandaloneTeam } from './standalone-orchestrator.mjs';
+import {
+  normalizeContinuousMode,
+  parseReviewVerdict,
+  resolveMaxContinuousCycles,
+  runContinuousTaskLoop,
+} from './continuous-loop.mjs';
+import { normalizeEffortLevel, normalizePermissionMode } from './engine-guards.mjs';
 import { getStandaloneKbStatus, queryStandaloneKb, verifyStandaloneEvidence } from './standalone-kb.mjs';
 import { getStandaloneMetrics } from './standalone-memstore.mjs';
 import { getStandaloneTaskBoard } from './standalone-workspace.mjs';
 import { startStandaloneDeepResearch } from './standalone-research.mjs';
+import { getExperimentStatus, launchExperimentDag, validateExperimentManifest } from './standalone-experiment.mjs';
 import { probeZoteroMcp, queryZoteroKnowledge, resolveZoteroMcpUrl, verifyZoteroEvidence } from './zotero-mcp.mjs';
 import { configPath, readRawConfigFile, sanitizeConfigForDisplay } from './config.mjs';
 
@@ -78,20 +87,40 @@ export const CLAB_MODE_OPTIONS = Object.freeze([
 ]);
 
 export const CLAB_PERMISSION_OPTIONS = Object.freeze([
-  { value: 'default', name: 'Default (Ask)', description: '修改文件或执行命令前请求确认（通过 Rho 审批弹窗）' },
-  { value: 'plan', name: 'Plan (Read-only)', description: '只读规划与分析模式，不修改工作区文件' },
-  { value: 'acceptEdits', name: 'Accept edits', description: '自动批准工作区文件编辑' },
+  { value: 'default', name: 'Default (默认询问)', description: '修改文件或执行命令前请求确认（通过 Rho 审批弹窗）' },
+  { value: 'plan', name: 'Plan (只读规划)', description: '只读规划与分析模式，自动放行只读工具并拒绝写入' },
+  { value: 'acceptEdits', name: 'Accept Edits (自动编辑)', description: '自动批准工作区读写与编辑，命令执行按需确认' },
+  { value: 'autoReview', name: 'Auto-Review (自动审查模式)', description: '自动放行工作区编辑与安全命令，完成后自动触发跨厂商只读独立审查与缺陷返工' },
+  { value: 'fullAccess', name: 'Full Access (完全权限模式)', description: '最高权限免审批直通（映射 Codex agent-full-access / Gemini yolo / Claude bypass）' },
 ]);
 
 export const CLAB_EFFORT_OPTIONS = Object.freeze([
-  { value: 'auto', name: 'Auto', description: '跟随成员默认思考深度' },
-  { value: 'low', name: 'Low', description: '快速响应，轻量思考' },
-  { value: 'medium', name: 'Medium', description: '速度与深度平衡' },
-  { value: 'high', name: 'High', description: '复杂任务深度推理' },
-  { value: 'max', name: 'Max', description: '最高推理深度' },
+  { value: 'auto', name: 'Auto (自动)', description: '跟随成员默认思考深度' },
+  { value: 'off', name: 'Off (关闭)', description: '极速直答，关闭深度推理' },
+  { value: 'low', name: 'Low (低)', description: '快速响应，轻量思考' },
+  { value: 'medium', name: 'Medium (中)', description: '速度与深度平衡' },
+  { value: 'high', name: 'High (高)', description: '复杂任务深度推理' },
+  { value: 'xhigh', name: 'XHigh (超高)', description: '极高推理深度（Antigravity / Codex）' },
+  { value: 'max', name: 'Max (最大)', description: '最高常规推理深度' },
+  { value: 'ultra', name: 'Ultra (极致)', description: '极致推理深度（Codex Ultra，其余成员自动映射至最高档）' },
+  { value: 'persistent', name: 'Persistent (持续推进)', description: '类最新版 Codex 持续思考档位，自动联动持续任务模式直到任务完成' },
+]);
+
+export const CLAB_CONTINUOUS_OPTIONS = Object.freeze([
+  { value: 'off', name: 'Single Turn (单次执行)', description: '标准单轮执行，完成后立即返回' },
+  { value: 'until-done', name: 'Continuous (持续任务直到完成)', description: '内置持续推进引擎（类最新版 Codex）：自动检查剩余待办并多阶段续跑，直到彻底完成、遇阻塞或达安全上限' },
+  { value: 'until-verified', name: 'Continuous + Review (持续推进并自动审查)', description: '持续推进任务直到完成，并经独立只读审查验收通过才结束（发现缺陷自动返工修复）' },
+]);
+
+export const CLAB_LANGUAGE_OPTIONS = Object.freeze([
+  { value: 'auto', name: 'Auto (默认)', description: '跟随提问语言与模型默认设置（零提示词改写）' },
+  { value: 'zh', name: '简体中文', description: '强制所有协作成员以简体中文输出结论与说明' },
+  { value: 'en', name: 'English', description: 'Force all collaborating members to respond in English' },
 ]);
 
 export const CLAB_SLASH_COMMANDS = Object.freeze([
+  { name: 'goal', description: '启动内置持续任务模式（类 Codex Persistent），自动推进直到全部目标完成', input: { hint: '输入需要持续推进直到完成的完整任务目标' } },
+  { name: 'continuous', description: '以持续任务 + 自动审查模式持续执行直到验收通过', input: { hint: '输入需要持续执行并自动审查验收的任务' } },
   { name: 'team', description: '直接拉起多智能体团队自由讨论与互评（discussion）', input: { hint: '输入需要多智能体相互沟通讨论的问题' } },
   { name: 'discussion', description: '多 Agent 自由讨论：先独立思考，再互相提问回应并归纳共识', input: { hint: '输入开放式研究/架构讨论议题' } },
   { name: 'debate', description: '多 Agent 正反辩论与主审收敛（debate）', input: { hint: '输入需要权衡的技术/研究决策' } },
@@ -102,9 +131,11 @@ export const CLAB_SLASH_COMMANDS = Object.freeze([
   { name: 'blind-review', description: '跨厂商独立盲审（blind-review）', input: { hint: '粘贴待审文稿或说明待审文件' } },
   { name: 'review', description: '三维度深度评审：事实 / 结构 / 语言（review）', input: { hint: '输入待评审内容' } },
   { name: 'cross-check', description: '跨厂商交叉复核关键结论或代码（ai-cross）', input: { hint: '输入待核验的结论或文件' } },
+  { name: 'research', description: '启动自主 4 阶段深度研究（结合 Zotero MCP 与实验产物）', input: { hint: '输入深度研究问题' } },
+  { name: 'experiment', description: '校验或增量执行本地可复现实验 DAG（research-experiment.json）', input: { hint: '可选：status / validate / run / full' } },
   { name: 'kb', description: '检索 Zotero MCP 文献库、团队会话与长期记忆', input: { hint: '输入检索关键词' } },
   { name: 'verify', description: '通过 Zotero MCP 核验论文论断与逐字引文证据', input: { hint: '输入待核验的论文论断或引文' } },
-  { name: 'board', description: '查看多智能体任务看板与运行耗时/Token 指标', input: { hint: '' } },
+  { name: 'board', description: '查看多智能体任务看板、首字耗时与输出速率指标', input: { hint: '' } },
   { name: 'agents', description: '查看本机已就绪的 ACP 执行成员名册', input: { hint: '' } },
   { name: 'status', description: '检查内置多智能体执行引擎与 Zotero MCP 状态', input: { hint: '' } },
 ]);
@@ -198,8 +229,16 @@ export function parseSlashDirective(rawText) {
   if (!m) return { command: null, modeOverride: null, body: text };
   const cmd = m[1].toLowerCase();
   const body = (m[2] ?? '').trim();
-  if (cmd === 'kb' || cmd === 'knowledge' || cmd === 'agents' || cmd === 'status' || cmd === 'board' || cmd === 'verify') {
+  if (['kb', 'knowledge', 'agents', 'status', 'board', 'verify', 'experiment', 'research'].includes(cmd)) {
     return { command: cmd === 'knowledge' ? 'kb' : cmd, modeOverride: null, body };
+  }
+  if (cmd === 'goal' || cmd === 'continuous') {
+    return {
+      command: null,
+      modeOverride: null,
+      continuousOverride: cmd === 'continuous' ? 'until-verified' : 'until-done',
+      body: body || text,
+    };
   }
   if (SLASH_TO_MODE.has(cmd)) {
     return { command: cmd, modeOverride: SLASH_TO_MODE.get(cmd), body };
@@ -238,12 +277,36 @@ export function detectTeamIntent(rawText) {
  * work seamlessly even without Clab Desktop running.
  */
 export async function discoverClabRoster(options = {}) {
-  const wantEngine = ['auto', 'standalone', 'clab'].includes(options.engine) ? options.engine : 'auto';
-  const wsConfig = wantEngine === 'standalone'
+  const rawEngine = ['auto', 'standalone', 'clab'].includes(options.engine) ? options.engine : 'auto';
+  let effectiveEngine = rawEngine;
+  if (rawEngine === 'auto' && !options.wsConfig) {
+    const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+    const configuredEngine = sanitizeConfigForDisplay(rawCfg.raw, configPath()).executionEngine;
+    if (configuredEngine === 'standalone') effectiveEngine = 'standalone';
+  }
+  const preferStandalone = effectiveEngine === 'standalone' || (effectiveEngine === 'auto' && Boolean(options.preferStandalone));
+
+  if (preferStandalone) {
+    const local = await discoverLocalAcpAgents().catch(() => ({ agents: [], readyCount: 0 }));
+    if (local.agents.length > 0) {
+      const sanitized = sanitizeLocalAgentsForDisplay(local.agents);
+      return {
+        live: false,
+        standaloneLive: true,
+        engine: 'standalone',
+        wsConfig: null,
+        readyAgents: sanitized,
+        allAgents: sanitized,
+        standaloneAgents: local.agents,
+      };
+    }
+  }
+
+  const wsConfig = effectiveEngine === 'standalone'
     ? null
     : (options.wsConfig ?? (await loadOptionalWorkspaceConfig().catch(() => null)));
 
-  if (wantEngine !== 'standalone' && wsConfig?.workspaceUrl) {
+  if (effectiveEngine !== 'standalone' && wsConfig?.workspaceUrl) {
     try {
       const live = await fetchWorkspaceAgents(wsConfig);
       const ready = live.agents.filter(a => a.availability === 'ready');
@@ -262,7 +325,7 @@ export async function discoverClabRoster(options = {}) {
     }
   }
 
-  if (wantEngine !== 'clab') {
+  if (effectiveEngine !== 'clab' && !preferStandalone) {
     const local = await discoverLocalAcpAgents().catch(() => ({ agents: [], readyCount: 0 }));
     if (local.agents.length > 0) {
       const sanitized = sanitizeLocalAgentsForDisplay(local.agents);
@@ -318,13 +381,16 @@ export function buildConfigOptions(roster, current = {}) {
     ? roster.readyAgents
     : [{ id: 'codex', name: 'Codex', vendor: 'OpenAI', availability: 'unknown' }];
 
-  const singleOptions = ready.map(a => ({
-    value: `agent:${a.id}`,
-    name: a.vendor ? `${a.name} (${a.vendor})` : a.name,
-    description: a.defaultModel
-      ? `通过 Clab 调用 ${a.name}（默认模型：${a.defaultModel}）`
-      : `通过 Clab 调用本机 ${a.name}`,
-  }));
+  const singleOptions = ready.map(a => {
+    const modelLabel = formatModelLabel(a.defaultModel);
+    return {
+      value: `agent:${a.id}`,
+      name: a.vendor ? `${a.name} (${a.vendor})` : a.name,
+      description: modelLabel
+        ? `直连本机 ACP 成员 ${a.name}（默认模型：${modelLabel}）`
+        : `直连本机 ACP 成员 ${a.name}`,
+    };
+  });
 
   const teamOptions = [];
   if (ready.length >= 2) {
@@ -333,7 +399,7 @@ export function buildConfigOptions(roster, current = {}) {
     teamOptions.push({
       value: 'team:auto',
       name: `跨厂商团队 (${names})`,
-      description: `Clab 多 Agent 协作（${vendors || '多成员'}），配合 Mode 可切换对比/盲审/复核/辩论`,
+      description: `原生多智能体协作团队（${vendors || '多成员'}），配合 Mode 可切换讨论/对比/盲审/复核/辩论`,
     });
     // Add convenient cross-vendor pairs when 3+ agents are ready
     if (ready.length >= 3) {
@@ -368,15 +434,15 @@ export function buildConfigOptions(roster, current = {}) {
   const kbOptions = [
     {
       value: 'kb:all',
-      name: 'Clab 本地知识库 (论文 / 会话 / 记忆)',
-      description: '直接检索 Clab 的论文证据、历史会话与长期记忆（只读、零模型消耗）',
+      name: 'Zotero MCP & 本地知识库 (文献 / 会话 / 记忆)',
+      description: '直接检索 Zotero MCP 文献全文、批注、团队历史会话与长期记忆（只读、零模型消耗）',
     },
   ];
 
   const groupedModels = [
-    { group: 'clab-agents', name: 'Clab · 本机就绪 Agent', options: singleOptions },
-    ...(teamOptions.length > 0 ? [{ group: 'clab-teams', name: 'Clab · 多智能体团队', options: teamOptions }] : []),
-    { group: 'clab-kb', name: 'Clab · 知识库', options: kbOptions },
+    { group: 'clab-agents', name: '本机就绪 ACP 成员', options: singleOptions },
+    ...(teamOptions.length > 0 ? [{ group: 'clab-teams', name: '多智能体协作团队', options: teamOptions }] : []),
+    { group: 'clab-kb', name: '统一文献与记忆知识库', options: kbOptions },
   ];
 
   const allModelValues = new Set([
@@ -396,15 +462,21 @@ export function buildConfigOptions(roster, current = {}) {
   const validEfforts = new Set(CLAB_EFFORT_OPTIONS.map(o => o.value));
   const currentEffort = current.reasoning_effort && validEfforts.has(current.reasoning_effort) ? current.reasoning_effort : 'auto';
 
+  const validContinuous = new Set(CLAB_CONTINUOUS_OPTIONS.map(o => o.value));
+  const currentContinuous = current.continuous_mode && validContinuous.has(current.continuous_mode) ? current.continuous_mode : 'off';
+
   const validEngines = new Set(CLAB_ENGINE_OPTIONS.map(o => o.value));
-  const currentEngine = current.engine && validEngines.has(current.engine) ? current.engine : 'auto';
+  const currentEngine = current.engine && validEngines.has(current.engine) ? current.engine : 'standalone';
+
+  const validLangs = new Set(CLAB_LANGUAGE_OPTIONS.map(o => o.value));
+  const currentLang = current.answer_language && validLangs.has(current.answer_language) ? current.answer_language : 'auto';
 
   return [
     {
       id: 'model',
       name: 'Agent / Team',
       category: 'model',
-      description: '选择调度的单个 Agent、多智能体团队，或本地知识库',
+      description: '选择调度的单个 Agent、多智能体团队，或 Zotero 文献知识库',
       type: 'select',
       currentValue: currentModel,
       options: groupedModels,
@@ -413,7 +485,7 @@ export function buildConfigOptions(roster, current = {}) {
       id: 'reasoning_effort',
       name: 'Reasoning effort',
       category: 'thought_level',
-      description: '传递给底层 Agent 的思考深度档位',
+      description: '传递给底层 Agent 的思考深度档位（支持 Auto / Off / Low / Medium / High / XHigh / Max / Ultra / Persistent）',
       type: 'select',
       currentValue: currentEffort,
       options: [...CLAB_EFFORT_OPTIONS],
@@ -430,15 +502,31 @@ export function buildConfigOptions(roster, current = {}) {
     {
       id: 'permission',
       name: 'Permission',
-      description: '执行权限档位（默认询问 / 只读规划 / 自动编辑）',
+      description: '执行权限档位（默认询问 / 只读规划 / 自动编辑 / 自动审查模式 / 完全权限模式）',
       type: 'select',
       currentValue: currentPerm,
       options: [...CLAB_PERMISSION_OPTIONS],
     },
     {
+      id: 'continuous_mode',
+      name: 'Continuous Task',
+      description: '持续任务模式（类最新版 Codex）：单次执行 / 持续推进直到完成 / 持续推进并自动审查验收',
+      type: 'select',
+      currentValue: currentContinuous,
+      options: [...CLAB_CONTINUOUS_OPTIONS],
+    },
+    {
+      id: 'answer_language',
+      name: 'Language',
+      description: '统一回答语言偏好（自动 / 简体中文 / English）',
+      type: 'select',
+      currentValue: currentLang,
+      options: [...CLAB_LANGUAGE_OPTIONS],
+    },
+    {
       id: 'engine',
       name: 'Engine',
-      description: '执行引擎：Auto（自动双引擎）/ Standalone（内置独立引擎，免开 Clab.exe）/ Clab Desktop',
+      description: '执行内核（默认 Native ACP 原生内置引擎）',
       type: 'select',
       currentValue: currentEngine,
       options: [...CLAB_ENGINE_OPTIONS],
@@ -497,9 +585,10 @@ function formatKnowledgeMarkdown(result) {
     return result.text.trim();
   }
   const hits = Array.isArray(result.hits) ? result.hits : [];
-  const header = `### Clab 本地知识库检索：\`${result.query}\`（共命中 ${hits.length} 条${result.revision != null ? ` · revision ${result.revision}` : ''}）`;
+  const label = result.transport === 'zotero-mcp' ? 'Zotero MCP & 本地知识库检索' : '本地统一知识库检索';
+  const header = `### ${label}：\`${result.query}\`（共命中 ${hits.length} 条${result.revision != null ? ` · revision ${result.revision}` : ''}）`;
   if (hits.length === 0) {
-    return `${header}\n\n当前 Clab 本地知识库中暂无与该关键词匹配的论文、会话或记忆片段。`;
+    return `${header}\n\n当前知识库中暂无与该关键词匹配的文献、会话或记忆片段。`;
   }
   const lines = [header, ''];
   hits.forEach((h, i) => {
@@ -585,9 +674,14 @@ export async function formatLiveBoardReport(options = {}) {
     lines.push(`  - \`${it.status}\` [${it.kind}${it.mode ? `:${it.mode}` : ''}] **${it.title}**（${(it.agents || []).join(', ') || '-'}）`);
   }
   const s = metrics.summary;
-  lines.push(`- **本地运行指标**：累计 \`${s.totalTurns}\` 轮 · 成功率 \`${(s.successRate * 100).toFixed(1)}%\` · 总 Token \`${s.totalTokens}\` · 平均耗时 \`${(s.avgDurationMs / 1000).toFixed(1)}s\``);
+  const ttftStr = s.p50FirstTextMs != null ? ` · 首字 p50 \`${(s.p50FirstTextMs / 1000).toFixed(1)}s\`` : '';
+  const tpsStr = s.avgTokensPerSecond != null ? ` · 均速 \`${s.avgTokensPerSecond} tok/s\`` : '';
+  const recStr = (s.recoveryCount || s.failoverCount) ? ` · 自愈/切换 \`${s.recoveryCount || 0}/${s.failoverCount || 0}\`` : '';
+  lines.push(`- **本地运行指标**：累计 \`${s.totalTurns}\` 轮 · 成功率 \`${(s.successRate * 100).toFixed(1)}%\` · 总 Token \`${s.totalTokens}\` · 均耗 \`${(s.avgDurationMs / 1000).toFixed(1)}s\`${ttftStr}${tpsStr}${recStr}`);
   for (const a of (metrics.byAgent || []).slice(0, 6)) {
-    lines.push(`  - **${displayNameForAgent(a.agentId)}** (\`${a.lastModel || '-'}\`)：${a.turns} 轮 · 成功率 ${(a.successRate * 100).toFixed(0)}% · 均耗 ${(a.avgDurationMs / 1000).toFixed(1)}s`);
+    const aTtft = a.p50FirstTextMs != null ? ` · 首字 ${(a.p50FirstTextMs / 1000).toFixed(1)}s` : '';
+    const aTps = a.avgTokensPerSecond != null ? ` · ${a.avgTokensPerSecond} tok/s` : '';
+    lines.push(`  - **${displayNameForAgent(a.agentId)}** (\`${a.lastModel || '-'}\`)：${a.turns} 轮 · 成功率 ${(a.successRate * 100).toFixed(0)}% · 均耗 ${(a.avgDurationMs / 1000).toFixed(1)}s${aTtft}${aTps}`);
   }
   return lines.join('\n');
 }
@@ -891,6 +985,28 @@ export async function streamClabWorkspaceTurn({
     }
   };
 
+  const emittedErrorsByRun = new Map();
+  const formatExternalError = rawMsg => {
+    let cleaned = redactSecrets(String(rawMsg ?? '').trim(), [wsConfig.workspaceToken]);
+    if (/401\s+Unauthorized/i.test(cleaned) && /api\.openai\.com/i.test(cleaned) && /invalid_api_key/i.test(cleaned)) {
+      cleaned += '\n\n> **建议修复**：外部 Clab 隔离审阅模式未继承 `~/.codex/config.toml` 中的自定义中转 `base_url` / `model_provider`，导致自定义 Key 被发往 `api.openai.com`。请在对话设置中将引擎切换为 **Native ACP Engine (内置执行引擎)** 即可正常使用自定义 Codex 配置与全员多智能体协作。';
+    }
+    return cleaned;
+  };
+  const shouldEmitError = (runId, rawMsg) => {
+    const key = runId || '__global__';
+    const norm = String(rawMsg ?? '').trim();
+    if (!norm) return false;
+    let seen = emittedErrorsByRun.get(key);
+    if (!seen) {
+      seen = new Set();
+      emittedErrorsByRun.set(key, seen);
+    }
+    if (seen.has(norm)) return false;
+    seen.add(norm);
+    return true;
+  };
+
   const handleFrame = frame => {
     if (!frame || typeof frame !== 'object') return;
     const type = frame.type;
@@ -951,11 +1067,13 @@ export async function streamClabWorkspaceTurn({
           content: { type: 'text', text: `\n\n> ${b.text.trim()}\n\n` },
         });
       } else if (b.type === 'error' && typeof b.message === 'string' && b.message.trim()) {
-        dispatchForRun(runId, {
-          sessionUpdate: 'agent_message_chunk',
-          messageId: b.id,
-          content: { type: 'text', text: `\n\n**Clab 错误**：${redactSecrets(b.message.trim(), [wsConfig.workspaceToken])}\n` },
-        });
+        if (shouldEmitError(runId, b.message)) {
+          dispatchForRun(runId, {
+            sessionUpdate: 'agent_message_chunk',
+            messageId: b.id,
+            content: { type: 'text', text: `\n\n**Clab 错误**：${formatExternalError(b.message)}\n` },
+          });
+        }
       } else if (b.type === 'tool') {
         const toolCallId = String(b.toolId || b.id);
         dispatchForRun(runId, {
@@ -1027,8 +1145,11 @@ export async function streamClabWorkspaceTurn({
     }
 
     if (type === 'error' && typeof frame.message === 'string' && frame.message.trim()) {
-      const prefix = printedAnyText ? '\n\n' : '';
-      emitText(`${prefix}**Clab 错误**：${redactSecrets(frame.message.trim(), [wsConfig.workspaceToken])}\n`, 'clab-err');
+      const errRunId = frame.runId || streamingRunId || null;
+      if (shouldEmitError(errRunId, frame.message)) {
+        const prefix = printedAnyText ? '\n\n' : '';
+        emitText(`${prefix}**Clab 错误**：${formatExternalError(frame.message)}\n`, 'clab-err');
+      }
       return;
     }
 
@@ -1210,9 +1331,75 @@ export async function executeClabPrompt({
     onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-verify', content: { type: 'text', text } });
     return { stopReason: 'end_turn' };
   }
+  if (directive.command === 'experiment') {
+    const sub = (directive.body || 'status').trim().toLowerCase();
+    let text;
+    try {
+      if (sub === 'validate') {
+        const v = await validateExperimentManifest(session.cwd);
+        text = [
+          `### 本地实验 DAG 校验（\`${v.manifestPath}\`）`,
+          `- **状态**：${v.valid ? '通过' : '未通过'} · 输入数据 \`${v.dataCount}\` 个 · 步骤 \`${v.stepCount}\` 步`,
+          ...v.order.map((s, i) => `  ${i + 1}. \`${s.id}\` (\`${s.script}\`) → ${s.outputs.map(o => `\`[[${o.citationId}]]\` ${o.path}`).join(', ')}`),
+          ...(v.missingFiles.length ? [`- **缺失文件**：${v.missingFiles.join('、')}`] : []),
+          ...(v.runtimeErrors.length ? [`- **运行时缺失**：${v.runtimeErrors.join('；')}`] : []),
+        ].join('\n');
+      } else if (sub === 'run' || sub === 'full') {
+        const res = await launchExperimentDag({ projectRoot: session.cwd, mode: sub === 'full' ? 'full' : 'dependency' });
+        text = res.status === 'completed'
+          ? [
+              `### 实验 DAG 执行完成（\`${res.runId}\` · mode=\`${res.mode}\`）`,
+              `- 共 \`${res.summary.totalSteps}\` 步：执行 \`${res.summary.ranSteps}\` 步 · 缓存命中 \`${res.summary.cachedSteps}\` 步 · 产物 \`${res.summary.artifactCount}\` 个 · 耗时 \`${(res.summary.durationMs / 1000).toFixed(1)}s\``,
+              ...(res.artifacts || []).map(a => `  - **[[${a.citationId}]]** \`${a.path}\` (${a.kind}, ${a.cached ? 'cached' : 'ran'}, SHA-256 \`${a.version.slice(0, 12)}\`)`),
+            ].join('\n')
+          : res.note || `实验 DAG \`${res.runId}\` 正在后台运行中（${res.completedSteps || 0}/${res.totalSteps}）。`;
+      } else {
+        const st = await getExperimentStatus(session.cwd);
+        text = !st.manifestExists
+          ? `当前工作区尚未创建 \`${st.manifestPath}\`。声明数据输入与 R/Python 步骤后，可运行 \`/experiment validate\` 或 \`/experiment run\` 进行 SHA-256 增量缓存复现。`
+          : [
+              `### 可复现实验 DAG 状态（\`${st.manifestPath}\`）`,
+              st.latest
+                ? `- **最近运行**：\`${st.latest.runId}\`（${st.latest.completedAt}）· 执行 ${st.latest.summary?.ranSteps ?? 0} / 缓存 ${st.latest.summary?.cachedSteps ?? 0} 步 · 产物 ${st.latest.summary?.artifactCount ?? 0} 个`
+                : '- 尚未运行过，可输入 `/experiment validate` 或 `/experiment run`。',
+              ...(st.latest?.artifacts || []).slice(0, 10).map(a => `  - **[[${a.citationId}]]** \`${a.path}\` (${a.kind}, SHA-256 \`${a.version.slice(0, 12)}\`)`),
+            ].join('\n');
+      }
+    } catch (err) {
+      text = `实验 DAG 操作失败：${err instanceof Error ? err.message : String(err)}`;
+    }
+    onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-exp', content: { type: 'text', text } });
+    return { stopReason: 'end_turn' };
+  }
+  if (directive.command === 'research') {
+    const q = directive.body.trim();
+    const text = !q
+      ? '请输入深度研究问题，例如：`/research 临床预测模型外部验证的校准评估方法与证据缺口`'
+      : await startStandaloneDeepResearch({
+          prompt: q,
+          projectRoot: session.cwd,
+          answerLanguage: session.config.answer_language || 'auto',
+        }).then(r => `### 已启动自主深度研究（\`${r.sessionId}\`）\n\n- **参与成员**：${r.members.join(' + ')}\n- **当前阶段**：\`${r.currentPhase}\`\n- ${r.note}`);
+    onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: 'clab-research', content: { type: 'text', text } });
+    return { stopReason: 'end_turn' };
+  }
 
   const wantEngine = session.config.engine || 'auto';
-  const roster = await discoverClabRoster({ engine: wantEngine });
+  const usesNativeOnlyFeature =
+    session.config.engine === 'standalone'
+    || session.config.engine === 'auto'
+    || Boolean(directive.continuousOverride)
+    || (session.config.continuous_mode && session.config.continuous_mode !== 'off')
+    || session.config.permission === 'autoReview'
+    || session.config.permission === 'fullAccess'
+    || session.config.reasoning_effort === 'persistent'
+    || session.config.reasoning_effort === 'ultra'
+    || session.config.mode === 'review'
+    || session.config.mode === 'blind-review';
+  const roster = await discoverClabRoster({
+    engine: wantEngine,
+    preferStandalone: wantEngine !== 'clab' && usesNativeOnlyFeature,
+  });
   const wsConfig = roster.wsConfig;
   const effectiveText = directive.body || userText;
 
@@ -1355,11 +1542,113 @@ export async function executeClabPrompt({
     return { stopReason: res.stopReason };
   }
 
-  // Standalone Built-in Native ACP Orchestration Engine (works even when Clab Desktop is closed!)
+  // Standalone Built-in Native ACP Orchestration Engine
   if (roster.standaloneLive && roster.standaloneAgents?.length > 0 && (wantEngine === 'standalone' || !roster.live)) {
     const byId = new Map(roster.standaloneAgents.map(a => [a.id, a]));
-    const permissionMode = session.config.permission || 'default';
-    const reasoningEffort = session.config.reasoning_effort || 'auto';
+    const rawCfgForTurn = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+    const dispCfgForTurn = sanitizeConfigForDisplay(rawCfgForTurn.raw, configPath());
+    const permissionMode = normalizePermissionMode(session.config.permission || dispCfgForTurn.defaultPermission || 'default', 'default');
+    const reasoningEffort = normalizeEffortLevel(session.config.reasoning_effort || dispCfgForTurn.defaultEffort || 'auto', 'auto');
+    const answerLanguage = session.config.answer_language && session.config.answer_language !== 'auto'
+      ? session.config.answer_language
+      : (dispCfgForTurn.answerLanguage || 'auto');
+    const autoVerify = Boolean(dispCfgForTurn.autoVerify || permissionMode === 'autoReview');
+    const continuousMode = normalizeContinuousMode(
+      directive.continuousOverride || session.config.continuous_mode || dispCfgForTurn.defaultContinuousMode || 'off',
+      { reasoningEffort, permissionMode },
+    );
+    const maxContinuousCycles = resolveMaxContinuousCycles();
+    if (!(session.approvedPermissions instanceof Set)) session.approvedPermissions = new Set();
+    if (!(session.referencedPaths instanceof Set)) session.referencedPaths = new Set();
+    for (const p of extractExplicitPathsFromText(effectiveText)) session.referencedPaths.add(p);
+    const promptReferencedPaths = [...session.referencedPaths];
+
+    const emitStatusNote = (label, text) => {
+      if (!text) return;
+      onUpdate({
+        sessionUpdate: 'agent_message_chunk',
+        messageId: `sa-status-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        content: { type: 'text', text: `\n\n> **${label}**：${text}\n\n` },
+      });
+    };
+
+    const pickIndependentReviewers = primaryAgent => {
+      const primaryVendor = resolveAgentVendor(primaryAgent.id, primaryAgent.defaultModel);
+      const crossVendor = roster.standaloneAgents.filter(
+        a => a.id !== primaryAgent.id && resolveAgentVendor(a.id, a.defaultModel) !== primaryVendor,
+      );
+      const sameVendor = roster.standaloneAgents.filter(
+        a => a.id !== primaryAgent.id && resolveAgentVendor(a.id, a.defaultModel) === primaryVendor,
+      );
+      const list = [...crossVendor, ...sameVendor];
+      return list.length > 0 ? list : [primaryAgent];
+    };
+
+    const runIndependentReadOnlyAudit = async ({ primaryAgent, goalText, deliverableText, cycleTag = '' }) => {
+      const candidates = pickIndependentReviewers(primaryAgent);
+      const tag = cycleTag ? ` · ${cycleTag}` : '';
+      const errors = [];
+      for (const reviewer of candidates) {
+        if (signal?.aborted) break;
+        const reviewerModel = formatModelLabel(reviewer.defaultModel);
+        const auditPrompt = [
+          `你是「自动审查模式」的独立只读审查者（${reviewer.name}）。`,
+          '严格保持只读，逐项核查下方交付结果与工作区实际变更是否忠实满足用户目标、是否存在逻辑/统计/代码缺陷、未验证推断或遗漏边界。',
+          '请尽量直接基于下方交付材料和少量关键核验给出清晰中文审查结论，务必输出面向用户的完整正文。',
+          '仅在关键验收点均充分通过时给 pass；若存在明确需修复问题给 issues 并逐条列出可执行的修改点。',
+          '请在末尾输出一行 JSON：`{"verdict":"pass|issues|unverified","summary":"一句核心结论与关键缺陷或通过依据"}`。',
+          '',
+          `【原始目标】\n${goalText}`,
+          '',
+          `【待审查产出】\n${String(deliverableText || '').slice(0, 6000)}`,
+        ].join('\n');
+        let headerEmitted = false;
+        const emitAuditHeader = () => {
+          if (headerEmitted) return;
+          headerEmitted = true;
+          onUpdate({
+            sessionUpdate: 'agent_message_chunk',
+            messageId: `hdr-audit-${reviewer.id}-${Date.now()}`,
+            content: {
+              type: 'text',
+              text: `\n\n---\n\n### 自动审查 · ${displayNameForAgent(reviewer.id)}${reviewerModel ? ` · \`${reviewerModel}\`` : ''}${tag}\n\n`,
+            },
+          });
+        };
+        try {
+          // Do NOT emit raw `onToolEvent` frames during background read-only audit, so Rho's
+          // TurnView never collapses the primary Agent/Team's full deliverable above it!
+          const auditRes = await runLocalAcpTurn({
+            agent: reviewer,
+            cwd: session.cwd,
+            prompt: systemPrompt ? `${systemPrompt}\n\n${auditPrompt}` : auditPrompt,
+            permissionMode: 'plan',
+            reasoningEffort,
+            answerLanguage,
+            signal,
+            onTextDelta: (delta, msgId) => {
+              if (!delta) return;
+              emitAuditHeader();
+              onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: msgId || `sa-audit-${reviewer.id}`, content: { type: 'text', text: delta } });
+            },
+            onPermission: requestPermission,
+            sessionGrants: session.approvedPermissions,
+            promptReferencedPaths,
+          });
+          if (!headerEmitted && auditRes?.text) {
+            emitAuditHeader();
+            onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: `sa-audit-${reviewer.id}-final`, content: { type: 'text', text: auditRes.text } });
+          }
+          return auditRes;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          errors.push(`${displayNameForAgent(reviewer.id)}: ${msg}`);
+        }
+      }
+      const combined = errors.join('；') || '无可用独立审查成员';
+      emitStatusNote('自动审查', `独立审查未能完成（${combined}），以上已生成的交付结果保持完整。`);
+      return { text: '{"verdict":"unverified","summary":"自动审查调用异常"}', error: combined };
+    };
 
     // Single-agent fast path for GraphSynthesizer or direct mode
     if (isInternalGraphSynthesizer || target.kind === 'direct') {
@@ -1367,120 +1656,312 @@ export async function executeClabPrompt({
         ? (byId.has('codex') ? 'codex' : roster.standaloneAgents[0].id)
         : (target.agentIds.find(id => byId.has(id)) || roster.standaloneAgents[0].id);
       const agent = byId.get(chosenId);
-      const res = await runLocalAcpTurn({
-        agent,
-        cwd: session.cwd,
-        prompt: systemPrompt ? `${systemPrompt}\n\n${effectiveText}` : effectiveText,
-        permissionMode: isInternalGraphSynthesizer ? 'plan' : permissionMode,
-        reasoningEffort,
-        signal,
-        onTextDelta: (delta, msgId) =>
-          onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: msgId || `sa-${agent.id}`, content: { type: 'text', text: delta } }),
-        onToolEvent: u => onUpdate(u),
-        onPermission: requestPermission,
-      });
-      if (res.tokens > 0) {
-        onUpdate({
-          sessionUpdate: 'usage_update',
-          used: res.tokens,
-          size: Math.max(res.tokens * 2, 128000),
-          ...(typeof res.cost === 'number' ? { cost: { amount: res.cost, currency: 'USD' } } : {}),
+
+      const executeSingleAttempt = async (promptText, msgPrefix = `sa-${agent.id}`) => {
+        const res = await runLocalAcpTurn({
+          agent,
+          cwd: session.cwd,
+          prompt: systemPrompt ? `${systemPrompt}\n\n${promptText}` : promptText,
+          permissionMode: isInternalGraphSynthesizer ? 'plan' : permissionMode,
+          reasoningEffort,
+          answerLanguage: isInternalGraphSynthesizer ? 'auto' : answerLanguage,
+          signal,
+          onRecovery: rec => {
+            if (rec?.notice) emitStatusNote('执行引擎', rec.notice);
+          },
+          onTextDelta: (delta, msgId) =>
+            onUpdate({ sessionUpdate: 'agent_message_chunk', messageId: msgId || msgPrefix, content: { type: 'text', text: delta } }),
+          onToolEvent: u => onUpdate(u),
+          onPermission: requestPermission,
+          sessionGrants: session.approvedPermissions,
+          promptReferencedPaths,
         });
+        if (res.tokens > 0) {
+          onUpdate({
+            sessionUpdate: 'usage_update',
+            used: res.tokens,
+            size: Math.max(res.tokens * 2, 128000),
+            ...(typeof res.cost === 'number' ? { cost: { amount: res.cost, currency: 'USD' } } : {}),
+          });
+        }
+        return res;
+      };
+
+      if (!isInternalGraphSynthesizer && continuousMode !== 'off') {
+        const requireVerify = continuousMode === 'until-verified' || permissionMode === 'autoReview';
+        emitStatusNote(
+          '持续任务模式',
+          `已启动自主持续推进循环（成员：${displayNameForAgent(agent.id)} · 上限 ${maxContinuousCycles} 阶段${requireVerify ? ' · 完成后强制自动审查验收' : ''}），将持续推进直到任务完成。`,
+        );
+        const loopRes = await runContinuousTaskLoop({
+          originalPrompt: effectiveText,
+          maxCycles: maxContinuousCycles,
+          requireVerify,
+          signal,
+          onProgress: ev => {
+            if (ev.type === 'cycle_start' && ev.cycle > 1) {
+              emitStatusNote('持续任务模式', `自动进入第 ${ev.cycle}/${ev.maxCycles} 阶段，承接前序进度继续推进…`);
+            } else if (ev.type === 'cycle_error') {
+              emitStatusNote('持续任务模式', `第 ${ev.cycle} 阶段发生异常（${ev.error}）${ev.consecutiveStalls < 2 ? '，准备自动修复并续跑…' : '，连续失败已停止。'}`);
+            } else if (ev.type === 'verify_end') {
+              const v = ev.verdict?.verdict || 'unverified';
+              emitStatusNote(
+                '自动审查验收',
+                v === 'pass'
+                  ? `验收通过（pass）${ev.verdict?.summary ? `：${ev.verdict.summary}` : ''}`
+                  : v === 'issues'
+                    ? `发现待修缺陷，将自动带回下一阶段修复：${ev.verdict?.summary || '详见上方审查意见'}`
+                    : '审查已记录（未报告阻塞缺陷）。',
+              );
+            } else if (ev.type === 'blocked') {
+              emitStatusNote('持续任务模式', `任务在第 ${ev.cycle} 阶段需要您确认后继续：${ev.detail || '请查看上方说明'}`);
+            } else if (ev.type === 'stalled') {
+              emitStatusNote('持续任务模式', '连续 2 个阶段未产生新进展，已自动停止以避免空转。');
+            }
+          },
+          executeCycle: ({ cycle, prompt: cyclePrompt }) =>
+            executeSingleAttempt(cyclePrompt, `sa-${agent.id}-c${cycle}`),
+          verifyCycle: ({ cycle, summary, lastOutput }) =>
+            runIndependentReadOnlyAudit({
+              primaryAgent: agent,
+              goalText: effectiveText,
+              deliverableText: lastOutput || summary,
+              cycleTag: `阶段 ${cycle}`,
+            }),
+        });
+        if (!signal.aborted && loopRes.reason === 'max-cycles') {
+          emitStatusNote('持续任务模式', `已达到单轮安全上限（${loopRes.maxCycles} 阶段），请确认当前进展或继续追问推进。`);
+        }
+        return { stopReason: signal.aborted ? 'cancelled' : 'end_turn' };
+      }
+
+      const res = await executeSingleAttempt(effectiveText);
+      // Single-agent Auto-Review Mode: run read-only cross-vendor audit + one targeted rework if issues found
+      if (!isInternalGraphSynthesizer && permissionMode === 'autoReview' && !signal.aborted && res.text) {
+        const auditRes = await runIndependentReadOnlyAudit({
+          primaryAgent: agent,
+          goalText: effectiveText,
+          deliverableText: res.text,
+        });
+        const verdict = parseReviewVerdict(auditRes?.text || '');
+        if ((verdict.verdict === 'issues' || verdict.verdict === 'rework') && !signal.aborted) {
+          emitStatusNote('自动审查模式', `审查发现待修问题，正在由 ${displayNameForAgent(agent.id)} 自动返工修正…`);
+          onUpdate({
+            sessionUpdate: 'agent_message_chunk',
+            messageId: `hdr-rework-${Date.now()}`,
+            content: { type: 'text', text: `\n\n---\n\n### 自动返工修正 · ${displayNameForAgent(agent.id)}\n\n` },
+          });
+          await executeSingleAttempt(
+            `独立自动审查指出了以下问题，请仅针对列出的缺陷进行精准修复并验证结果：\n\n【独立审查意见】\n${auditRes.text}\n\n【原始目标】\n${effectiveText}`,
+            `sa-${agent.id}-rework`,
+          );
+        }
       }
       return { stopReason: signal.aborted ? 'cancelled' : (res.stopReason || 'end_turn') };
     }
 
-    // Multi-agent Standalone Team Orchestration (with clean per-runId non-interleaving streaming)
+    // Multi-agent Standalone Team Orchestration (with clean per-runId non-interleaving streaming
+    // and full error/tool/review visibility — NEVER leaves dangling blank headers!)
     const teamAgents = target.agentIds.map(id => byId.get(id)).filter(Boolean);
     const chosenAgents = teamAgents.length >= 2 ? teamAgents : roster.standaloneAgents.slice(0, 4);
-    const runState = new Map();
-    const agentRounds = new Map();
-    const queuedRunIds = [];
-    const pendingNotes = [];
-    let streamingRunId = null;
-    let printedAnyText = false;
 
-    const emitText = (text, messageId) => {
-      if (!text) return;
-      printedAnyText = true;
-      onUpdate({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text } });
-    };
-    const emitNote = text => {
-      if (!text) return;
-      emitText(`${printedAnyText ? '\n\n' : ''}> **Rho Team**：${text}\n\n`, `sa-note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
-    };
-    const flushNotes = () => { while (pendingNotes.length > 0) emitNote(pendingNotes.shift()); };
-    const emitHeader = run => {
-      if (!run || run.headerEmitted) return;
-      run.headerEmitted = true;
-      const label = displayNameForAgent(run.agentId);
-      const roundTag = run.round > 1 ? ` · 第 ${run.round} 轮` : '';
-      const phaseTag = run.phase && !['work', 'direct'].includes(run.phase) ? ` · ${run.phase}` : '';
-      emitText(`${printedAnyText ? '\n\n---\n\n' : ''}### ${label}${run.model ? ` · \`${run.model}\`` : ''}${roundTag}${phaseTag}\n\n`, `hdr-${run.runId}`);
-    };
-    const advance = (forceAll = false) => {
-      streamingRunId = null;
-      flushNotes();
-      while (queuedRunIds.length > 0) {
-        const nextId = queuedRunIds.shift();
-        const nextRun = runState.get(nextId);
-        if (!nextRun) continue;
-        streamingRunId = nextId;
-        emitHeader(nextRun);
-        for (const u of nextRun.buffered) {
-          if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) printedAnyText = true;
-          onUpdate(u);
+    const runTeamOnce = async (turnPrompt, { cycleAutoVerify = autoVerify } = {}) => {
+      const runState = new Map();
+      const agentRounds = new Map();
+      const queuedRunIds = [];
+      const pendingNotes = [];
+      let streamingRunId = null;
+      let printedAnyText = false;
+
+      const emitText = (text, messageId) => {
+        if (!text) return;
+        printedAnyText = true;
+        onUpdate({ sessionUpdate: 'agent_message_chunk', messageId, content: { type: 'text', text } });
+      };
+      const emitNote = text => {
+        if (!text) return;
+        emitText(`${printedAnyText ? '\n\n' : ''}> **Rho Team**：${text}\n\n`, `sa-note-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`);
+      };
+      const flushNotes = () => { while (pendingNotes.length > 0) emitNote(pendingNotes.shift()); };
+      const emitHeader = run => {
+        if (!run || run.headerEmitted) return;
+        run.headerEmitted = true;
+        const label = displayNameForAgent(run.agentId);
+        const modelLabel = formatModelLabel(run.model);
+        const roundTag = run.round > 1 ? ` · 第 ${run.round} 轮` : '';
+        const phaseTag = run.phase && !['work', 'direct'].includes(run.phase) ? ` · ${run.phase}` : '';
+        emitText(`${printedAnyText ? '\n\n---\n\n' : ''}### ${label}${modelLabel ? ` · \`${modelLabel}\`` : ''}${roundTag}${phaseTag}\n\n`, `hdr-${run.runId}`);
+      };
+      const ensureVisibleFallback = run => {
+        if (!run || !run.headerEmitted || run.hasVisibleContent) return;
+        run.hasVisibleContent = true;
+        emitText('> ⚠️ 本环节未产生可见正文输出（可能被跳过或上游返回空响应）。\n\n', `empty-${run.runId}`);
+      };
+      const pushOrEmit = (runId, update, marksVisible = false) => {
+        const run = runId ? runState.get(runId) : null;
+        if (marksVisible && run) run.hasVisibleContent = true;
+        if (!runId || runId === streamingRunId) {
+          if (run) emitHeader(run);
+          if (update.sessionUpdate === 'agent_message_chunk' && update.content?.text) printedAnyText = true;
+          onUpdate(update);
+        } else if (run) {
+          run.buffered.push(update);
         }
-        nextRun.buffered.length = 0;
-        if (nextRun.finished || forceAll) { streamingRunId = null; flushNotes(); continue; }
-        break;
+      };
+      const advance = (forceAll = false) => {
+        if (streamingRunId) {
+          const cur = runState.get(streamingRunId);
+          if (cur?.finished) ensureVisibleFallback(cur);
+        }
+        streamingRunId = null;
+        flushNotes();
+        while (queuedRunIds.length > 0) {
+          const nextId = queuedRunIds.shift();
+          const nextRun = runState.get(nextId);
+          if (!nextRun) continue;
+          streamingRunId = nextId;
+          emitHeader(nextRun);
+          for (const u of nextRun.buffered) {
+            if (u.sessionUpdate === 'agent_message_chunk' && u.content?.text) printedAnyText = true;
+            onUpdate(u);
+          }
+          nextRun.buffered.length = 0;
+          if (nextRun.finished || forceAll) {
+            ensureVisibleFallback(nextRun);
+            streamingRunId = null;
+            flushNotes();
+            continue;
+          }
+          break;
+        }
+      };
+
+      const result = await runStandaloneTeam({
+        agents: chosenAgents,
+        orchestration: target.orchestration || 'discussion',
+        prompt: turnPrompt,
+        cwd: session.cwd,
+        permissionMode,
+        readOnlyGuard: permissionMode === 'plan',
+        reasoningEffort,
+        answerLanguage,
+        autoVerify: cycleAutoVerify,
+        sessionId: session.groupClabSessionId?.startsWith('rho-team-') ? session.groupClabSessionId : null,
+        systemPrompt,
+        signal,
+        onPermission: requestPermission,
+        sessionGrants: session.approvedPermissions,
+        promptReferencedPaths,
+        onFrame: frame => {
+          if (frame.type === 'group_init' && frame.sessionId) {
+            session.groupClabSessionId = frame.sessionId;
+            session.groupClabAgentIds = chosenAgents.map(a => a.id);
+          } else if (frame.type === 'group_note' && frame.text) {
+            if (streamingRunId) pendingNotes.push(frame.text);
+            else emitNote(frame.text);
+          } else if (frame.type === 'group_review' && frame.agentId) {
+            const note = `${displayNameForAgent(frame.agentId)} 正在执行独立只读审查验收…`;
+            if (streamingRunId) pendingNotes.push(note);
+            else emitNote(note);
+          } else if (frame.type === 'run_start' && frame.runId) {
+            const aid = frame.agentId || 'agent';
+            const round = Number.isInteger(frame.round) ? frame.round : (agentRounds.get(aid) || 0) + 1;
+            agentRounds.set(aid, Math.max(agentRounds.get(aid) || 0, round));
+            const r = {
+              runId: frame.runId,
+              agentId: aid,
+              model: formatModelLabel(frame.modelEffective || frame.model || ''),
+              round,
+              phase: frame.phase || '',
+              headerEmitted: false,
+              hasVisibleContent: false,
+              finished: false,
+              buffered: [],
+            };
+            runState.set(frame.runId, r);
+            if (!streamingRunId) { flushNotes(); streamingRunId = frame.runId; emitHeader(r); }
+            else if (streamingRunId !== frame.runId) queuedRunIds.push(frame.runId);
+          } else if (frame.type === 'block_open' && frame.block?.type === 'text' && frame.block.text) {
+            const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.block.id, content: { type: 'text', text: frame.block.text } };
+            pushOrEmit(frame.runId, u, true);
+          } else if (frame.type === 'block_delta' && frame.channel === 'text' && frame.delta) {
+            const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.blockId, content: { type: 'text', text: frame.delta } };
+            pushOrEmit(frame.runId, u, true);
+          } else if (frame.type === 'block_open' && frame.block?.type === 'error' && frame.block.message) {
+            const u = {
+              sessionUpdate: 'agent_message_chunk',
+              messageId: frame.block.id || `err-${frame.runId}`,
+              content: { type: 'text', text: `> ⚠️ **执行失败**：${frame.block.message}\n\n` },
+            };
+            pushOrEmit(frame.runId, u, true);
+          } else if (frame.type === 'block_open' && frame.block?.type === 'tool') {
+            const b = frame.block;
+            const u = {
+              sessionUpdate: 'tool_call',
+              toolCallId: String(b.toolId || b.id || `tool-${frame.runId}`),
+              title: String(b.title || b.name || 'tool'),
+              kind: b.kind || mapToolKind(b.name),
+              ...(b.input !== undefined ? { rawInput: b.input } : {}),
+              status: 'in_progress',
+            };
+            pushOrEmit(frame.runId, u, false);
+          } else if (frame.type === 'block_close' && frame.blockId) {
+            const u = {
+              sessionUpdate: 'tool_call_update',
+              toolCallId: String(frame.blockId),
+              status: frame.state === 'error' ? 'failed' : 'completed',
+            };
+            pushOrEmit(frame.runId, u, false);
+          } else if ((frame.type === 'run_end' || frame.type === 'turn_done') && frame.runId) {
+            const r = runState.get(frame.runId);
+            if (r) r.finished = true;
+            if (frame.runId === streamingRunId) advance(false);
+          }
+        },
+      });
+      advance(true);
+      if (result?.sessionId) session.groupClabSessionId = result.sessionId;
+      const lastGood = [...(result?.turns || [])].reverse().find(t => t.text && !t.error);
+      return { result, text: lastGood?.text || '' };
+    };
+
+    if (continuousMode !== 'off') {
+      const requireVerify = continuousMode === 'until-verified' || permissionMode === 'autoReview';
+      emitStatusNote(
+        '持续任务模式',
+        `多智能体团队已启用持续推进循环（上限 ${maxContinuousCycles} 阶段${requireVerify ? ' · 完成后强制自动审查验收' : ''}），将持续推进直到全部目标完成。`,
+      );
+      const loopRes = await runContinuousTaskLoop({
+        originalPrompt: effectiveText,
+        maxCycles: maxContinuousCycles,
+        requireVerify,
+        signal,
+        onProgress: ev => {
+          if (ev.type === 'cycle_start' && ev.cycle > 1) {
+            emitStatusNote('持续任务模式', `团队自动进入第 ${ev.cycle}/${ev.maxCycles} 阶段，承接剩余任务继续推进…`);
+          } else if (ev.type === 'blocked') {
+            emitStatusNote('持续任务模式', `团队在第 ${ev.cycle} 阶段需要您确认后继续：${ev.detail || '请查看上方说明'}`);
+          } else if (ev.type === 'stalled') {
+            emitStatusNote('持续任务模式', '连续 2 个阶段未产生新进展，已自动停止。');
+          }
+        },
+        executeCycle: ({ prompt: cyclePrompt }) =>
+          runTeamOnce(cyclePrompt, { cycleAutoVerify: false }),
+        verifyCycle: ({ cycle, summary, lastOutput }) =>
+          runIndependentReadOnlyAudit({
+            primaryAgent: chosenAgents[0],
+            goalText: effectiveText,
+            deliverableText: lastOutput || summary,
+            cycleTag: `团队阶段 ${cycle}`,
+          }),
+      });
+      if (!signal.aborted && loopRes.reason === 'max-cycles') {
+        emitStatusNote('持续任务模式', `团队已达到单轮安全上限（${loopRes.maxCycles} 阶段），请确认当前成果或继续指令推进。`);
       }
-    };
+      return { stopReason: signal.aborted ? 'cancelled' : 'end_turn' };
+    }
 
-    const result = await runStandaloneTeam({
-      agents: chosenAgents,
-      orchestration: target.orchestration || 'discussion',
-      prompt: effectiveText,
-      cwd: session.cwd,
-      permissionMode,
-      readOnlyGuard: permissionMode === 'plan',
-      reasoningEffort,
-      sessionId: session.groupClabSessionId?.startsWith('rho-team-') ? session.groupClabSessionId : null,
-      systemPrompt,
-      signal,
-      onPermission: requestPermission,
-      onFrame: frame => {
-        if (frame.type === 'group_init' && frame.sessionId) {
-          session.groupClabSessionId = frame.sessionId;
-          session.groupClabAgentIds = chosenAgents.map(a => a.id);
-        } else if (frame.type === 'group_note' && frame.text) {
-          if (streamingRunId) pendingNotes.push(frame.text);
-          else emitNote(frame.text);
-        } else if (frame.type === 'run_start' && frame.runId) {
-          const aid = frame.agentId || 'agent';
-          const round = Number.isInteger(frame.round) ? frame.round : (agentRounds.get(aid) || 0) + 1;
-          agentRounds.set(aid, Math.max(agentRounds.get(aid) || 0, round));
-          const r = { runId: frame.runId, agentId: aid, model: frame.modelEffective || frame.model || '', round, phase: frame.phase || '', headerEmitted: false, finished: false, buffered: [] };
-          runState.set(frame.runId, r);
-          if (!streamingRunId) { flushNotes(); streamingRunId = frame.runId; emitHeader(r); }
-          else if (streamingRunId !== frame.runId) queuedRunIds.push(frame.runId);
-        } else if (frame.type === 'block_open' && frame.block?.type === 'text' && frame.block.text) {
-          const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.block.id, content: { type: 'text', text: frame.block.text } };
-          if (!frame.runId || frame.runId === streamingRunId) { emitHeader(runState.get(frame.runId)); printedAnyText = true; onUpdate(u); }
-          else runState.get(frame.runId)?.buffered.push(u);
-        } else if (frame.type === 'block_delta' && frame.channel === 'text' && frame.delta) {
-          const u = { sessionUpdate: 'agent_message_chunk', messageId: frame.blockId, content: { type: 'text', text: frame.delta } };
-          if (!frame.runId || frame.runId === streamingRunId) { emitHeader(runState.get(frame.runId)); printedAnyText = true; onUpdate(u); }
-          else runState.get(frame.runId)?.buffered.push(u);
-        } else if ((frame.type === 'run_end' || frame.type === 'turn_done') && frame.runId) {
-          const r = runState.get(frame.runId);
-          if (r) r.finished = true;
-          if (frame.runId === streamingRunId) advance(false);
-        }
-      },
-    });
-    advance(true);
-    if (result?.sessionId) session.groupClabSessionId = result.sessionId;
+    await runTeamOnce(effectiveText, { cycleAutoVerify: autoVerify });
     return { stopReason: signal.aborted ? 'cancelled' : 'end_turn' };
   }
 

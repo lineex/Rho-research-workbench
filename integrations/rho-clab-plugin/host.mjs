@@ -130,9 +130,19 @@ import {
   getStandaloneResearchStatus,
   isStandaloneResearchId,
   resumeStandaloneDeepResearch,
+  reviseStandaloneDeepResearch,
   startStandaloneDeepResearch,
   stopStandaloneDeepResearch,
 } from './lib/standalone-research.mjs';
+import {
+  getExperimentStatus,
+  launchExperimentDag,
+  validateExperimentManifest,
+} from './lib/standalone-experiment.mjs';
+import {
+  summarizeFileEvidence,
+  verifyFileChanges,
+} from './lib/file-evidence.mjs';
 import {
   detectProjectVerifyCommands,
   getStandaloneAttention,
@@ -232,19 +242,28 @@ async function handleStatus(input, context) {
     await Promise.all(tasks);
   }
 
-  const [localAcp, kbStatus, memStatus, zoteroMcp] = await Promise.all([
+  const [localAcp, kbStatus, memStatus, zoteroMcp, metricsSnap, expSnap] = await Promise.all([
     discoverLocalAcpAgents().catch(() => ({ agents: [], readyCount: 0, settingsFile: null })),
     getStandaloneKbStatus().catch(() => ({ ready: true, counts: { paper: 0, chunks: 0, session: 0, memory: 0 }, revision: 1 })),
     queryMemstore({ limit: 1 }).catch(() => ({ totalCount: 0, revision: 1 })),
     probeNetwork
       ? probeZoteroMcp(display.zoteroMcpUrl, { timeoutMs: 2500 }).catch(e => ({ configured: true, reachable: false, error: e.message }))
       : Promise.resolve({ configured: Boolean(resolveZoteroMcpUrl(display.zoteroMcpUrl)), reachable: false, url: resolveZoteroMcpUrl(display.zoteroMcpUrl) }),
+    getStandaloneMetrics().catch(() => ({ summary: { totalTurns: 0 } })),
+    getExperimentStatus(context?.projectRoot || process.cwd()).catch(() => ({ manifestExists: false, latest: null })),
   ]);
   const standalone = {
     ready: localAcp.readyCount > 0,
     readyCount: localAcp.readyCount,
     agents: sanitizeLocalAgentsForDisplay(localAcp.agents),
     hasRhoSettings: Boolean(localAcp.settingsFile),
+    metrics: metricsSnap?.summary || null,
+    experiment: {
+      manifestExists: Boolean(expSnap?.manifestExists),
+      manifestPath: expSnap?.manifestPath || 'research-experiment.json',
+      latestRunId: expSnap?.latest?.runId || null,
+      artifactCount: expSnap?.latest?.summary?.artifactCount ?? 0,
+    },
     kb: {
       ready: true,
       backend: zoteroMcp?.reachable ? 'zotero-mcp' : 'standalone-kb',
@@ -334,6 +353,7 @@ async function handleSubmitPlan(input, context) {
   const rawState = await readRawConfigFile(configPath());
   const display = sanitizeConfigForDisplay(rawState.raw, configPath(), input?.profile);
   const reqEngine = input?.engine || display.executionEngine || 'auto';
+  const answerLanguage = input?.answerLanguage || display.answerLanguage || 'auto';
   const title = input?.title?.trim() || String(input.prompt).trim().slice(0, 60);
 
   if (reqEngine === 'standalone' || !display.configured) {
@@ -344,6 +364,7 @@ async function handleSubmitPlan(input, context) {
       agentId: input?.agentId?.trim() || display.agentId || null,
       model: input?.model?.trim() || display.defaultModel || null,
       focus,
+      answerLanguage,
     });
   }
 
@@ -484,7 +505,11 @@ async function handleDelegateTeam(input, context) {
       assignments: input?.assignments,
       contextFiles: input?.contextFiles,
     });
-    return submitStandaloneBatch({ plan, projectRoot });
+    return submitStandaloneBatch({
+      plan,
+      projectRoot,
+      answerLanguage: display.answerLanguage || 'auto',
+    });
   };
 
   if (reqEngine === 'standalone' || !display.configured) {
@@ -1138,8 +1163,8 @@ async function fallbackAgentCatalog(profile) {
     defaultAgents: display.defaultAgents,
     allowAgents: localClab.allowAgents,
     note: localAcp.readyCount > 0
-      ? `Clab Desktop 工作区未连接；已自动探测到 ${localAcp.readyCount} 位本机 ACP 成员（内置独立引擎就绪，无需启动 Clab.exe）。`
-      : '当前未连接 Clab 本地工作区，且未发现本机 ACP CLI；展示内置 Agent 目录。',
+      ? `已自动探测到 ${localAcp.readyCount} 位本机 ACP 执行成员（Rho 原生多智能体执行引擎就绪）。`
+      : '暂未发现本机 ACP CLI；展示内置 Agent 目录。',
     agents,
   };
 }
@@ -1158,6 +1183,8 @@ const WORKSPACE_INSPECT_KINDS = Object.freeze([
   'timeline',
   'runtimes',
   'verify-commands',
+  'experiments',
+  'file-evidence',
 ]);
 
 async function handleWorkspaceInspect(input, context) {
@@ -1199,6 +1226,7 @@ async function handleWorkspaceInspect(input, context) {
         totalMessages: localSess.messages?.length ?? 0,
         messages: (localSess.messages || []).slice(-(Number(input?.limit) || 12)),
         blackboard: localSess.blackboard ?? null,
+        highlights: localSess.highlights ?? null,
         checkpoints,
         recovery: localSess.recovery && !localSess.recovery.resolved ? localSess.recovery : null,
       };
@@ -1206,7 +1234,7 @@ async function handleWorkspaceInspect(input, context) {
     if (kind === 'blackboard') {
       const localSess = await readStandaloneSession(sidArg);
       if (!localSess) throw new Error(`未找到本地独立会话：${sidArg}`);
-      return { kind, engine: 'standalone', sessionId: sidArg, state: localSess.blackboard ?? null };
+      return { kind, engine: 'standalone', sessionId: sidArg, state: localSess.blackboard ?? null, highlights: localSess.highlights ?? null };
     }
     if (kind === 'timeline') {
       const [localSess, checkpoints] = await Promise.all([
@@ -1219,6 +1247,7 @@ async function handleWorkspaceInspect(input, context) {
         engine: 'standalone',
         sessionId: sidArg,
         timeline: { events: localSess.timeline ?? [] },
+        highlights: localSess.highlights ?? null,
         checkpoints,
         recovery: localSess.recovery && !localSess.recovery.resolved ? localSess.recovery : null,
       };
@@ -1284,10 +1313,34 @@ async function handleWorkspaceInspect(input, context) {
     if (kind === 'verify-commands') {
       return { kind, ...(await detectProjectVerifyCommands(context?.projectRoot)) };
     }
+    if (kind === 'experiments') {
+      return {
+        kind,
+        ...(await getExperimentStatus(context?.projectRoot || process.cwd(), { runId: input?.runId || null })),
+      };
+    }
+    if (kind === 'file-evidence') {
+      const claims = Array.isArray(input?.fileClaims) ? input.fileClaims : [];
+      const items = verifyFileChanges(claims, context?.projectRoot || process.cwd());
+      return {
+        kind,
+        engine: 'standalone',
+        projectRoot: path.resolve(context?.projectRoot || process.cwd()),
+        summary: summarizeFileEvidence(items),
+        items,
+      };
+    }
     throw new Error(`不支持的 workspace-inspect kind：${kind}`);
   };
 
-  if (forceStandalone || !wsConfig?.workspaceUrl || sidArg.startsWith('rho-team-') || sidArg.startsWith('rho-res-')) {
+  if (
+    forceStandalone
+    || !wsConfig?.workspaceUrl
+    || kind === 'experiments'
+    || kind === 'file-evidence'
+    || sidArg.startsWith('rho-team-')
+    || sidArg.startsWith('rho-res-')
+  ) {
     return inspectStandalone();
   }
 
@@ -1374,14 +1427,17 @@ async function handleWorkspaceInspect(input, context) {
 
 async function handleDeepResearch(input, context) {
   const action = input?.action;
-  if (!['start', 'stop', 'resume'].includes(action)) {
-    throw new Error('deep-research 的 action 必须是 start / stop / resume。');
+  if (!['start', 'stop', 'resume', 'revise'].includes(action)) {
+    throw new Error('deep-research 的 action 必须是 start / stop / resume / revise。');
   }
   if (action === 'start' && !String(input?.prompt ?? '').trim()) {
     throw new Error('deep-research(action="start") 必须提供研究问题 prompt。');
   }
-  if ((action === 'stop' || action === 'resume') && !String(input?.sessionId ?? '').trim()) {
+  if ((action === 'stop' || action === 'resume' || action === 'revise') && !String(input?.sessionId ?? '').trim()) {
     throw new Error(`deep-research(action="${action}") 必须提供 sessionId。`);
+  }
+  if (action === 'revise' && !String(input?.correction ?? input?.prompt ?? '').trim()) {
+    throw new Error('deep-research(action="revise") 必须提供勘误说明 correction 或 prompt。');
   }
 
   if (context?.check) {
@@ -1398,7 +1454,7 @@ async function handleDeepResearch(input, context) {
   const display = sanitizeConfigForDisplay(rawState.raw, configPath(), input?.profile);
   const reqEngine = input?.engine || display.executionEngine || 'auto';
   const sidArg = typeof input?.sessionId === 'string' ? input.sessionId.trim() : '';
-  const wsConfig = reqEngine === 'standalone'
+  const wsConfig = (reqEngine === 'standalone' || action === 'revise')
     ? null
     : await loadOptionalWorkspaceConfig({ profile: input?.profile }).catch(() => null);
 
@@ -1411,15 +1467,23 @@ async function handleDeepResearch(input, context) {
         ? [display.agentId]
         : [];
 
-  if (reqEngine === 'standalone' || !wsConfig?.workspaceUrl || isStandaloneResearchId(sidArg)) {
+  if (reqEngine === 'standalone' || action === 'revise' || !wsConfig?.workspaceUrl || isStandaloneResearchId(sidArg)) {
     if (action === 'stop') return stopStandaloneDeepResearch(sidArg);
     if (action === 'resume') return resumeStandaloneDeepResearch(sidArg);
+    if (action === 'revise') {
+      return reviseStandaloneDeepResearch({
+        sessionId: sidArg,
+        correction: input?.correction || input?.prompt,
+      });
+    }
     return startStandaloneDeepResearch({
       prompt: input.prompt,
       title: input.title,
       sessionId: sidArg || null,
       projectRoot: requireProjectRoot(context),
       agents: defaultAgents,
+      depth: input?.depth || 'deep',
+      answerLanguage: input?.answerLanguage || display.answerLanguage || 'auto',
     });
   }
 
@@ -1656,6 +1720,41 @@ async function handleBlackboardManage(input, context) {
   }
 }
 
+async function handleExperimentRun(input, context) {
+  const action = input?.action || 'status';
+  if (!['validate', 'run', 'status', 'history'].includes(action)) {
+    throw new Error('experiment-run 的 action 必须是 validate / run / status / history。');
+  }
+  if (context?.check) {
+    return {
+      dryRun: true,
+      action,
+      manifestPath: input?.manifestPath || 'research-experiment.json',
+      mode: input?.mode || 'dependency',
+      ok: true,
+    };
+  }
+  const projectRoot = requireProjectRoot(context);
+  if (action === 'validate') {
+    return validateExperimentManifest(projectRoot, {
+      manifestPath: input?.manifestPath || 'research-experiment.json',
+    });
+  }
+  if (action === 'status' || action === 'history') {
+    const st = await getExperimentStatus(projectRoot, { runId: input?.runId || null });
+    return action === 'history'
+      ? { engine: st.engine, projectRoot: st.projectRoot, manifestPath: st.manifestPath, history: st.history }
+      : st;
+  }
+  return launchExperimentDag({
+    projectRoot,
+    manifestPath: input?.manifestPath || 'research-experiment.json',
+    mode: input?.mode === 'full' ? 'full' : 'dependency',
+    syncOutputs: input?.syncOutputs === true,
+    waitMs: input?.waitMs,
+  });
+}
+
 export async function run(operation, input = {}, context = {}) {
   switch (operation) {
     case 'status':
@@ -1694,6 +1793,8 @@ export async function run(operation, input = {}, context = {}) {
       return handleEvidenceVerify(input, context);
     case 'blackboard-manage':
       return handleBlackboardManage(input, context);
+    case 'experiment-run':
+      return handleExperimentRun(input, context);
     default:
       throw new Error(`Unknown operation: ${operation}`);
   }

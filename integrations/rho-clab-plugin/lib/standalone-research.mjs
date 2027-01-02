@@ -1,20 +1,25 @@
 /**
- * Native Standalone Autonomous Deep Research Engine (`deep-research`) for `lineex.clab` v3.0.
+ * Native Standalone Autonomous Deep Research Engine (`deep-research`) for Rho (`lineex.clab` v5.0).
  *
- * Mirrors Clab 0.2.4.1's `research` skill (`research-plan` → parallel `research-search`
- * → independent `research-review` → targeted gap-fill → `research-report`) completely
- * locally via local ACP CLIs + local Knowledge Base + Memstore, with detached execution,
- * real `stop` cancellation, and checkpointed `resume` without re-running finished phases.
+ * Features:
+ * - 4-phase autonomous read-only pipeline (`research-plan` → parallel `research-search`
+ *   → independent `research-review` + gap fill → `research-report`) + `depth: "quick"`
+ *   cited direct-answer fast path when Zotero MCP / local KB already holds rich evidence
+ * - Numbered Evidence Register (`[[S1]]..[[Sn]]`) + local verified Experiment DAG
+ *   artifact citations (`[[A-<ID>]]`) with SHA-256 provenance
+ * - Deterministic post-report citation integrity audit (`citationAudit`)
+ * - Non-destructive errata & revision tracking (`reviseStandaloneDeepResearch`)
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, configPath, pluginConfigDir, readRawConfigFile, sanitizeConfigForDisplay } from './config.mjs';
 import { discoverLocalAcpAgents, runLocalAcpTurn } from './local-acp.mjs';
 import { queryStandaloneKb } from './standalone-kb.mjs';
+import { getExperimentStatus } from './standalone-experiment.mjs';
 import { queryZoteroKnowledge, resolveZoteroMcpUrl } from './zotero-mcp.mjs';
 import {
   addMemoryItems,
@@ -131,17 +136,95 @@ function parseResearchPlan(text, agents) {
   };
 }
 
+const CITATION_TOKEN_RE = /\[\[(S\d+|A-[a-z][a-z0-9_-]{0,39})\]\]/gi;
+
+function contentSha256(str) {
+  return createHash('sha256').update(String(str ?? '')).digest('hex').slice(0, 16);
+}
+
+/**
+ * Builds a numbered citable evidence register combining Zotero MCP / local KB hits (`S1..Sn`)
+ * and verified local experiment DAG outputs (`A-<ID>`).
+ */
+export function buildEvidenceRegister(kbHits = [], experimentArtifacts = []) {
+  const sources = [];
+  let sIdx = 0;
+  for (const h of kbHits || []) {
+    sIdx += 1;
+    const id = `S${sIdx}`;
+    sources.push({
+      id,
+      kind: h.spanId?.startsWith?.('zotero:') ? 'zotero' : 'kb',
+      spanId: h.spanId || null,
+      title: h.title || id,
+      citation: h.citation || '',
+      location: h.location || '',
+      zoteroLink: h.zoteroLink || null,
+      excerpt: String(h.excerpt || '').slice(0, 320),
+      hash: contentSha256(`${h.spanId || ''}|${h.location || ''}|${h.excerpt || ''}`),
+    });
+  }
+  for (const art of experimentArtifacts || []) {
+    const id = art.citationId || `A-${String(art.id || 'OUT').toUpperCase()}`;
+    sources.push({
+      id,
+      kind: 'experiment-artifact',
+      artifactKind: art.kind || 'table',
+      title: art.path || art.id,
+      citation: `本地实验产物 · 步骤 ${art.stepId || 'unknown'} · SHA-256 ${String(art.version || '').slice(0, 12)}`,
+      location: art.path || '',
+      excerpt: String(art.excerpt || '').slice(0, 480),
+      hash: String(art.version || '').slice(0, 16),
+    });
+  }
+  return sources;
+}
+
+/**
+ * Deterministically audits `[[S#]]` and `[[A-...]]` citation tokens in a generated report
+ * against the session's evidence register.
+ */
+export function auditReportCitations(reportText, register = []) {
+  const knownIds = new Set((register || []).map(r => String(r.id).toUpperCase()));
+  const cited = [];
+  const missing = [];
+  const seenCited = new Set();
+  const seenMissing = new Set();
+
+  for (const m of String(reportText ?? '').matchAll(CITATION_TOKEN_RE)) {
+    const id = m[1].toUpperCase();
+    if (knownIds.has(id)) {
+      if (!seenCited.has(id)) { seenCited.add(id); cited.push(id); }
+    } else if (!seenMissing.has(id)) {
+      seenMissing.add(id);
+      missing.push(id);
+    }
+  }
+  const uncited = [...knownIds].filter(id => !seenCited.has(id));
+  return {
+    registerSize: knownIds.size,
+    citedCount: cited.length,
+    citedIds: cited,
+    missingIds: missing,
+    uncitedIds: uncited,
+    valid: missing.length === 0,
+    coverageRatio: knownIds.size > 0 ? Number((cited.length / knownIds.size).toFixed(3)) : 0,
+  };
+}
+
 export async function startStandaloneDeepResearch({
   prompt,
   title = '',
   sessionId = null,
   projectRoot = process.cwd(),
   agents = [],
+  depth = 'deep',
+  answerLanguage = 'auto',
   env = process.env,
 }) {
   const local = await discoverLocalAcpAgents({ env });
   if (!local.agents.length) {
-    throw new Error('本机未发现可用的 ACP Agent，无法启动独立深度研究。');
+    throw new Error('本机未发现可用的 ACP Agent，无法启动自主深度研究。');
   }
   const reqSet = new Set((agents || []).filter(Boolean));
   let selected = reqSet.size > 0
@@ -152,6 +235,7 @@ export async function startStandaloneDeepResearch({
   const effectiveId = sessionId && isStandaloneResearchId(sessionId)
     ? sessionId
     : `rho-res-${randomUUID().slice(0, 10)}`;
+  const effectiveDepth = depth === 'quick' ? 'quick' : 'deep';
   const now = new Date().toISOString();
   const root = path.resolve(projectRoot || process.cwd());
 
@@ -160,6 +244,8 @@ export async function startStandaloneDeepResearch({
     engine: 'standalone',
     orchestration: 'research',
     permissionMode: 'plan',
+    depth: effectiveDepth,
+    answerLanguage: ['auto', 'zh', 'en'].includes(answerLanguage) ? answerLanguage : 'auto',
     title: (title || `[Deep Research] ${String(prompt).slice(0, 56)}`).slice(0, 120),
     prompt: String(prompt).trim(),
     cwd: root,
@@ -168,11 +254,16 @@ export async function startStandaloneDeepResearch({
     currentPhase: 'research-plan',
     completedPhases: [],
     kbHits: [],
+    evidenceRegister: [],
+    experimentRunId: null,
     plan: null,
     assignments: [],
     evidenceLedger: [],
     review: null,
     report: '',
+    citationAudit: null,
+    revisions: [],
+    fastPathUsed: false,
     error: null,
     stopRequested: false,
     runnerPid: null,
@@ -209,11 +300,14 @@ export async function startStandaloneDeepResearch({
     engine: 'standalone',
     sessionId: effectiveId,
     status: 'running',
+    depth: effectiveDepth,
     currentPhase: 'research-plan',
     orchestration: 'research',
     permissionMode: 'plan',
     members: state.members,
-    note: `已启动 Rho 内置自主深度研究（4 阶段：规划 → 并行取证 → 独立审阅 → 综合报告，无需 Clab.exe）。请通过 workspace-inspect(kind="research", sessionId="${effectiveId}") 查看实时进度。`,
+    note: effectiveDepth === 'quick'
+      ? `已启动 Rho 原生快速引证研究（优先基于 Zotero MCP、本地知识库与已验证实验产物直接给出带引用简答）。请通过 workspace-inspect(kind="research", sessionId="${effectiveId}") 查看结果。`
+      : `已启动 Rho 原生自主 4 阶段深度研究（规划并检索 Zotero MCP → 跨厂商并行取证 → 独立审阅与补查 → 引文综合报告与引用核查）。请通过 workspace-inspect(kind="research", sessionId="${effectiveId}") 查看实时进度。`,
   };
 }
 
@@ -323,6 +417,7 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       cwd: state.cwd,
       prompt: `【只读研究约束】严禁修改、新建或删除任何文件；区分已核实来源与推断，不足处明确标“待核实”。\n\n${stepPrompt}`,
       permissionMode: 'plan',
+      answerLanguage: state.answerLanguage || 'auto',
       timeoutMs: 180_000,
       env,
     });
@@ -333,6 +428,8 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       model: res.model || agent.defaultModel || null,
       phase,
       content: res.text || '',
+      ...(res.firstTextMs != null ? { firstTextMs: res.firstTextMs } : {}),
+      ...(res.tokensPerSecond != null ? { tokensPerSecond: res.tokensPerSecond } : {}),
       created_at: new Date().toISOString(),
     });
     session.timeline.push({
@@ -341,6 +438,8 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       from: agent.id,
       to: 'research',
       durationMs: res.durationMs || (Date.now() - t0),
+      firstTextMs: res.firstTextMs ?? null,
+      tokensPerSecond: res.tokensPerSecond ?? null,
       at: new Date().toISOString(),
     });
     await saveStandaloneSession(session, env);
@@ -353,6 +452,9 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       tokens: res.tokens || 0,
       cost: res.cost ?? null,
       durationMs: res.durationMs || (Date.now() - t0),
+      firstTextMs: res.firstTextMs ?? null,
+      tokensPerSecond: res.tokensPerSecond ?? null,
+      recovered: Boolean(res.recovered),
       cwd: state.cwd,
     }, env);
     return res;
@@ -362,7 +464,7 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
   const reviewer = agents.length >= 2 ? agents[agents.length - 1] : coordinator;
 
   try {
-    // PHASE 1: research-plan (+ local KB grounding!)
+    // PHASE 1: research-plan (+ Zotero MCP + local KB + verified experiment DAG artifact grounding!)
     if (!state.completedPhases.includes('research-plan')) {
       if (await checkStopped()) return state;
       state.currentPhase = 'research-plan';
@@ -371,18 +473,45 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
       const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
       const zUrl = resolveZoteroMcpUrl(dispCfg.zoteroMcpUrl, env);
-      const [zKb, localKb] = await Promise.all([
+      const [zKb, localKb, expStatus] = await Promise.all([
         zUrl
           ? queryZoteroKnowledge({ url: zUrl, query: state.prompt, scope: 'paper', limit: 6, env }).catch(() => ({ hits: [] }))
           : Promise.resolve({ hits: [] }),
         queryStandaloneKb({ query: state.prompt, scope: 'all', limit: 6, projectRoot: state.cwd }, env).catch(() => ({ hits: [] })),
+        getExperimentStatus(state.cwd, { env }).catch(() => null),
       ]);
       const combinedHits = [...(zKb.hits || []), ...(localKb.hits || [])].slice(0, 8);
       state.kbHits = combinedHits.map(h => ({ spanId: h.spanId, title: h.title, citation: h.citation, location: h.location, zoteroLink: h.zoteroLink || null, excerpt: h.text.slice(0, 260) }));
+      const expArtifacts = Array.isArray(expStatus?.latest?.artifacts) ? expStatus.latest.artifacts : [];
+      state.experimentRunId = expStatus?.latest?.runId || null;
+      state.evidenceRegister = buildEvidenceRegister(state.kbHits, expArtifacts);
 
-      const kbSection = state.kbHits.length
-        ? `\n\n【Zotero MCP & 本地知识库初检命中（${state.kbHits.length} 条）】\n${state.kbHits.map((h, i) => `${i + 1}. [${h.spanId}] ${h.title} · ${h.citation} (${h.location}): ${h.excerpt}`).join('\n')}`
-        : '\n\n（Zotero MCP 与本地知识库暂未命中直接文献，请基于项目文件与独立查证路径制定取证计划。）';
+      const registerLines = state.evidenceRegister.length
+        ? state.evidenceRegister.map(r => `- [[${r.id}]] ${r.title}${r.citation ? ` · ${r.citation}` : ''}${r.location ? ` (${r.location})` : ''}${r.excerpt ? `\n  摘录：${r.excerpt}` : ''}`).join('\n')
+        : '（暂无预检命中来源或本地实验产物。）';
+
+      // Fast direct-answer path when caller requested `depth: "quick"` and sufficient verified evidence exists
+      if (state.depth === 'quick' && state.evidenceRegister.length >= 2) {
+        state.fastPathUsed = true;
+        const quickPrompt = `你是研究报告执笔人（${coordinator.name}）。当前已具备可直接引用的原始证据登记表，请直接给出带严格编号引用（格式 [[S1]]、[[A-...]]）的精炼研究简答，写明：\n1. **直接结论（附 [[S#]] / [[A-...]] 引用）**\n2. **证据来源与局限**\n3. **若需深度追查的下一步建议**\n严禁编造登记表以外的编号。\n\n【研究问题】\n${state.prompt}\n\n【证据登记表】\n${registerLines}`;
+        const quickRes = await runStep(coordinator, 'research-report', quickPrompt);
+        state.report = quickRes.text;
+        state.citationAudit = auditReportCitations(state.report, state.evidenceRegister);
+        state.completedPhases.push('research-plan', 'research-report');
+        state.status = 'completed';
+        state.currentPhase = 'completed';
+        session.blackboard.version = (session.blackboard.version || 1) + 1;
+        session.blackboard.decisions = [
+          ...(session.blackboard.decisions || []).slice(-6),
+          { text: state.report.slice(0, 700), by: coordinator.id, at: new Date().toISOString() },
+        ];
+        await saveStandaloneSession(session, env);
+        await saveRunCheckpoint({ session, phase: 'research-report', round: 1, label: 'Deep Research · 快速引证简答完成' }, env);
+        await writeStandaloneResearch(state, env);
+        return state;
+      }
+
+      const kbSection = `\n\n【统一证据登记表（共 ${state.evidenceRegister.length} 条；引用请使用 [[S#]] 或 [[A-...]]）】\n${registerLines}`;
 
       const planPrompt = `你是自主深度研究的规划协调人（${coordinator.name}）。\n任务：根据研究问题、已有材料制定分工取证计划，成员列表：${agents.map(a => `${a.id}(${a.name})`).join('、')}。\n规则：分工仅用于带来独立证据、反例或不同方法的工作。\n请先简述策略，再给出 JSON 分工块：\n\`\`\`json\n{"strategy":"...","assignments":[{"agentId":"成员id","angle":"视角","question":"具体取证任务","expectedEvidence":"需记录的出处与定位"}]}\n\`\`\`\n\n【研究问题】\n${state.prompt}${kbSection}`;
       const planRes = await runStep(coordinator, 'research-plan', planPrompt);
@@ -476,9 +605,13 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
       const ledgerText = (state.evidenceLedger || [])
         .map(e => `### ${e.agentName} · ${e.angle}\n${e.findings}`)
         .join('\n\n');
-      const reportPrompt = `你是最终研究报告执笔人（${coordinator.name}）。\n请将关键论断与支持它们的来源（spanId/文件/PMID/DOI/取证成员）逐一对应起来，输出结构化研究报告：\n1. **核心结论与证据强度**\n2. **证据对照与来源追溯**\n3. **反例、证据局限与未决问题**（证据不足处明确标“待核实”）\n4. **可执行建议与下一步验证**\n\n【研究问题】\n${state.prompt}\n\n【取证台账】\n${ledgerText}\n\n【独立审阅意见】\n${state.review?.text || '（无）'}`;
+      const regText = (state.evidenceRegister || []).length
+        ? `\n\n【统一证据登记表（请严格使用 [[S#]] 或 [[A-...]] 标注对应论断）】\n${state.evidenceRegister.map(r => `- [[${r.id}]] ${r.title}${r.citation ? ` · ${r.citation}` : ''}`).join('\n')}`
+        : '';
+      const reportPrompt = `你是最终研究报告执笔人（${coordinator.name}）。\n请将关键论断与支持它们的来源（[[S#]] / [[A-...]] / spanId / 文件 / PMID / DOI / 取证成员）逐一对应起来，严禁编造不存在的编号，输出结构化研究报告：\n1. **核心结论与证据强度**\n2. **证据对照与来源追溯**\n3. **反例、证据局限与未决问题**（证据不足处明确标“待核实”）\n4. **可执行建议与下一步验证**\n\n【研究问题】\n${state.prompt}${regText}\n\n【取证台账】\n${ledgerText}\n\n【独立审阅意见】\n${state.review?.text || '（无）'}`;
       const repRes = await runStep(coordinator, 'research-report', reportPrompt);
       state.report = repRes.text;
+      state.citationAudit = auditReportCitations(state.report, state.evidenceRegister);
       state.completedPhases.push('research-report');
       state.status = 'completed';
       state.currentPhase = 'completed';
@@ -514,4 +647,108 @@ export async function executeStandaloneResearchPipeline(sessionId, { env = proce
     await writeStandaloneResearch(state, env);
     return state;
   }
+}
+
+/**
+ * Non-destructive report revision / errata pass: keeps original `state.report` intact,
+ * traces which claims/calculations are affected by the user's correction, re-checks
+ * Zotero MCP / local KB if helpful, and appends a versioned entry to `state.revisions[]`.
+ */
+export async function reviseStandaloneDeepResearch({
+  sessionId,
+  correction,
+  env = process.env,
+  runTurnFn = runLocalAcpTurn,
+  agentsOverride = null,
+}) {
+  const cleanCorrection = String(correction ?? '').trim();
+  if (!cleanCorrection) throw new Error('deep-research(action="revise") 必须提供更正说明 prompt 或 correction。');
+  const state = await readStandaloneResearch(sessionId, env);
+  if (!state) throw new Error(`未找到深度研究会话：${sessionId}`);
+  const baseReport = state.revisions?.length
+    ? state.revisions[state.revisions.length - 1].report
+    : state.report;
+  if (!baseReport) throw new Error('该深度研究尚未生成初稿报告，请等待完成或先 resume。');
+
+  const localAgents = agentsOverride || (await discoverLocalAcpAgents({ env })).agents;
+  const memberAgents = (state.members || []).map(id => localAgents.find(a => a.id === id)).filter(Boolean);
+  const editor = memberAgents[memberAgents.length - 1] || memberAgents[0] || localAgents[0];
+  if (!editor) throw new Error('未找到可用的本机 ACP Agent 来生成修订稿。');
+
+  const rawCfg = await readRawConfigFile(configPath()).catch(() => ({ raw: null }));
+  const dispCfg = sanitizeConfigForDisplay(rawCfg.raw, configPath());
+  const zUrl = resolveZoteroMcpUrl(dispCfg.zoteroMcpUrl, env);
+  const extraZ = zUrl
+    ? await queryZoteroKnowledge({ url: zUrl, query: cleanCorrection, scope: 'paper', limit: 3, env }).catch(() => ({ hits: [] }))
+    : { hits: [] };
+
+  const register = Array.isArray(state.evidenceRegister) ? [...state.evidenceRegister] : [];
+  let nextS = register.filter(r => /^S\d+$/i.test(r.id)).length;
+  for (const h of extraZ.hits || []) {
+    if (register.some(r => r.spanId && r.spanId === h.spanId)) continue;
+    nextS += 1;
+    register.push({
+      id: `S${nextS}`,
+      kind: 'zotero',
+      spanId: h.spanId || null,
+      title: h.title || `S${nextS}`,
+      citation: h.citation || '',
+      location: h.location || '',
+      excerpt: String(h.text || '').slice(0, 320),
+      hash: contentSha256(`${h.spanId || ''}|${h.text || ''}`),
+    });
+  }
+  state.evidenceRegister = register;
+
+  const regLines = register.map(r => `- [[${r.id}]] ${r.title}${r.citation ? ` · ${r.citation}` : ''}`).join('\n');
+  const revPrompt = `你是研究报告勘误修订执笔人（${editor.name}）。\n用户指出了原报告中一处需要更正的内容，请：\n1. 先列出【受影响的计算、对比与结论清单】；\n2. 基于证据登记表输出完整的【修订后报告正文】（保持 [[S#]] / [[A-...]] 编号有效，不得编造来源）；\n3. 标明若仍有依赖未验证项的地方。\n\n【用户勘误要求】\n${cleanCorrection}\n\n【证据登记表】\n${regLines || '（无）'}\n\n【当前原稿】\n${baseReport}`;
+
+  const t0 = Date.now();
+  const res = await runTurnFn({
+    agent: editor,
+    cwd: state.cwd,
+    prompt: `【只读研究勘误约束】严禁修改工作区文件，保留原稿供对照。\n\n${revPrompt}`,
+    permissionMode: 'plan',
+    answerLanguage: state.answerLanguage || 'auto',
+    timeoutMs: 180_000,
+    env,
+  });
+
+  const revNum = (state.revisions?.length || 0) + 1;
+  const revision = {
+    version: revNum,
+    correction: cleanCorrection,
+    editorAgentId: editor.id,
+    model: res.model || editor.defaultModel || null,
+    report: res.text || '',
+    citationAudit: auditReportCitations(res.text || '', register),
+    durationMs: res.durationMs || (Date.now() - t0),
+    createdAt: new Date().toISOString(),
+  };
+  state.revisions = [...(state.revisions || []), revision];
+  await writeStandaloneResearch(state, env);
+
+  await recordRunMetric({
+    agentId: editor.id,
+    model: revision.model,
+    mode: 'research',
+    phase: 'research-revise',
+    status: 'ok',
+    tokens: res.tokens || 0,
+    cost: res.cost ?? null,
+    durationMs: revision.durationMs,
+    firstTextMs: res.firstTextMs ?? null,
+    tokensPerSecond: res.tokensPerSecond ?? null,
+    cwd: state.cwd,
+  }, env).catch(() => {});
+
+  return {
+    action: 'revise',
+    engine: 'standalone',
+    sessionId,
+    revisionVersion: revNum,
+    originalPreserved: true,
+    citationAudit: revision.citationAudit,
+    revision,
+  };
 }
