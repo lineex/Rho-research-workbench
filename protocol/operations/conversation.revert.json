@@ -1,0 +1,114 @@
+{
+  "method": "conversation.revert",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "conversationId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      },
+      "dryRun": {
+        "type": "boolean"
+      },
+      "projectId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      },
+      "restoreFiles": {
+        "type": "boolean"
+      },
+      "turnId": {
+        "pattern": "^[A-Za-z0-9._:@-]{1,128}$",
+        "type": "string"
+      }
+    },
+    "required": [
+      "projectId",
+      "conversationId",
+      "turnId"
+    ],
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "conversation": {
+        "$ref": "shared.json#/definitions/childrenItem_3b42e827"
+      },
+      "dryRun": {
+        "type": "boolean"
+      },
+      "files": {
+        "additionalProperties": true,
+        "properties": {
+          "deleted": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "hasCheckpoint": {
+            "type": "boolean"
+          },
+          "restored": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "additionalProperties": true,
+              "properties": {
+                "path": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "reason": {
+                  "enum": [
+                    "no-checkpoint",
+                    "missing-blob",
+                    "file-too-large",
+                    "unsafe-path",
+                    "io-error"
+                  ]
+                }
+              },
+              "required": [
+                "path",
+                "reason"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "restored",
+          "deleted",
+          "skipped",
+          "hasCheckpoint"
+        ],
+        "type": "object"
+      },
+      "prompt": {
+        "type": "string"
+      },
+      "revertedTurns": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "dryRun",
+      "conversation",
+      "prompt",
+      "revertedTurns",
+      "files"
+    ],
+    "type": "object"
+  },
+  "description": "Person at this machine only: undo a conversation back to before a chosen message (removing that message and all later turns), resetting the Agent session so subsequent messages continue cleanly from the retained prefix, and optionally restoring workspace files from the pre-turn checkpoint (or previewing affected files with dryRun: true). Refused while the Agent is answering."
+}

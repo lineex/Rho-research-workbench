@@ -398,3 +398,49 @@ test('ACP session/resume cwd mismatch recovers seamlessly in a fresh session wit
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test('conversation settings flattens legacy grouped ACP option values so reasoning_effort updates never fail', async () => {
+  const { offers } = await import('../dist/conversation/settings.js');
+  const groupedOptions = [
+    {
+      id: 'model',
+      name: 'Agent / Team',
+      category: 'model',
+      type: 'select',
+      current: 'agent:codex',
+      values: [
+        {
+          group: 'clab-agents',
+          name: '本机就绪 ACP 成员',
+          options: [
+            { value: 'agent:codex', name: 'Codex (OpenAI)' },
+          ],
+        },
+        {
+          group: 'clab-teams',
+          name: '多智能体协作团队',
+          options: [
+            { value: 'team:auto', name: '跨厂商团队' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'reasoning_effort',
+      name: 'Reasoning effort',
+      category: 'thought_level',
+      type: 'select',
+      current: 'auto',
+      values: [
+        { value: 'auto', name: 'Auto' },
+        { value: 'high', name: 'High' },
+        { value: 'ultra', name: 'Ultra' },
+        { value: 'persistent', name: 'Persistent' },
+      ],
+    },
+  ];
+  assert.doesNotThrow(() => offers(groupedOptions, 'model', 'team:auto'));
+  assert.doesNotThrow(() => offers(groupedOptions, 'reasoning_effort', 'ultra'));
+  assert.doesNotThrow(() => offers(groupedOptions, 'reasoning_effort', 'persistent'));
+  assert.throws(() => offers(groupedOptions, 'model', 'nonexistent'), /does not offer/);
+});

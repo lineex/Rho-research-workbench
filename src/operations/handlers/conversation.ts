@@ -289,6 +289,19 @@ export async function conversationRestore(this: ServicePorts, { principal, b, p 
   return this.conversations.restore(p, b);
 }
 
+export async function conversationRevert(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
+  requireThat(
+    principal.id === localBrowserId,
+    'unauthorized',
+    'Conversations started in Rho belong to the person at this machine. Open Rho in a browser on this machine.',
+  );
+  const result = await this.conversations.revert(p, principal.id, b);
+  if (!result.dryRun && (result.files.restored.length > 0 || result.files.deleted.length > 0)) {
+    await this.emit(p, 'project.files.changed', b.conversationId);
+  }
+  return result;
+}
+
 export async function conversationDelete(this: ServicePorts, { principal, b, p }: ProjectCall): Promise<unknown> {
   requireThat(
     principal.id === localBrowserId,

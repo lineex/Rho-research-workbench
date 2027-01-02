@@ -374,7 +374,8 @@
 }
 
 .conversation .turn-person:hover .turn-person-actions,
-.conversation .turn-person:focus-within .turn-person-actions {
+.conversation .turn-person:focus-within .turn-person-actions,
+.conversation .turn-person.is-reverting .turn-person-actions {
   opacity: 1;
 }
 
@@ -383,6 +384,215 @@
   height: 22px;
   min-height: 22px;
   border-radius: 6px;
+}
+
+.turn-person-actions .copy-button.is-active {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+
+/* Inline undo-to-here confirmation popover under a user message */
+.turn-revert-card {
+  margin-top: 6px;
+  width: min(360px, 100%);
+  padding: 11px 12px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--color-hairline-strong) 82%, transparent);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--color-ink) 10%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+
+.turn-revert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.turn-revert-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--color-ink);
+}
+
+.turn-revert-title > svg {
+  color: var(--color-accent);
+  flex: none;
+}
+
+.turn-revert-turns {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-well) 88%, var(--color-ink) 5%);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.turn-revert-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--color-ink);
+  cursor: pointer;
+  user-select: none;
+}
+
+.turn-revert-toggle > input[type="checkbox"] {
+  margin-top: 2px;
+  accent-color: var(--color-accent);
+  flex: none;
+}
+
+.turn-revert-files {
+  list-style: none;
+  margin: 0;
+  padding: 6px 7px;
+  max-height: 132px;
+  overflow-y: auto;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-hairline) 75%, transparent);
+  background: color-mix(in srgb, var(--color-well) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.turn-revert-files > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.turn-revert-files code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  color: var(--color-muted);
+}
+
+.turn-revert-badge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.turn-revert-badge.is-restore {
+  background: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  color: var(--color-accent);
+}
+
+.turn-revert-badge.is-delete {
+  background: color-mix(in srgb, #dc2626 14%, transparent);
+  color: #dc2626;
+}
+
+:root[data-rho-scheme="dark"] .turn-revert-badge.is-delete {
+  color: #f87171;
+}
+
+.turn-revert-note,
+.turn-revert-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-meta);
+}
+
+.turn-revert-warn {
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #d97706 11%, transparent);
+  color: #b45309;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+:root[data-rho-scheme="dark"] .turn-revert-warn {
+  color: #fbbf24;
+}
+
+.turn-revert-error {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--color-danger, #dc2626);
+}
+
+.turn-revert-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.turn-revert-btn {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--color-hairline-strong) 85%, transparent);
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.turn-revert-btn:hover:not(:disabled) {
+  background: var(--color-hover);
+  color: var(--color-ink);
+}
+
+.turn-revert-btn.is-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+}
+
+.turn-revert-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  color: #fff;
+}
+
+.turn-revert-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.conversation-revert-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--color-accent) 9%, var(--color-surface));
+  color: var(--color-ink);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.conversation-revert-toast > svg {
+  color: var(--color-accent);
+  flex: none;
 }
 
 /* ---------------------------------------------------------------------------

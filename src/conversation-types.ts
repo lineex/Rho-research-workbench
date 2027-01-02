@@ -113,6 +113,9 @@ export interface Conversation {
   format: 1 | 2; backend?: Backend | 'claude-cli'; acpSessionId?: string; adapter?: { name: string; version?: string }; protocolVersion?: number; id: string; changeId: string; requestDigest: string; createdAt: string; createdBy: string; updatedAt: string; version: number;
   client: 'claude-code' | 'codex' | 'acp'; nativeSessionId: string | null; confirmed: boolean; principal: string | null; title: string; turns: Turn[];
   observation?: SessionObservation;
+  // Set after conversation.revert truncates a non-empty conversation so the next send() seeds
+  // a fresh Agent session with only the retained prefix turns.
+  revertedContextPending?: boolean;
   // The person's choices among the settings this conversation's Agent offers, applied each
   // time its session is opened.
   config?: Choices;

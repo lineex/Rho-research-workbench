@@ -7,7 +7,7 @@ import { requireThat, digest, canonical, now } from '@rho-workspace/plugin-contr
 import { backendName, generic } from '../agent-commands.js';
 import { sessionProducer } from '../session-identity.js';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { titleOf } from '../conversation-context.js';
+import { titleOf, earlierQuestions } from '../conversation-context.js';
 import { windowsAncestors, isSameProcessAlive } from '../conversation-files.js';
 import { agentTurnLimit } from '../conversation-presentation.js';
 
@@ -145,6 +145,13 @@ export async function send(this: Pick<ConversationsPorts,
     for (const old of c.turns) if (old.state === 'running') Object.assign(old, this.view(project, c, old));
     for (const id of input.contexts ?? []) await this.ports.context?.(project, id);
     const turn = this.turn(input.changeId, requestDigest, by, text, c.turns.length + 1);
+    if (c.turns.length === 0) c.title = titleOf(text);
+    if (c.revertedContextPending) {
+      if (c.turns.length > 0 && c.backend !== 'claude-cli') {
+        turn.contextSeed = earlierQuestions(c.turns, this.limits, this.limits.maxContinuationBytes, { conversationId: c.id });
+      }
+      delete c.revertedContextPending;
+    }
     if (input.continuationOf) turn.continuationOf = input.continuationOf;
     if (input.contexts?.length) turn.contexts = [...input.contexts];
     if (input.uiContext) turn.uiContext = await this.ports.uiContext?.(project, input.uiContext, this.limits);

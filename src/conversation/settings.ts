@@ -26,6 +26,41 @@ function envForBackend(config: ConversationsPorts['config'], backend: string): N
   return backend === 'claude-acp' ? { ...process.env, ...config.claudeAcp?.env } : process.env;
 }
 
+// Defensive flattener: an ACP plugin or legacy probe file may store raw grouped ACP
+// select entries (`{ group, name, options: [...] }`) inside `option.values`. Flatten
+// them into Rho's canonical `{ value, name, group, description }` array so `offers()`
+// and UI menus never reject valid model or effort choices.
+function normalizeConfigOptions(options: readonly ConfigOption[] | undefined): ConfigOption[] | undefined {
+  if (!Array.isArray(options)) return undefined;
+  return options.map(opt => {
+    if (opt.type !== 'select' || !Array.isArray(opt.values)) return opt;
+    const rawValues = opt.values as unknown[];
+    const hasGrouped = rawValues.some((v: unknown) => Boolean(v && typeof v === 'object' && 'options' in v && Array.isArray((v as { options?: unknown }).options)));
+    if (!hasGrouped) return opt;
+    const flattened = rawValues.flatMap((entry: unknown) => {
+      const e = entry as { group?: string; name?: string; value?: string; description?: string; options?: Array<{ value: string; name?: string; description?: string }> };
+      if (Array.isArray(e?.options)) {
+        const groupLabel = e.name || e.group;
+        return e.options
+          .filter(sub => typeof sub?.value === 'string')
+          .map(sub => ({
+            value: sub.value,
+            name: sub.name ?? sub.value,
+            ...(groupLabel ? { group: groupLabel } : {}),
+            ...(sub.description ? { description: sub.description } : {}),
+          }));
+      }
+      return typeof e?.value === 'string' ? [{
+        value: e.value,
+        name: e.name ?? e.value,
+        ...(e.group ? { group: e.group } : {}),
+        ...(e.description ? { description: e.description } : {}),
+      }] : [];
+    });
+    return { ...opt, values: flattened };
+  });
+}
+
 // A setting for the messages that follow. An open session changes now; otherwise the choice is
 // recorded and applied when the session next opens. Never while a message is being answered.
 export async function configure(this: Pick<ConversationsPorts,
@@ -39,7 +74,7 @@ export async function configure(this: Pick<ConversationsPorts,
     requireThat(!c.trashedAt, 'conflict', 'This conversation is in the trash. Restore it to change its settings.');
     requireThat(!last || last.state !== 'running' || !this.liveTurn(project, c, last), 'conflict', 'The Agent is answering. Change its settings after this message.');
     const s = await this.readSettings();
-    const rawOffered = c.observation?.config?.options ?? s.offered[c.backend]?.options;
+    const rawOffered = normalizeConfigOptions(c.observation?.config?.options ?? s.offered[c.backend]?.options);
     const modelId = modelOptionId(rawOffered), effortId = effortOptionId(rawOffered);
     const targetModel = input.configId === modelId && typeof input.value === 'string'
       ? input.value
@@ -91,7 +126,8 @@ export function choices(this: Pick<ConversationsPorts, 'limits'>, values: Choice
   return values;
 }
 export function offers(options: ConfigOption[], id: string, value: string | boolean) {
-  const option = options.find(o => o.id === id);
+  const normalized = normalizeConfigOptions(options) ?? options;
+  const option = normalized.find(o => o.id === id);
   requireThat(option, 'invalid', `The Agent does not offer the setting ${id}.`);
   requireThat(option.type === 'boolean' ? typeof value === 'boolean' : (option.values ?? []).some(v => v.value === value), 'invalid', `The Agent does not offer ${String(value)} for ${option.name}.`);
 }
@@ -144,9 +180,10 @@ export function settingsView(this: Pick<ConversationsPorts, 'agents' | 'binary' 
   const sanitizedChoices: Partial<Record<Backend, Choices>> = { ...s.choices };
   for (const [backend, off] of Object.entries(s.offered) as Array<[Backend, Offered | undefined]>) {
     if (!off) continue;
-    const modelId = modelOptionId(off.options);
+    const normOptions = normalizeConfigOptions(off.options) ?? off.options;
+    const modelId = modelOptionId(normOptions);
     const chosenModel = typeof s.choices[backend]?.[modelId] === 'string' ? s.choices[backend]![modelId] as string : undefined;
-    const options = filterEffortOptionsForModel(off.options, {
+    const options = filterEffortOptionsForModel(normOptions, {
       backend,
       chosenModel,
       env: envForBackend(this.config, backend),
@@ -242,7 +279,7 @@ export async function updateSettings(this: Pick<ConversationsPorts,
     for (const [backend, values] of Object.entries(input.choices ?? {}) as Array<[Backend, Choices]>) {
       requireThat(startable(backend), 'invalid', 'Choose an Agent Rho starts.');
       this.choices(values);
-      const offered = s.offered[backend]?.options;
+      const offered = normalizeConfigOptions(s.offered[backend]?.options);
       requireThat(offered || !Object.keys(values).length, 'unavailable', 'Check what this Agent offers first.');
       const modelId = modelOptionId(offered), effortId = effortOptionId(offered);
       const nextValues: Choices = { ...values };

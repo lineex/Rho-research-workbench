@@ -417,6 +417,12 @@
       "bytes": 369,
       "sha256": "cbb19e6b52bff0beae0a27df2255856aa3ff738921863e79cde16f7abb0635d0"
     },
+    "conversation.revert": {
+      "summary": "Person at this machine only: undo a conversation back to before a chosen message (removing that message and all later turns), resetting the Agent session so subsequent messages continue cleanly from the retained prefix, and optionally restoring workspace files from the pre-turn checkpoint (or previewing affected files with dryRun: true). Refused while the Agent is answering.",
+      "path": "operations/conversation.revert.json",
+      "bytes": 2903,
+      "sha256": "7b5a643128a413c0a765c326adefa577625d521291f19ea066c4b128a444dfd1"
+    },
     "conversation.send": {
       "summary": "Person at this machine only: send the next message to a conversation started in Rho. A continuationOf links a new message to the latest confirmed Agent turn-limit stop; the original request is not resent. Refused while the previous message is being answered. A repeated changeId with the same input returns the original message.",
       "path": "operations/conversation.send.json",

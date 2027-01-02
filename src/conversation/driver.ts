@@ -25,6 +25,8 @@ import {
   resolveEffectiveModelKey,
   resolveEffortPolicy,
 } from './effort-constraints.js';
+import { auditRhoPermission } from './permission-audit.js';
+import { captureTurnCheckpoint } from './turn-checkpoints.js';
 
 export interface SessionInstructionOptions {
   backend: Conversation['backend'];
@@ -415,10 +417,13 @@ async function learnEffortFailure(
 export async function run(this: Pick<ConversationsPorts,
     'config' | 'describe' | 'describing' | 'driver' | 'effortConstraints'
     | 'limits' | 'observe' | 'permissions' | 'ports' | 'recordEffortConstraint'
-    | 'retire' | 'schedule' | 'serial' | 'write'>, live: Live) {
+    | 'retire' | 'schedule' | 'serial' | 'sessionPermissionGrants' | 'write'>, live: Live) {
   const { project, conversation: c, turn, controller } = live;
   if (turn.stop) { turn.state = 'stopped'; return; }
   live.before = await disk(project.root, this.limits.maxComparedFiles).catch(() => null);
+  if (live.before) {
+    await captureTurnCheckpoint(project.root, c.id, turn.id, live.before).catch(() => {});
+  }
   let driver: AgentConversation;
   try { driver = await this.driver(project, c); }
   catch (e) { turn.state = 'failed'; turn.problem = e instanceof Fault ? e.message : 'Rho could not connect this conversation to the project.'; return; }
@@ -434,8 +439,31 @@ export async function run(this: Pick<ConversationsPorts,
       }),
       event: event => this.observe(live, event),
       permission: async request => {
+        if (controller.signal.aborted) return null;
+        const convKey = project.id + '/' + c.id;
+        const sessionGrants = this.sessionPermissionGrants.get(convKey);
+        const audited = auditRhoPermission(request, {
+          cwd: project.root,
+          promptTexts: c.turns.map(t => t.text),
+          config: c.config,
+          sessionGrants,
+        });
+        if (audited.autoApproveOptionId) {
+          const autoChoice = audited.autoApproveOptionId;
+          await this.serial(project.id, async () => {
+            if (controller.signal.aborted) return;
+            const permission: Permission = { ...request, state: 'selected', selected: autoChoice };
+            const canRetain = (turn.permissions?.length ?? 0) < this.limits.maxPermissions
+              && Buffer.byteLength(JSON.stringify({ steps: turn.steps, permissions: [...(turn.permissions ?? []), permission] })) < this.limits.maxTurnBytes;
+            if (canRetain) {
+              (turn.permissions ??= []).push(permission);
+              await this.write(project, c);
+            }
+          }).catch(() => {});
+          return autoChoice;
+        }
         let resolve!: (choice: string | null) => void;
-        const answer = new Promise<string | null>(r => { resolve = r; }), key = project.id + '/' + c.id + '/' + request.id;
+        const answer = new Promise<string | null>(r => { resolve = r; }), key = convKey + '/' + request.id;
         await this.serial(project.id, async () => {
           if (controller.signal.aborted) { resolve(null); return; }
           const permission: Permission = { ...request, state: 'pending' };

@@ -27,7 +27,7 @@ import type { RemotePlaceRef } from './composer-refs.js';
 import { ConversationMoreMenu, ConversationTurnRail, FindInConversationBar, SelectionQuoteButton } from './conversation-tools.js';
 import { defaultPlaceIdOf, detectHostFailure, loadConversationEnv, saveConversationEnv, type KernelEnvironmentsState } from './conversation-env.js';
 import { useConversationHistory } from './conversation-history.js';
-import { OutsideTurn, parseStickyPromptMeta, TurnView } from './conversation-turns.js';
+import { OutsideTurn, parseStickyPromptMeta, TurnView, type RevertPreview } from './conversation-turns.js';
 import { store, stored, useConversationDraft } from './use-conversation-draft.js';
 import { ConversationComposer } from './conversation-composer.js';
 import { useConversationDelivery } from './use-conversation-delivery.js';
@@ -134,6 +134,8 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
   const [loaded, setRead] = useState<Read | null>(null);
   const read = loaded?.conversation.conversationId === openId ? loaded : null;
   const [problem, setProblem] = useState('');
+  const [revertNotice, setRevertNotice] = useState('');
+  const [reverting, setReverting] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const composer = useConversationDraft(projectId, openId, input, setProblem);
   const { edit, waiting, startQuote } = composer;
@@ -194,6 +196,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
     setDismissedFailureKey(null);
     setWorkFoldAll(null);
     setRenaming(false);
+    setRevertNotice('');
   }, [projectId, openId]);
   // 'new' asks for the composer of a new conversation.
   useEffect(() => { if (selectedId) { open(selectedId === 'new' ? null : selectedId); onSelected?.(); if (selectedId === 'new') setTimeout(() => input.current?.focus()); } }, [selectedId]);
@@ -276,6 +279,44 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
       if (next.kind === 'start') open(conversationId);
     },
   });
+  async function previewRevert(turnId: string): Promise<RevertPreview> {
+    if (!openId) throw new Error(uiText("No conversation is open."));
+    const reply = await client.call('conversation.revert', { projectId, conversationId: openId, turnId, dryRun: true });
+    return { revertedTurns: reply.revertedTurns, prompt: reply.prompt, files: reply.files };
+  }
+  async function revertToTurn(turnId: string, restoreFiles: boolean): Promise<void> {
+    if (!openId) return;
+    setReverting(true);
+    setProblem('');
+    setRevertNotice('');
+    try {
+      const reply = await client.call('conversation.revert', { projectId, conversationId: openId, turnId, restoreFiles });
+      const fresh = await client.call('conversation.read', { projectId, conversationId: openId, limit: 50 });
+      setRead(fresh);
+      edit(reply.prompt);
+      setTimeout(() => input.current?.focus());
+      onSent?.();
+      const restoredCount = reply.files.restored.length;
+      const deletedCount = reply.files.deleted.length;
+      const parts = [
+        reply.revertedTurns === 1
+          ? uiText("Undid 1 turn")
+          : uiText("Undid {0} turns", reply.revertedTurns),
+      ];
+      if (restoreFiles && (restoredCount > 0 || deletedCount > 0)) {
+        if (restoredCount > 0) parts.push(uiText("restored {0} file(s)", restoredCount));
+        if (deletedCount > 0) parts.push(uiText("deleted {0} new file(s)", deletedCount));
+      }
+      setRevertNotice(parts.join(' · '));
+    } finally {
+      setReverting(false);
+    }
+  }
+  useEffect(() => {
+    if (!revertNotice) return;
+    const timer = setTimeout(() => setRevertNotice(''), 6000);
+    return () => clearTimeout(timer);
+  }, [revertNotice]);
   const { busy, retry, continueWork } = delivery;
   // A setting of the open conversation, for its next messages.
   async function configure(configId: string, value: SettingValue) {
@@ -374,6 +415,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
         {(read?.first ?? 0) > 0 && <li className="turn-note">{read!.first} {uiText("earlier")} {read!.first === 1 ? uiText("message is") : uiText("messages are")} {uiText("kept but not shown.")}</li>}
         {sessionOpen && outside?.earlier && <li className="turn-note">{uiText("Earlier messages of this session are not shown.")} {agentName} {uiText("keeps them.")}</li>}
         {sessionOpen && !outside && <li className="turn-note">{session ? uiText("Reading this session…") : uiText("Looking for this session in the project folder…")}</li>}
+        {!sessionOpen && read && items.length === 0 && <li className="turn-note">{uiText("Reverted to the start of this conversation — edit your message below to send again.")}</li>}
         {items.map((entry, idx) => {
           const prev = idx > 0 ? items[idx - 1] : null;
           const showDay = Boolean(prev && Number.isFinite(entry.at) && Number.isFinite(prev.at) && new Date(entry.at).toDateString() !== new Date(prev.at).toDateString());
@@ -385,6 +427,9 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
             ? <OutsideTurn key={'o-' + other.id} turn={other} where={where} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} projectRoot={snapshot.project.root} onPath={onPath} onReviewPath={onReviewPath} askAgain={askAgain} onQuote={startQuote} />
             : read && turn
               ? <TurnView key={turn.id} turn={turn} at={replayAt} isLatest={isLatest} turnIdx={idx} agentName={agentName} foldAll={workFoldAll} {...highlight} running={turn.state === 'running' && turn.id === turns?.at(-1)?.id} observation={read.observation} projectRoot={snapshot.project.root} conversationId={openId} resolveConversationTitle={resolveConversationTitle} choosing={choosing} askAgain={askAgain} onQuote={startQuote} onPath={onPath} onReviewPath={onReviewPath}
+                onPreviewRevert={replayAt === null && !openConv?.trashedAt ? previewRevert : undefined}
+                onRevert={replayAt === null && !openConv?.trashedAt ? revertToTurn : undefined}
+                revertDisabled={answering || busy || reverting || replayAt !== null || Boolean(openConv?.trashedAt)}
                 branch={branchSource && ['completed', 'failed', 'stopped'].includes(turn.state)
                   ? { client, projectId, conversationId: branchSource.conversationId, turnId: turn.id, onOpen: openBranch, disabled: busy }
                   : null}
@@ -422,6 +467,7 @@ export function AgentConversation({ snapshot, client, uiContext, panelDraft, rem
         {unseen && <span>{uiText("New")}</span>}
       </button>}
       {waiting && !busy && <p role="alert">{uiText("Your message was not confirmed. Retry sends the same message once.")}<button className="small-button" onClick={retry}>{uiText("Retry")}</button></p>}
+      {revertNotice && <p className="conversation-revert-toast" role="status"><Icon name="undo" size={12} /><span>{revertNotice}</span></p>}
       {problem && <p role="alert">{problem}</p>}
       {sessionOpen && session && <div className="session-notice" role="status">
         {useContextFork ? <p>{session.where === 'Rho CLI / MCP'

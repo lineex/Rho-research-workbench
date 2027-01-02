@@ -14,6 +14,8 @@ import { launch, changedElsewhere, driver, capture, observe, run } from './conve
 import { describe, describeFile, madeContext } from './conversation/describe.js';
 import { generateCode } from './conversation/code.js';
 import { synthesizeStickyIntents } from './conversation/sticky-intent.js';
+import { auditRhoPermission, collectSessionGrantScopes } from './conversation/permission-audit.js';
+import { applyTurnRevertFiles, hasTurnCheckpoint, planTurnRevertFiles, pruneTurnCheckpoints, type RevertSkippedFile } from './conversation/turn-checkpoints.js';
 import { conversationLimits, type Live, type Conversation, type Permission, type Backend, type ConversationPorts, type ConversationConfig, type Turn, type Decision, type DecisionBasis, type LearnedEffortConstraint } from './conversation-types.js';
 import { ProjectWriteBarrier } from './project-write-barrier.js';
 import type { AgentConversation } from '@rho-workspace/plugin-agent/conversation';
@@ -22,6 +24,7 @@ import { describeLimits } from './file-describer.js';
 import { requireThat, now, digest, canonical } from '@rho-workspace/plugin-contracts';
 import { earlierQuestions } from './conversation-context.js';
 import { branchEvidenceState, branchLimits, branchTurnDigest, captureBranchEvidence, utf8Clip, type BranchSnapshot, type ConversationHandoff } from './conversation-branches.js';
+import { isSameProcessAlive } from './conversation-files.js';
 export { isSameProcessAlive, hasNativeSessionChanged } from './conversation-files.js';
 export { resolveClaudePreferred, type DescribePolicy, resolveDescribePolicy } from './agent-preferences.js';
 export { conversationLimits, type ConversationConfig, type DecisionBasis, type Conversation, type Summary, type Index, type ConversationPorts, type ContinueSession, type DescribeRequest } from './conversation-types.js';
@@ -349,6 +352,7 @@ export class Conversations {
       get offers() { return host.offers.bind(host); },
       get owns() { return host.owns.bind(host); },
       get permissions() { return host.permissions; },
+      get sessionPermissionGrants() { return host.sessionPermissionGrants; },
       get ports() { return host.ports; },
       get readSettings() { return host.readSettings.bind(host); },
       get recent() { return host.recent; },
@@ -386,6 +390,8 @@ export class Conversations {
   // Share only concurrent Windows lookups. A later request could see a reused PID.
   private holderLookups = new Map<number, Promise<number[]>>();
   private permissions = new Map<string, { permission: Permission; resolve(choice: string | null): void }>();
+  // In-memory session-scoped "本会话允许" (`allow_always`) grants per conversation.
+  private sessionPermissionGrants = new Map<string, Set<string>>();
   private checks = new Map<Backend, Promise<void>>();
   // Agents being added, by command: a second request for the same command waits for the first.
   private adding = new Map<string, Promise<ReturnType<Conversations['settingsView']>>>();
@@ -448,6 +454,102 @@ export class Conversations {
   trash = trash.bind(this.operations);
   restore = restore.bind(this.operations);
   delete = deleteConversation.bind(this.operations);
+  async revert(
+    project: Project,
+    _by: string,
+    input: { conversationId: string; turnId: string; restoreFiles?: boolean; dryRun?: boolean },
+  ): Promise<{
+    dryRun: boolean;
+    conversation: ReturnType<Conversations['listed']>;
+    prompt: string;
+    revertedTurns: number;
+    files: { restored: string[]; deleted: string[]; skipped: RevertSkippedFile[]; hasCheckpoint: boolean };
+  }> {
+    const key = project.id + '/' + input.conversationId;
+    const liveEntries = () => [...this.live.values()].filter(
+      x => x.project.id === project.id && x.conversation.id === input.conversationId,
+    );
+    const hasRunningTurn = () => liveEntries().some(x => x.turn.state === 'running');
+    const waitSettlingTurns = async () => {
+      for (const entry of liveEntries()) {
+        requireThat(entry.turn.state !== 'running', 'conflict', 'The Agent is answering in this conversation. Stop it before reverting.');
+        await entry.done.catch(() => {});
+      }
+    };
+    requireThat(!hasRunningTurn(), 'conflict', 'The Agent is answering in this conversation. Stop it before reverting.');
+    await waitSettlingTurns();
+    if (!input.dryRun) {
+      requireThat(!hasRunningTurn(), 'conflict', 'The Agent is answering in this conversation. Stop it before reverting.');
+      if (this.drivers.has(key)) {
+        await this.serial('driver-pool', () => this.retire(key)).catch(() => {});
+      }
+    }
+    return this.barrier.serial(project.id, () => this.serial(project.id, async () => {
+      const c = await this.load(project, input.conversationId);
+      requireThat(!c.trashedAt, 'conflict', 'This conversation is in the trash. Restore it before reverting.');
+      requireThat(!hasRunningTurn(), 'conflict', 'The Agent is answering in this conversation. Stop it before reverting.');
+      const last = c.turns.at(-1);
+      if ((last?.state === 'running' || last?.state === 'unknown') && last.pid && !input.dryRun) {
+        const alive = isSameProcessAlive(last.pid, last.startedAt);
+        requireThat(!alive, 'conflict', `The Agent from before Rho restarted may still be answering (process ${last.pid}). End that process before reverting.`, { pid: last.pid, turnId: last.id, reason: 'orphan_agent_alive' });
+      }
+      const idx = c.turns.findIndex(t => t.id === input.turnId);
+      requireThat(idx >= 0, 'not_found', 'No message has that identity in this conversation.');
+      const prompt = c.turns[idx]!.text;
+      const revertedTurns = c.turns.length - idx;
+      if (input.dryRun) {
+        const plan = await planTurnRevertFiles(project.root, c, idx, this.limits.maxComparedFiles);
+        return {
+          dryRun: true,
+          conversation: this.listed(project, this.summary(c)),
+          prompt,
+          revertedTurns,
+          files: {
+            restored: plan.toRestore,
+            deleted: plan.toDelete,
+            skipped: plan.skipped,
+            hasCheckpoint: plan.hasCheckpoint,
+          },
+        };
+      }
+      const restoreFiles = Boolean(input.restoreFiles);
+      const files = restoreFiles
+        ? await applyTurnRevertFiles(project.root, c, idx, this.limits.maxComparedFiles)
+        : {
+            restored: [],
+            deleted: [],
+            skipped: [],
+            hasCheckpoint: await hasTurnCheckpoint(project.root, c.id, c.turns[idx]!.id),
+          };
+      const removedTurnIds = c.turns.slice(idx).map(t => t.id);
+      c.turns = c.turns.slice(0, idx);
+      c.acpSessionId = undefined;
+      c.nativeSessionId = c.backend === 'claude-cli' ? randomUUID() : null;
+      c.nativeWatermark = undefined;
+      c.observation = undefined;
+      c.confirmed = false;
+      c.forkFrom = undefined;
+      if (c.turns.length > 0) c.revertedContextPending = true;
+      else delete c.revertedContextPending;
+      const pendingFlush = this.flushes.get(key);
+      if (pendingFlush) {
+        clearTimeout(pendingFlush);
+        this.flushes.delete(key);
+        this.textOnly.delete(key);
+      }
+      await this.write(project, c, idx);
+      // Force readers with an older afterVersion to reload a clean page rather than a stale suffix.
+      this.recent.delete(key);
+      await pruneTurnCheckpoints(project.root, c.id, removedTurnIds).catch(() => {});
+      return {
+        dryRun: false,
+        conversation: this.listed(project, this.summary(c)),
+        prompt,
+        revertedTurns,
+        files,
+      };
+    }));
+  }
   private readRaw = read.bind(this.operations);
   async read(project: Project, input: Parameters<typeof read>[1], documents?: DriftDocumentPort) {
     const result = await this.readRaw(project, input);
@@ -820,9 +922,39 @@ export class Conversations {
       requireThat(permission.state === 'pending' && pending && this.liveTurn(project, c, turn), 'unavailable', 'This Agent request is no longer waiting for a choice.');
       requireThat(permission.options.some(x => x.id === input.optionId), 'invalid', 'Choose an option offered by this Agent request.');
       permission.state = 'selected'; permission.selected = input.optionId;
+      // If the user chose an `allow_always` ("本会话允许") option, remember its scopes for
+      // this conversation and immediately auto-approve any stacked matching pending prompts!
+      const convKey = project.id + '/' + c.id;
+      const promptTexts = c.turns.map(t => t.text);
+      const newScopes = collectSessionGrantScopes(permission, input.optionId, project.root, promptTexts);
+      const alsoResolved: Array<{ resolve: (choice: string | null) => void; choice: string; permission: Permission }> = [];
+      if (newScopes.length > 0) {
+        let grants = this.sessionPermissionGrants.get(convKey);
+        if (!grants) {
+          grants = new Set<string>();
+          this.sessionPermissionGrants.set(convKey, grants);
+        }
+        for (const s of newScopes) grants.add(s);
+        for (const other of turn.permissions ?? []) {
+          if (other.id === permission.id || other.state !== 'pending') continue;
+          const otherPending = this.permissions.get(convKey + '/' + other.id);
+          if (!otherPending) continue;
+          const audited = auditRhoPermission(other, { cwd: project.root, promptTexts, config: c.config, sessionGrants: grants });
+          if (audited.autoApproveOptionId) {
+            other.state = 'selected';
+            other.selected = audited.autoApproveOptionId;
+            alsoResolved.push({ resolve: otherPending.resolve, choice: audited.autoApproveOptionId, permission: other });
+          }
+        }
+      }
       try { await this.write(project, c); }
-      catch (error) { permission.state = 'pending'; delete permission.selected; throw error; }
+      catch (error) {
+        permission.state = 'pending'; delete permission.selected;
+        for (const item of alsoResolved) { item.permission.state = 'pending'; delete item.permission.selected; }
+        throw error;
+      }
       pending.resolve(input.optionId);
+      for (const item of alsoResolved) item.resolve(item.choice);
       return this.reply(project, c, turn);
     });
   }

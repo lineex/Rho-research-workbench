@@ -27,6 +27,8 @@ export const conversation = {
     queue: 'project', effect: 'metadata', activity: true, events: ['conversation.changed'] },
   'conversation.restore': { handler: 'conversationRestore', stage: 'project', agent: 'never', local: true, paired: false, operator: true,
     queue: 'project', effect: 'metadata', activity: true, events: ['conversation.changed'] },
+  'conversation.revert': { handler: 'conversationRevert', stage: 'project', agent: 'never', local: true, paired: false, operator: true,
+    queue: 'direct', effect: 'file', activity: true, events: ['conversation.changed', 'project.files.changed'] },
   'conversation.send': { handler: 'conversationSend', stage: 'project', agent: 'never', local: true, paired: false, operator: true,
     queue: 'project', effect: 'native', activity: true, events: ['conversation.changed', 'conversation.delta'] },
   'conversation.settings.check': { handler: 'conversationSettingsCheck', stage: 'project', agent: 'never', local: true, paired: false, operator: true,

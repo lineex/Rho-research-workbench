@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import type { ConfigOption } from '@rho-workspace/plugin-agent/conversation';
 import type { Backend, Choices, LearnedEffortConstraint } from '../conversation-types.js';
 
-const KNOWN_EFFORT_VALUES = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+const KNOWN_EFFORT_VALUES = ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] as const;
 const KNOWN_EFFORT_SET = new Set<string>(KNOWN_EFFORT_VALUES);
-const FALLBACK_PREFERENCE = ['high', 'medium', 'low', 'xhigh', 'minimal', 'none', 'max'] as const;
+const FALLBACK_PREFERENCE = ['high', 'medium', 'low', 'xhigh', 'minimal', 'none', 'off', 'max', 'ultra', 'persistent'] as const;
 
 export interface ParsedEffortError {
   rejected: string[];

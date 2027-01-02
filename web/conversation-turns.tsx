@@ -1,6 +1,7 @@
 import { uiLocale, uiText } from './i18n/messages.js';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RhoOutput } from '../src/contracts/contract.generated.js';
+import { useOutside } from './ui/index.js';
 import { SelectedItems } from './studio-panel.js';
 import { agentTurnLimit, activitySummary, conversationBlocks, durationText, shortPath, stepDuration, type Activity, type AgentAction, type Block } from '../src/conversation-presentation.js';
 import { promptMath } from '../src/agent-markdown.js';
@@ -333,7 +334,184 @@ function BlockView({ block }: { block: Block }) {
     : <ActivityRun activities={block.activities} running={block.running} summary={block.summary} />;
 }
 
-export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, continueWork, branch, branchAction, at }: {
+export type RevertPreview = {
+  revertedTurns: number;
+  prompt: string;
+  files: {
+    restored: string[];
+    deleted: string[];
+    skipped: Array<{ path: string; reason: string }>;
+    hasCheckpoint: boolean;
+  };
+};
+
+function RevertConfirmCard({
+  turnId,
+  onPreview,
+  onConfirm,
+  onClose,
+}: {
+  turnId: string;
+  onPreview: (turnId: string) => Promise<RevertPreview>;
+  onConfirm: (turnId: string, restoreFiles: boolean) => Promise<void>;
+  onClose: () => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(true);
+  const [preview, setPreview] = useState<RevertPreview | null>(null);
+  const [error, setError] = useState('');
+  const [operationMissing, setOperationMissing] = useState(false);
+  const [restoreFiles, setRestoreFiles] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  useOutside(true, rootRef, () => { if (!submitting) onClose(); });
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setError('');
+    setOperationMissing(false);
+    onPreview(turnId).then(
+      data => {
+        if (!active) return;
+        setPreview(data);
+        setRestoreFiles(data.files.restored.length + data.files.deleted.length > 0);
+        setLoading(false);
+      },
+      err => {
+        if (!active) return;
+        const rawMsg = err instanceof Error ? err.message : '';
+        if (/unknown api operation/i.test(rawMsg)) {
+          setOperationMissing(true);
+          setError(uiText("The running Rho backend has not been restarted yet to enable Undo — please restart Rho and try again."));
+        } else {
+          setError(rawMsg || uiText("Could not inspect files for undo."));
+        }
+        setRestoreFiles(false);
+        setLoading(false);
+      },
+    );
+    return () => { active = false; };
+  }, [turnId]);
+
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !submitting) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [submitting, onClose]);
+
+  const restored = preview?.files.restored ?? [];
+  const deleted = preview?.files.deleted ?? [];
+  const skipped = preview?.files.skipped ?? [];
+  const totalAffected = restored.length + deleted.length;
+  const turnsToUndo = preview?.revertedTurns ?? 1;
+
+  const filesSummary = restored.length > 0 && deleted.length > 0
+    ? uiText("Restore {0} file(s), delete {1} new file(s)", restored.length, deleted.length)
+    : restored.length > 0
+      ? uiText("Restore {0} modified/removed file(s)", restored.length)
+      : uiText("Delete {0} newly created file(s)", deleted.length);
+
+  async function handleConfirm() {
+    setSubmitting(true);
+    setError('');
+    try {
+      await onConfirm(turnId, restoreFiles && totalAffected > 0);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : uiText("Could not undo to this message — try again."));
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div ref={rootRef} className="turn-revert-card" role="dialog" aria-label={uiText("Undo to here")}>
+      <div className="turn-revert-head">
+        <span className="turn-revert-title">
+          <Icon name="undo" size={13} />
+          <strong>{uiText("Undo to this message?")}</strong>
+        </span>
+        {!loading && preview && (
+          <span className="turn-revert-turns">
+            {turnsToUndo === 1 ? uiText("1 turn") : uiText("{0} turns", turnsToUndo)}
+          </span>
+        )}
+      </div>
+
+      {loading ? (
+        <p className="turn-revert-note">{uiText("Checking workspace file changes…")}</p>
+      ) : (
+        <>
+          {totalAffected > 0 ? (
+            <>
+              <label className="turn-revert-toggle">
+                <input
+                  type="checkbox"
+                  checked={restoreFiles}
+                  disabled={submitting}
+                  onChange={e => setRestoreFiles(e.target.checked)}
+                />
+                <span>{uiText("Also restore workspace files")} ({filesSummary})</span>
+              </label>
+              {restoreFiles && (
+                <ul className="turn-revert-files" aria-label={uiText("Affected files")}>
+                  {restored.map(file => (
+                    <li key={'r:' + file} title={file}>
+                      <span className="turn-revert-badge is-restore">{uiText("Restore")}</span>
+                      <code>{file}</code>
+                    </li>
+                  ))}
+                  {deleted.map(file => (
+                    <li key={'d:' + file} title={file}>
+                      <span className="turn-revert-badge is-delete">{uiText("Delete")}</span>
+                      <code>{file}</code>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="turn-revert-note">{uiText("No restorable workspace file changes after this message.")}</p>
+          )}
+          {skipped.length > 0 && (
+            <p className="turn-revert-warn" title={skipped.map(s => `${s.path} (${s.reason})`).join('\n')}>
+              {uiText("{0} file(s) lack a pre-turn snapshot and will be kept as-is.", skipped.length)}
+            </p>
+          )}
+          <p className="turn-revert-hint">{uiText("Your message will be loaded back into the input box.")}</p>
+        </>
+      )}
+
+      {error && <p className="turn-revert-error" role="alert">{error}</p>}
+
+      <div className="turn-revert-actions">
+        <button type="button" className="turn-revert-btn" disabled={submitting} onClick={onClose}>
+          {uiText("Cancel")}
+        </button>
+        <button
+          type="button"
+          className="turn-revert-btn is-primary"
+          disabled={loading || submitting || operationMissing}
+          onClick={() => void handleConfirm()}
+        >
+          {submitting
+            ? uiText("Undoing…")
+            : restoreFiles && totalAffected > 0
+              ? uiText("Undo & restore files")
+              : uiText("Undo to here")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll, forceWorkOpen, isFindMatch, isFindActive, isJumpHit, observation, projectRoot, conversationId, resolveConversationTitle, choose, choosing, askAgain, onQuote, onPath, onReviewPath, onPreviewRevert, onRevert, revertDisabled, continueWork, branch, branchAction, at }: {
   branch?: TurnBranchConfig | null;
   branchAction?: ReactNode;
   turn: Turn; running: boolean; isLatest: boolean; turnIdx: number; agentName: string;
@@ -343,7 +521,11 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
   resolveConversationTitle: (id: string) => string | null; at?: number | null;
   choose(turnId: string, permissionId: string, optionId: string): void; choosing: string | null;
   askAgain(text: string): void; onQuote: (author: string, excerpt: string, turnId?: string) => void;
-  onPath?: (path: string) => void; onReviewPath?: (path: string) => void; continueWork?: () => void;
+  onPath?: (path: string) => void; onReviewPath?: (path: string) => void;
+  onPreviewRevert?: (turnId: string) => Promise<RevertPreview>;
+  onRevert?: (turnId: string, restoreFiles: boolean) => Promise<void>;
+  revertDisabled?: boolean;
+  continueWork?: () => void;
 }) {
   const turnBranch = useTurnBranch(branch);
   const blocks = conversationBlocks(turn, observation, projectRoot);
@@ -351,14 +533,33 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
   // The Agent's last words stay in the open. What it did before them, with the words it said
   // along the way and the choices made for it, folds into one line once the message ends;
   // while it works, that part stays open so the person can follow it.
+  // Guard: if a trailing background audit/status note (e.g. "> **自动审查**：...") landed
+  // after a short tool burst while the real substantive answer sits just before those tools,
+  // pull `cut` back so the real answer is never buried inside the collapsed Work drawer!
   let cut = blocks.length;
   while (cut > 0 && blocks[cut - 1].kind === 'text') cut--;
+  const trailingText = blocks.slice(cut).map(b => b.kind === 'text' ? (b.step.text ?? '') : '').join('\n').trim();
+  const isOnlyStatusFootnote = trailingText.length > 0
+    && trailingText.length < 480
+    && /^(?:---\s*\n+)?(?:###\s*自动审查[^\n]*\n+)?(?:>\s*\*\*(?:自动审查|自动审查验收|持续任务模式|Rho Team|Clab)\*\*|>\s*[ℹ️⚠️])/.test(trailingText);
+  if (cut > 0 && (trailingText.length === 0 || isOnlyStatusFootnote)) {
+    for (let i = cut - 1; i >= 0; i--) {
+      const b = blocks[i];
+      if (b.kind === 'text' && (b.step.text ?? '').trim().length >= 120) {
+        cut = i;
+        while (cut > 0 && blocks[cut - 1].kind === 'text') cut--;
+        break;
+      }
+    }
+  }
   const work = blocks.slice(0, cut), answer = blocks.slice(cut);
   const choices = turn.permissions?.filter(p => p.state !== 'pending') ?? [];
   const activities = work.flatMap(block => block.kind === 'activity' ? block.activities : []);
   const errors = work.filter(block => block.kind === 'error').length;
   const [shown, setShown] = useState<boolean | null>(null);
+  const [revertOpen, setRevertOpen] = useState(false);
   useEffect(() => { if (foldAll) setShown(foldAll.open); }, [foldAll?.seq]);
+  useEffect(() => { if (revertDisabled) setRevertOpen(false); }, [revertDisabled]);
   const open = forceWorkOpen ? true : (shown ?? running);
   const said = [activitySummary(activities), choices.length ? choices.length + (choices.length === 1 ? ' choice' : ' choices') : '', errors ? errors + (errors === 1 ? ' error' : ' errors') : ''].filter(Boolean).join(' · ');
   const answerText = answer.map(block => block.kind === 'text' ? block.step.text ?? '' : '').join('\n\n').trim();
@@ -370,13 +571,24 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
   const tccBlocked = !running && hasMacOsTccDenial(turn);
   const completedQuiet = !running && turn.state === 'completed';
   return <li className={'turn ' + turn.state + (isFindMatch ? ' is-find-match' : '') + (isFindActive ? ' is-find-active' : '') + (isJumpHit ? ' is-turn-jump' : '')} data-turn-idx={turnIdx}>
-    <div className="turn-person">
+    <div className={'turn-person' + (revertOpen ? ' is-reverting' : '')}>
       <p data-user-text=""><UserPromptText text={turn.text} /></p>
       <div className="turn-person-foot">
         <span className="turn-person-actions">
           <CopyButton text={turn.text} label={uiText("Copy message")} />
-          <button type="button" className="icon-button copy-button" aria-label={uiText("Quote message")} title={uiText("Quote in reply")} onClick={() => onQuote('You', turn.text, turn.id)}><Icon name="quote" size={12} /></button>
-          <button type="button" className="icon-button copy-button" aria-label={uiText("Reuse in composer")} title={uiText("Reuse in composer")} onClick={() => askAgain(turn.text)}><Icon name="retry" size={13} /></button>
+          {onRevert && onPreviewRevert && (
+            <button
+              type="button"
+              className={'icon-button copy-button' + (revertOpen ? ' is-active' : '')}
+              aria-label={uiText("Undo to here")}
+              title={revertDisabled ? uiText("Wait until the Agent finishes before undoing") : uiText("Undo to here")}
+              aria-expanded={revertOpen}
+              disabled={revertDisabled}
+              onClick={() => setRevertOpen(v => !v)}
+            >
+              <Icon name="undo" size={13} />
+            </button>
+          )}
         </span>
         {showTurnEnv && turnEnv && (
           <small
@@ -391,6 +603,14 @@ export function TurnView({ turn, running, isLatest, turnIdx, agentName, foldAll,
         )}
         {placeLabel && <small className="turn-place" title={placeLabel}>{placeLabel}</small>}
       </div>
+      {revertOpen && onRevert && onPreviewRevert && (
+        <RevertConfirmCard
+          turnId={turn.id}
+          onPreview={onPreviewRevert}
+          onConfirm={onRevert}
+          onClose={() => setRevertOpen(false)}
+        />
+      )}
       {figureNote(turn.uiContext?.figureSelection)}
       {turn.uiContext?.panelSelection && <SelectedItems selection={turn.uiContext.panelSelection} />}
     </div>
